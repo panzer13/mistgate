@@ -1,9 +1,21 @@
 ---
 title: Releases and signing
 description: For maintainers and for anyone who builds Mistgate with a key of their own; the release key, reproducible builds, signing and publishing a release, a bundle of your own, and rotating the key.
+meta:
+  Key: "Ed25519"
+  For whom: "maintainers and own builds"
+  Official release: "this page is not needed"
 ---
 
+- **One release key.** Whoever holds the private half of the Ed25519 key decides what node agents and panels may install.
+- **The project key is built in.** The official binaries carry the project's key, and the maintainers sign every GitHub release with it.
+- **Your own build.** This page is for maintainers and for anyone who builds Mistgate with a key of their own.
+
 Mistgate trusts one Ed25519 release key: whoever holds its private half decides what node agents and panels may install. The official binaries carry the project's key, and the maintainers sign every GitHub release with it. If you install the official release, you need nothing on this page; [Updates](updates.md) covers running the fleet. This page is for the maintainers, and for anyone who builds the binaries with a key of their own.
+
+![What an update is trusted for](../diagrams/update-trust.svg)
+
+*Basis of trust*
 
 ## The release key
 
@@ -29,6 +41,8 @@ RELEASE_KEY=<public key> VERSION=v0.1.4 make build
 ```
 
 This builds `bin/mistgate-linux-{amd64,arm64}` and `bin/mistgate-node-linux-{amd64,arm64}` with `mistgate release build`. The panel and agents receive the same version, build time (the commit time of the checkout) and release public key; `mistgate version` and `mistgate-node version` print the key's fingerprint.
+
+*For maintainers*
 
 ## Publish an official release
 
@@ -59,6 +73,17 @@ gh release edit "$VERSION" --repo Mistgate/mistgate --draft=false
 
 If signing refuses because a binary does not match its rebuild, do not sign: find out why first. The usual causes are a different key in `MISTGATE_RELEASE_PUBLIC_KEY`, a tag moved after the build, or a toolchain difference (below); an unexplained difference may mean a compromised runner.
 
+### Release channels
+
+A tag also says the release's channel (see [Release channels](updates/channels.md#release-channels)): `vX.Y.Z` is stable, `vX.Y.Z-testing.N` testing and `vX.Y.Z-dev.N` development, where `X.Y.Z` is the stable version the work is heading for and `N` counts from 1. The release workflow accepts only these forms. A testing or development tag makes a *prerelease* that is never GitHub's *latest*, so the default installer and older panels keep getting stable releases. A stable or testing tag must point at a commit on `main` or on a `release/*` branch, or the workflow stops; a development tag may point at any commit.
+
+- **Promote a commit, not `main`.** Tag the commit that was tested: the commit of `v0.1.80-testing.2` becomes `v0.1.80`, even when `main` has moved on with unfinished work.
+- **A fix for stable while `main` is not ready**: branch `release/0.1.80` from the stable tag, cherry-pick the fix there, tag `v0.1.81` on that branch, and bring the fix back to `main`.
+- **Signing and publishing** are the same steps for every channel; a development release can use a shorter `--expires` (`30d`).
+- **Notes**: every release gets notes in English, Russian and Chinese separated by `---`; panels show them under **What's new**. The status page names only stable releases.
+
+The design is in `design/adr/0011-release-channels.md`.
+
 ### Reproducible builds
 
 `mistgate release build` (used by the workflow, by `make build` and by the check in `release sign`) gives byte-identical binaries for the same tag and key; a Linux build and a Windows cross-build of one commit were checked to match. It holds when:
@@ -79,6 +104,8 @@ The tarball is deterministic (entries sorted, fixed modes, owner and times, a gz
 ### Keep the signature short-lived
 
 `--expires` (default `30d`) is how long both manifests can be installed; a captured old manifest stops working when it runs out. Use a short lifetime such as `90d` and renew it before it ends: run the same `release sign` command for the same tag with a new `--expires` and upload the seven files again with `--clobber`. Panels refresh the node bundle of the same build without updating nodes again, and they read the panel manifest anew at every check. A panel that finds an expired panel manifest says so and does not install the release; an expired node bundle can no longer be rolled out or used by the SSH installation.
+
+*Your own build*
 
 ## Use a bundle of your own
 
@@ -105,6 +132,8 @@ scp dist/* panel.example.com:/var/lib/mistgate/dist/
 
 The panel reads `<data-dir>/dist` and notices a change within a minute; **Read the folder again** on the Updates page reads it at once. Only regular files count (a symbolic link is not followed). Replace the whole bundle at once; changing it while a rollout runs pauses the rollout. The **Release bundle** line of the Updates page shows whether the signature verified: see [Updates](updates.md).
 
+*Rotation*
+
 ## Rotate the release key
 
 1. Make a new key with `mistgate release keygen` and set `MISTGATE_RELEASE_PUBLIC_KEY` (or your own `RELEASE_KEY`) to its public half.
@@ -113,3 +142,9 @@ The panel reads `<data-dir>/dist` and notices a change within a minute; **Read t
 4. The new panel logs `release key mismatch` and trusts no bundle. On the panel server run `mistgate release trust-key` (as root or the panel's service user, with `--data-dir` if yours is not `/var/lib/mistgate`); it writes the new key to `release.pub` and prints the old and new fingerprints. Restart the panel.
 
 A key swapped into `release.pub` by someone else never makes the panel trust another signer: only the binary's compiled-in key can become the installation's key, and only through `trust-key`.
+
+Where to go next:
+
+- [Updates](updates.md): Running the fleet.
+- [Security](security.md): The data directory and access.
+- [CLI](../reference/cli.md): Panel and node commands.

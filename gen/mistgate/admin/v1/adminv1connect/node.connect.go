@@ -35,6 +35,9 @@ const (
 const (
 	// NodeServiceListNodesProcedure is the fully-qualified name of the NodeService's ListNodes RPC.
 	NodeServiceListNodesProcedure = "/mistgate.admin.v1.NodeService/ListNodes"
+	// NodeServiceSetNodeOrderProcedure is the fully-qualified name of the NodeService's SetNodeOrder
+	// RPC.
+	NodeServiceSetNodeOrderProcedure = "/mistgate.admin.v1.NodeService/SetNodeOrder"
 	// NodeServiceGetNodeProcedure is the fully-qualified name of the NodeService's GetNode RPC.
 	NodeServiceGetNodeProcedure = "/mistgate.admin.v1.NodeService/GetNode"
 	// NodeServiceCreateEnrollmentProcedure is the fully-qualified name of the NodeService's
@@ -80,6 +83,16 @@ const (
 	// NodeServiceGetFleetConnectionsProcedure is the fully-qualified name of the NodeService's
 	// GetFleetConnections RPC.
 	NodeServiceGetFleetConnectionsProcedure = "/mistgate.admin.v1.NodeService/GetFleetConnections"
+	// NodeServiceGetNetworksProcedure is the fully-qualified name of the NodeService's GetNetworks RPC.
+	NodeServiceGetNetworksProcedure = "/mistgate.admin.v1.NodeService/GetNetworks"
+	// NodeServiceGetNodeRuntimeProcedure is the fully-qualified name of the NodeService's
+	// GetNodeRuntime RPC.
+	NodeServiceGetNodeRuntimeProcedure = "/mistgate.admin.v1.NodeService/GetNodeRuntime"
+	// NodeServiceGetNodeHostHistoryProcedure is the fully-qualified name of the NodeService's
+	// GetNodeHostHistory RPC.
+	NodeServiceGetNodeHostHistoryProcedure = "/mistgate.admin.v1.NodeService/GetNodeHostHistory"
+	// NodeServiceGetPathLossProcedure is the fully-qualified name of the NodeService's GetPathLoss RPC.
+	NodeServiceGetPathLossProcedure = "/mistgate.admin.v1.NodeService/GetPathLoss"
 )
 
 // NodeServiceClient is a client for the mistgate.admin.v1.NodeService service.
@@ -87,6 +100,8 @@ type NodeServiceClient interface {
 	// All nodes. The fleet is at most ~50 nodes, so no pagination; filtering by country, status and
 	// protocol is done in the SPA.
 	ListNodes(context.Context, *connect.Request[v1.ListNodesRequest]) (*connect.Response[v1.ListNodesResponse], error)
+	// Saves the order of all non-retired nodes for the Nodes list, subscriptions, and the Mistgate app.
+	SetNodeOrder(context.Context, *connect.Request[v1.SetNodeOrderRequest]) (*connect.Response[v1.SetNodeOrderResponse], error)
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
 	// Creates the node row (PENDING) and a one-time enrollment token; returns the command to run on the
 	// server. Passing node_id re-enrolls an existing node (lost certificate, reinstall).
@@ -113,8 +128,8 @@ type NodeServiceClient interface {
 	// in error_code. One measurement per node at a time.
 	MeasureBandwidth(context.Context, *connect.Request[v1.MeasureBandwidthRequest]) (*connect.Response[v1.MeasureBandwidthResponse], error)
 	// Checks that UDP datagrams sent to the node arrive (agents with "udpcheck/1"; design/udp-port-check.md): about 6 s per
-	// 8 ports, a few MB. Ports: the given ones (at most 7), else the node's enabled inbound ports and the free ports the
-	// picker prefers; 443 is always added. Another node sends (both editions); a VPS panel with no other usable node sends
+	// 8 ports, about 300 KiB of UDP payload at most. Ports: the given ones (at most 7), else the node's enabled UDP inbound ports;
+	// 443 is always added. Another node sends (both editions); a VPS panel with no other usable node sends
 	// itself. Conclusive results are stored and shown in GetNodeResponse.port_checks.
 	// The same call probes the node's TCP ports (agents with "tcpcheck/1"; design/vless.md section 7.4): port 80 only with an
 	// ACME name on the node, the Hysteria2 site port and the VLESS ports. The rows are CheckPortsResponse.tcp and are stored for
@@ -152,6 +167,19 @@ type NodeServiceClient interface {
 	// GetNodeConnections of every node that is not retired, in one read (the MCP tool fleet_connections). A read: every role
 	// and API tokens.
 	GetFleetConnections(context.Context, *connect.Request[v1.GetFleetConnectionsRequest]) (*connect.Response[v1.GetFleetConnectionsResponse], error)
+	// Per-inbound autonomous-system counters for a bounded window. Only ASNs and counts are stored or returned; no client address.
+	GetNetworks(context.Context, *connect.Request[v1.GetNetworksRequest]) (*connect.Response[v1.GetNetworksResponse], error)
+	// What the panel wants a node to run against what the node reports it runs, one node or every node that is not retired: the
+	// desired and applied revision and hash, whether they agree, since when they have not, the last apply and, per inbound, the
+	// panel's spec version, the applied spec hash, the node's state for it, its last error and certificate expiry. No
+	// address, certificate pin or key. A read: every role and API tokens (the MCP tool node_runtime).
+	GetNodeRuntime(context.Context, *connect.Request[v1.GetNodeRuntimeRequest]) (*connect.Response[v1.GetNodeRuntimeResponse], error)
+	// A node's host load per hour (HostMetrics of every stats batch, rolled up by the panel, kept 90 days): means and peaks of CPU,
+	// softirq, RAM, network and sessions. A read: every role and API tokens (the MCP tool node_metrics with hours).
+	GetNodeHostHistory(context.Context, *connect.Request[v1.GetNodeHostHistoryRequest]) (*connect.Response[v1.GetNodeHostHistoryResponse], error)
+	// The paths the UDP port check found lossy: from one node to another, with the loss and the other sender's result, and a
+	// summary per target. Node names only, never an address. A read: every role and API tokens (the MCP tool path_loss_matrix).
+	GetPathLoss(context.Context, *connect.Request[v1.GetPathLossRequest]) (*connect.Response[v1.GetPathLossResponse], error)
 }
 
 // NewNodeServiceClient constructs a client for the mistgate.admin.v1.NodeService service. By
@@ -169,6 +197,12 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+NodeServiceListNodesProcedure,
 			connect.WithSchema(nodeServiceMethods.ByName("ListNodes")),
+			connect.WithClientOptions(opts...),
+		),
+		setNodeOrder: connect.NewClient[v1.SetNodeOrderRequest, v1.SetNodeOrderResponse](
+			httpClient,
+			baseURL+NodeServiceSetNodeOrderProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("SetNodeOrder")),
 			connect.WithClientOptions(opts...),
 		),
 		getNode: connect.NewClient[v1.GetNodeRequest, v1.GetNodeResponse](
@@ -273,12 +307,37 @@ func NewNodeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(nodeServiceMethods.ByName("GetFleetConnections")),
 			connect.WithClientOptions(opts...),
 		),
+		getNetworks: connect.NewClient[v1.GetNetworksRequest, v1.GetNetworksResponse](
+			httpClient,
+			baseURL+NodeServiceGetNetworksProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("GetNetworks")),
+			connect.WithClientOptions(opts...),
+		),
+		getNodeRuntime: connect.NewClient[v1.GetNodeRuntimeRequest, v1.GetNodeRuntimeResponse](
+			httpClient,
+			baseURL+NodeServiceGetNodeRuntimeProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("GetNodeRuntime")),
+			connect.WithClientOptions(opts...),
+		),
+		getNodeHostHistory: connect.NewClient[v1.GetNodeHostHistoryRequest, v1.GetNodeHostHistoryResponse](
+			httpClient,
+			baseURL+NodeServiceGetNodeHostHistoryProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("GetNodeHostHistory")),
+			connect.WithClientOptions(opts...),
+		),
+		getPathLoss: connect.NewClient[v1.GetPathLossRequest, v1.GetPathLossResponse](
+			httpClient,
+			baseURL+NodeServiceGetPathLossProcedure,
+			connect.WithSchema(nodeServiceMethods.ByName("GetPathLoss")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // nodeServiceClient implements NodeServiceClient.
 type nodeServiceClient struct {
 	listNodes           *connect.Client[v1.ListNodesRequest, v1.ListNodesResponse]
+	setNodeOrder        *connect.Client[v1.SetNodeOrderRequest, v1.SetNodeOrderResponse]
 	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
 	createEnrollment    *connect.Client[v1.CreateEnrollmentRequest, v1.CreateEnrollmentResponse]
 	updateNode          *connect.Client[v1.UpdateNodeRequest, v1.UpdateNodeResponse]
@@ -296,11 +355,20 @@ type nodeServiceClient struct {
 	getNodeConnections  *connect.Client[v1.GetNodeConnectionsRequest, v1.GetNodeConnectionsResponse]
 	getNodeJournal      *connect.Client[v1.GetNodeJournalRequest, v1.GetNodeJournalResponse]
 	getFleetConnections *connect.Client[v1.GetFleetConnectionsRequest, v1.GetFleetConnectionsResponse]
+	getNetworks         *connect.Client[v1.GetNetworksRequest, v1.GetNetworksResponse]
+	getNodeRuntime      *connect.Client[v1.GetNodeRuntimeRequest, v1.GetNodeRuntimeResponse]
+	getNodeHostHistory  *connect.Client[v1.GetNodeHostHistoryRequest, v1.GetNodeHostHistoryResponse]
+	getPathLoss         *connect.Client[v1.GetPathLossRequest, v1.GetPathLossResponse]
 }
 
 // ListNodes calls mistgate.admin.v1.NodeService.ListNodes.
 func (c *nodeServiceClient) ListNodes(ctx context.Context, req *connect.Request[v1.ListNodesRequest]) (*connect.Response[v1.ListNodesResponse], error) {
 	return c.listNodes.CallUnary(ctx, req)
+}
+
+// SetNodeOrder calls mistgate.admin.v1.NodeService.SetNodeOrder.
+func (c *nodeServiceClient) SetNodeOrder(ctx context.Context, req *connect.Request[v1.SetNodeOrderRequest]) (*connect.Response[v1.SetNodeOrderResponse], error) {
+	return c.setNodeOrder.CallUnary(ctx, req)
 }
 
 // GetNode calls mistgate.admin.v1.NodeService.GetNode.
@@ -388,11 +456,33 @@ func (c *nodeServiceClient) GetFleetConnections(ctx context.Context, req *connec
 	return c.getFleetConnections.CallUnary(ctx, req)
 }
 
+// GetNetworks calls mistgate.admin.v1.NodeService.GetNetworks.
+func (c *nodeServiceClient) GetNetworks(ctx context.Context, req *connect.Request[v1.GetNetworksRequest]) (*connect.Response[v1.GetNetworksResponse], error) {
+	return c.getNetworks.CallUnary(ctx, req)
+}
+
+// GetNodeRuntime calls mistgate.admin.v1.NodeService.GetNodeRuntime.
+func (c *nodeServiceClient) GetNodeRuntime(ctx context.Context, req *connect.Request[v1.GetNodeRuntimeRequest]) (*connect.Response[v1.GetNodeRuntimeResponse], error) {
+	return c.getNodeRuntime.CallUnary(ctx, req)
+}
+
+// GetNodeHostHistory calls mistgate.admin.v1.NodeService.GetNodeHostHistory.
+func (c *nodeServiceClient) GetNodeHostHistory(ctx context.Context, req *connect.Request[v1.GetNodeHostHistoryRequest]) (*connect.Response[v1.GetNodeHostHistoryResponse], error) {
+	return c.getNodeHostHistory.CallUnary(ctx, req)
+}
+
+// GetPathLoss calls mistgate.admin.v1.NodeService.GetPathLoss.
+func (c *nodeServiceClient) GetPathLoss(ctx context.Context, req *connect.Request[v1.GetPathLossRequest]) (*connect.Response[v1.GetPathLossResponse], error) {
+	return c.getPathLoss.CallUnary(ctx, req)
+}
+
 // NodeServiceHandler is an implementation of the mistgate.admin.v1.NodeService service.
 type NodeServiceHandler interface {
 	// All nodes. The fleet is at most ~50 nodes, so no pagination; filtering by country, status and
 	// protocol is done in the SPA.
 	ListNodes(context.Context, *connect.Request[v1.ListNodesRequest]) (*connect.Response[v1.ListNodesResponse], error)
+	// Saves the order of all non-retired nodes for the Nodes list, subscriptions, and the Mistgate app.
+	SetNodeOrder(context.Context, *connect.Request[v1.SetNodeOrderRequest]) (*connect.Response[v1.SetNodeOrderResponse], error)
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
 	// Creates the node row (PENDING) and a one-time enrollment token; returns the command to run on the
 	// server. Passing node_id re-enrolls an existing node (lost certificate, reinstall).
@@ -419,8 +509,8 @@ type NodeServiceHandler interface {
 	// in error_code. One measurement per node at a time.
 	MeasureBandwidth(context.Context, *connect.Request[v1.MeasureBandwidthRequest]) (*connect.Response[v1.MeasureBandwidthResponse], error)
 	// Checks that UDP datagrams sent to the node arrive (agents with "udpcheck/1"; design/udp-port-check.md): about 6 s per
-	// 8 ports, a few MB. Ports: the given ones (at most 7), else the node's enabled inbound ports and the free ports the
-	// picker prefers; 443 is always added. Another node sends (both editions); a VPS panel with no other usable node sends
+	// 8 ports, about 300 KiB of UDP payload at most. Ports: the given ones (at most 7), else the node's enabled UDP inbound ports;
+	// 443 is always added. Another node sends (both editions); a VPS panel with no other usable node sends
 	// itself. Conclusive results are stored and shown in GetNodeResponse.port_checks.
 	// The same call probes the node's TCP ports (agents with "tcpcheck/1"; design/vless.md section 7.4): port 80 only with an
 	// ACME name on the node, the Hysteria2 site port and the VLESS ports. The rows are CheckPortsResponse.tcp and are stored for
@@ -458,6 +548,19 @@ type NodeServiceHandler interface {
 	// GetNodeConnections of every node that is not retired, in one read (the MCP tool fleet_connections). A read: every role
 	// and API tokens.
 	GetFleetConnections(context.Context, *connect.Request[v1.GetFleetConnectionsRequest]) (*connect.Response[v1.GetFleetConnectionsResponse], error)
+	// Per-inbound autonomous-system counters for a bounded window. Only ASNs and counts are stored or returned; no client address.
+	GetNetworks(context.Context, *connect.Request[v1.GetNetworksRequest]) (*connect.Response[v1.GetNetworksResponse], error)
+	// What the panel wants a node to run against what the node reports it runs, one node or every node that is not retired: the
+	// desired and applied revision and hash, whether they agree, since when they have not, the last apply and, per inbound, the
+	// panel's spec version, the applied spec hash, the node's state for it, its last error and certificate expiry. No
+	// address, certificate pin or key. A read: every role and API tokens (the MCP tool node_runtime).
+	GetNodeRuntime(context.Context, *connect.Request[v1.GetNodeRuntimeRequest]) (*connect.Response[v1.GetNodeRuntimeResponse], error)
+	// A node's host load per hour (HostMetrics of every stats batch, rolled up by the panel, kept 90 days): means and peaks of CPU,
+	// softirq, RAM, network and sessions. A read: every role and API tokens (the MCP tool node_metrics with hours).
+	GetNodeHostHistory(context.Context, *connect.Request[v1.GetNodeHostHistoryRequest]) (*connect.Response[v1.GetNodeHostHistoryResponse], error)
+	// The paths the UDP port check found lossy: from one node to another, with the loss and the other sender's result, and a
+	// summary per target. Node names only, never an address. A read: every role and API tokens (the MCP tool path_loss_matrix).
+	GetPathLoss(context.Context, *connect.Request[v1.GetPathLossRequest]) (*connect.Response[v1.GetPathLossResponse], error)
 }
 
 // NewNodeServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -471,6 +574,12 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		NodeServiceListNodesProcedure,
 		svc.ListNodes,
 		connect.WithSchema(nodeServiceMethods.ByName("ListNodes")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceSetNodeOrderHandler := connect.NewUnaryHandler(
+		NodeServiceSetNodeOrderProcedure,
+		svc.SetNodeOrder,
+		connect.WithSchema(nodeServiceMethods.ByName("SetNodeOrder")),
 		connect.WithHandlerOptions(opts...),
 	)
 	nodeServiceGetNodeHandler := connect.NewUnaryHandler(
@@ -575,10 +684,36 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(nodeServiceMethods.ByName("GetFleetConnections")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodeServiceGetNetworksHandler := connect.NewUnaryHandler(
+		NodeServiceGetNetworksProcedure,
+		svc.GetNetworks,
+		connect.WithSchema(nodeServiceMethods.ByName("GetNetworks")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceGetNodeRuntimeHandler := connect.NewUnaryHandler(
+		NodeServiceGetNodeRuntimeProcedure,
+		svc.GetNodeRuntime,
+		connect.WithSchema(nodeServiceMethods.ByName("GetNodeRuntime")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceGetNodeHostHistoryHandler := connect.NewUnaryHandler(
+		NodeServiceGetNodeHostHistoryProcedure,
+		svc.GetNodeHostHistory,
+		connect.WithSchema(nodeServiceMethods.ByName("GetNodeHostHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodeServiceGetPathLossHandler := connect.NewUnaryHandler(
+		NodeServiceGetPathLossProcedure,
+		svc.GetPathLoss,
+		connect.WithSchema(nodeServiceMethods.ByName("GetPathLoss")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/mistgate.admin.v1.NodeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NodeServiceListNodesProcedure:
 			nodeServiceListNodesHandler.ServeHTTP(w, r)
+		case NodeServiceSetNodeOrderProcedure:
+			nodeServiceSetNodeOrderHandler.ServeHTTP(w, r)
 		case NodeServiceGetNodeProcedure:
 			nodeServiceGetNodeHandler.ServeHTTP(w, r)
 		case NodeServiceCreateEnrollmentProcedure:
@@ -613,6 +748,14 @@ func NewNodeServiceHandler(svc NodeServiceHandler, opts ...connect.HandlerOption
 			nodeServiceGetNodeJournalHandler.ServeHTTP(w, r)
 		case NodeServiceGetFleetConnectionsProcedure:
 			nodeServiceGetFleetConnectionsHandler.ServeHTTP(w, r)
+		case NodeServiceGetNetworksProcedure:
+			nodeServiceGetNetworksHandler.ServeHTTP(w, r)
+		case NodeServiceGetNodeRuntimeProcedure:
+			nodeServiceGetNodeRuntimeHandler.ServeHTTP(w, r)
+		case NodeServiceGetNodeHostHistoryProcedure:
+			nodeServiceGetNodeHostHistoryHandler.ServeHTTP(w, r)
+		case NodeServiceGetPathLossProcedure:
+			nodeServiceGetPathLossHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -624,6 +767,10 @@ type UnimplementedNodeServiceHandler struct{}
 
 func (UnimplementedNodeServiceHandler) ListNodes(context.Context, *connect.Request[v1.ListNodesRequest]) (*connect.Response[v1.ListNodesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.ListNodes is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) SetNodeOrder(context.Context, *connect.Request[v1.SetNodeOrderRequest]) (*connect.Response[v1.SetNodeOrderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.SetNodeOrder is not implemented"))
 }
 
 func (UnimplementedNodeServiceHandler) GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error) {
@@ -692,4 +839,20 @@ func (UnimplementedNodeServiceHandler) GetNodeJournal(context.Context, *connect.
 
 func (UnimplementedNodeServiceHandler) GetFleetConnections(context.Context, *connect.Request[v1.GetFleetConnectionsRequest]) (*connect.Response[v1.GetFleetConnectionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.GetFleetConnections is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) GetNetworks(context.Context, *connect.Request[v1.GetNetworksRequest]) (*connect.Response[v1.GetNetworksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.GetNetworks is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) GetNodeRuntime(context.Context, *connect.Request[v1.GetNodeRuntimeRequest]) (*connect.Response[v1.GetNodeRuntimeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.GetNodeRuntime is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) GetNodeHostHistory(context.Context, *connect.Request[v1.GetNodeHostHistoryRequest]) (*connect.Response[v1.GetNodeHostHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.GetNodeHostHistory is not implemented"))
+}
+
+func (UnimplementedNodeServiceHandler) GetPathLoss(context.Context, *connect.Request[v1.GetPathLossRequest]) (*connect.Response[v1.GetPathLossResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.NodeService.GetPathLoss is not implemented"))
 }

@@ -1,7 +1,7 @@
 // The page data the server embeds as <script type="application/json" id="mg-data">.
 // logic.ts reads it defensively: a field the server forgot must not blank the page.
 
-export type Lang = "ru" | "en" | "zh";
+export type Lang = "ru" | "en" | "zh" | "fa" | "tr";
 export type Platform = "ios" | "android" | "windows" | "macos" | "linux";
 export type Kind = "happ" | "amnezia";
 export type Status = "active" | "expired" | "limited" | "disabled";
@@ -13,6 +13,9 @@ export type AppEntry = { platform: Platform; kind: Kind; name: string; download_
 /** The mode of the device limit for the apps on the link: counted only, refused over the limit, or also refused without a device ID. */
 export type LinkMode = "track" | "enforce" | "strict";
 
+/** One tt:// link of the page: the server as the page names it (country, place; `node_id` is its id in `servers[]`), its marks, and the link itself ("" with a note). */
+export type TrustTunnelLink = { label: string; node_id: string; country_code: string; place: string; has_ipv6: boolean; relay: boolean; via: string; note: string; url: string; qr: Qr | null };
+
 export type Device = {
   id: string;
   platform: string;
@@ -21,8 +24,9 @@ export type Device = {
   app: string;
   last_seen_unix: number;
   online: boolean;
-  /** "link": an app that reports a device ID; "shared": the one place of the apps that report none; "key": an AmneziaVPN key. */
-  kind: "link" | "shared" | "key";
+  /** "link": an app that reports a device ID; "shared": the one place of the apps that report none; "key": an AmneziaVPN key;
+   * "telegram": the Telegram proxy key; "trusttunnel": the TrustTunnel key (the owner issues and revokes it). */
+  kind: "link" | "shared" | "key" | "telegram" | "trusttunnel";
   /** The person may remove or rename it on this page (never the shared place, never in the admin's preview). */
   can_remove: boolean;
   can_rename: boolean;
@@ -57,6 +61,33 @@ export type ServerDns = {
   /** Key devices on this server that still need a key with the new DNS. */
   keys_to_refresh: string[];
 };
+/** One service on one server: what the node's checks found. `state` is the check's; `text` is the state in the page's language, as the server words it. */
+export type CheckService = { id: string; name: string; state: "open" | "partial" | "closed" | "unknown"; detail: "" | "originals_only" | "captcha"; text: string };
+/**
+ * What the checks of the nodes say of one server (subs/page_checks.go): the services, the one line the row folds to, "from Russia" and
+ * the speed to Moscow. There is no address in it: the node's own is never sent here.
+ */
+export type ServerChecks = {
+  /** When the site check finished; 0 when it did not (the page then says nothing about the time). */
+  checked_unix: number;
+  /** The country the sites see the server in (ISO code), "" when the address databases disagree; may differ from the server's own. */
+  seen_country: string;
+  services: CheckService[];
+  summary: { kind: string; tone: "ok" | "warn" | "ru" | "unknown"; text: string; missing: string[] };
+  ru: { state: "ok" | "part" | "bad" | "unknown"; text: string };
+  speed: { state: "ok" | "none"; mbit_s: number; at_unix: number };
+};
+/** The servers that fit one need of "pick a server for ...", best first (server ids of `servers[]`). `need`: any | youtube | discord | telegram | chatgpt | netflix | ru. */
+export type ServerPick = { need: string; node_ids: string[] };
+/** One announcement of the owner, in the language of the page (pinned ones come first, then the newest). `tag`: new | work | important | servers | update. */
+export type Announcement = { id: string; date_unix: number; tag: string; pinned: boolean; title: string; text: string };
+/** One line of a release: `kind` is new | chg | fix. */
+export type ReleaseChange = { kind: "new" | "chg" | "fix"; text: string };
+export type Release = { version: string; published_unix: number; title: string; changes: ReleaseChange[] };
+/** Questions and answers, as the server cut them to this panel's settings: an answer is plain text, "\n" between lines, "- " starts a bullet. */
+export type FaqItem = { id: string; q: string; a: string };
+export type FaqGroup = { id: string; title: string; items: FaqItem[] };
+
 /** A server of the person, as the page may name it: never the panel's node name. `id` is only what the DNS call needs. */
 export type ServerEntry = {
   id: string;
@@ -68,6 +99,8 @@ export type ServerEntry = {
   online: boolean;
   load: LoadLevel | null;
   dns: ServerDns | null;
+  /** What opens on this server; null when nothing fresh is known of it ("not checked"). */
+  checks: ServerChecks | null;
 };
 /**
  * A preset the page names. `name` and `description` are in the language of the browser; `names` and `descriptions` hold the
@@ -105,22 +138,47 @@ export type AwgDevice = {
   last_handshake_unix: number;
   online: boolean;
   stale: boolean; // fetch the config again and re-import it
-  /** Why: the profile changed, or the DNS of one of its servers did (the key itself stays the same). */
-  stale_reason: "profile" | "dns";
+  /** Why: the profile changed, or the DNS of one of its servers did, or the list of a "Russian services direct" key (the key itself stays the same). */
+  stale_reason: "profile" | "dns" | "routes";
+  /** How the key routes: "" = all through the VPN, "ru-direct" = the Russian services around it (no QR code, no IPv6). */
+  route: "" | "ru-direct";
   min_clients: MinClient[];
 };
+/** The notifications block (subs/notify_tg.go): where it talks to. null when there is no bot to link to, self-service is off or the page cannot write. */
+export type TgNotifyData = { endpoint: string };
+/** One chat of the person, by its row id (never the Telegram chat id). */
+export type TgChat = { id: string; lang: string; muted: boolean; linked_unix: number };
+/**
+ * What the endpoint answers: the bot ("" = none, the block goes away), the chat limit, the person's chats, the seconds the pending link
+ * still works (counted by the panel; 0 = none) and, for a new link only, the t.me address.
+ */
+export type TgInfo = { bot: string; limit: number; chats: TgChat[]; expires_in: number; url: string };
+
 /** An AmneziaWG profile a device can be added on; the page names it by its countries and exit, never by `name`. */
 export type AwgProfile = { id: string; name: string; version: string; egress: "direct" | "warp"; countries: string[] };
 export type AmneziaData = {
   devices: AwgDevice[];
   profiles: AwgProfile[];
   can_add: boolean;
+  /** The owner offers the key "Russian services direct" next to the ordinary one. */
+  ru_direct: boolean;
   self_service: boolean; // false: the page only shows the devices
   endpoints: string; // base URL of the self-service calls ("" = none)
 };
 /** One config of a device on one node, as the endpoints answer. */
+/**
+ * A QR code the server drew (internal/qr): `n` modules a side, `bits` the modules row by row (eight to a byte, the first in the high
+ * bit) as base64, `window` the side in modules of the clear square for the logo in the middle (0: no logo).
+ */
+export type Qr = { n: number; bits: string; window: number };
+
 export type AwgConfig = {
   node_id: string;
+  /** A config through an entry node (a relay): that node's id and country code ("" for the direct config, which shares node_id). */
+  via_node_id: string;
+  via_country: string;
+  /** A config to the node's IPv6 entry (a key of its own); the page names it by `label` ("Germany · IPv6"). */
+  ipv6: boolean;
   /** The server as the page names it ("Germany · Frankfurt", "Server"), never the panel's node name. It is also what the connection is called in the app. */
   label: string;
   country_code: string;
@@ -131,6 +189,8 @@ export type AwgConfig = {
   stale: boolean;
   warnings: string[];
   min_clients: MinClient[];
+  /** The code of `conf`; null when the text is too long for a QR code. */
+  qr: Qr | null;
 };
 
 export type MgData = {
@@ -139,6 +199,8 @@ export type MgData = {
   brand: { parts: [string, string]; logo_svg: string; accent: string };
   title: string;
   subscription_url: string;
+  /** The code of `subscription_url` (null when the owner has the QR code off, or there is no link). */
+  qr: Qr | null;
   /** Servers (nodes) the link carries ("all your servers (3) are already there"); 0 when unknown. */
   server_count: number;
   /** Nodes with a set capacity and a fresh sample, in subscription order: the level only. The old way to list servers. */
@@ -147,6 +209,7 @@ export type MgData = {
   servers: ServerEntry[];
   /** The DNS choice; null on an older panel (no DNS part on the page at all). */
   dns: DnsInfo | null;
+  tg_notify: TgNotifyData | null;
   dns_presets: DnsPreset[];
   user: {
     name: string;
@@ -160,12 +223,25 @@ export type MgData = {
     devices_used: number;
   };
   announcement: string;
+  /** The owner's announcements that are on now (empty: the block is not drawn). */
+  announcements: Announcement[];
+  /** The panel's release notes as short text, newest first (empty: no block). */
+  whats_new: Release[];
+  /** The questions and answers (empty: no block). */
+  faq: FaqGroup[];
+  /** Which servers fit each need; empty while no server has fresh checks. */
+  server_picker: ServerPick[];
   support_url: string;
   options: { show_announcement: boolean; show_support: boolean; show_qr: boolean };
   apps: AppEntry[];
-  access: { happ: boolean; amnezia: boolean; telegram?: boolean };
+  access: { happ: boolean; amnezia: boolean; telegram?: boolean; trust_tunnel?: boolean };
   /** The tg://proxy links of the person, when Telegram is on; null when it is off. */
-  telegram?: { links: { label: string; country_code: string; place: string; ipv6: boolean; relay: boolean; via: string; url: string }[] } | null;
+  telegram?: { links: { label: string; node_id: string; country_code: string; place: string; ipv6: boolean; relay: boolean; via: string; url: string; qr: Qr | null }[] } | null;
+  /**
+   * The tt:// links of the person for the official TrustTunnel apps, when it is on; null when it is off. A server whose certificate
+   * is self-signed is a row with a `note` ("self_signed") and no url.
+   */
+  trust_tunnel?: { links: TrustTunnelLink[] } | null;
   devices: Device[];
   /** Where a device of the link is removed and renamed (POST <it>/<id>/revoke, /rename); "" in the admin's preview and with self-service off. */
   devices_endpoint: string;

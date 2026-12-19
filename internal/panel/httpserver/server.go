@@ -22,15 +22,17 @@ import (
 
 	"github.com/mistgate/mistgate/gen/mistgate/admin/v1/adminv1connect"
 	"github.com/mistgate/mistgate/gen/mistgate/agent/v1/agentv1connect"
+	"github.com/mistgate/mistgate/internal/agentlink"
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/httpserver/ratelimit"
 	"github.com/mistgate/mistgate/internal/panel/store"
+	"github.com/mistgate/mistgate/internal/panel/update"
 	"github.com/mistgate/mistgate/web"
 )
 
-// AdminHandler is one more Connect service of the admin API. Path is the prefix the
-// generated constructor returns ("/mistgate.admin.v1.NodeService/"). It is served at
-// /api<Path> behind the session middleware, so handlers can rely on auth.AdminFrom.
+// AdminHandler is one more handler under the admin API, usually a Connect service but
+// sometimes a plain HTTP route. Path is its prefix and is served at /api<Path> behind
+// the session middleware, so handlers can rely on auth.AdminFrom.
 type AdminHandler struct {
 	Path    string
 	Handler http.Handler
@@ -110,13 +112,41 @@ type Config struct {
 	// AdminURL and SubscriptionBase are where the admin is reached and the base of the subscription links, as `mistgate
 	// setup` stored them: InstanceService shows them to the owner (Settings -> Domains), read-only.
 	AdminURL, SubscriptionBase string
+	// PublicTunnel and PublicTunnelTLS serve the subscription host's subdomain (internal/panel/subhost). Admin is
+	// never served here. Only connections marked with a nonempty TunnelAgentHost may negotiate the agent mTLS endpoint.
+	PublicTunnel    net.Listener
+	PublicTunnelTLS *tls.Config
+	// PublicTunnelReady closes once a subscription host is set: the tunnel's server starts then, never on a panel without one.
+	PublicTunnelReady <-chan struct{}
+	// SubscriptionBaseNow, when set, is SubscriptionBase of the moment (a public address that changes while the panel runs).
+	SubscriptionBaseNow func() string
 
 	// MCP, if set, builds the handler of the MCP endpoint from the in-process admin API: the services
 	// behind the session middleware, request paths without the "/api" prefix. The result is served at <admin>/mcp, and only
 	// on the admin surface (behind the secret prefix, host or separate listener): never on the decoy side, the public mounts
 	// or the agent endpoint. The handler authenticates its own requests (a bearer token, never a cookie). nil: no endpoint.
 	MCP func(api http.Handler) http.Handler
+	// AdminAPIReady is called with the authenticated in-process API after all handlers have been registered. Internal
+	// services that act through the same API can bind here without depending on the HTTP listener.
+	AdminAPIReady func(api http.Handler)
+	// Metrics, if set, is asked first for <admin>/metrics on the admin surface only. It authenticates its own requests (a
+	// bearer secret of its own, never a session) and returns false, having written nothing, while the owner has the endpoint
+	// off: the request then gets what any unknown admin path gets. nil: no endpoint (the Cloudflare edition).
+	Metrics func(w http.ResponseWriter, r *http.Request) bool
+	// RPCStats, if set, is told about every admin API call (/api/...) when it ends: its status, how long it took and whether
+	// it was a stream (rpcstat.Window, read by OpsService.GetPanelResources). The VPS edition only.
+	RPCStats interface {
+		Record(status int, d time.Duration, stream bool)
+	}
+	// OnWatcher, if set, is told of every request to the public listener that carries the header of the panel watcher (the Cloudflare
+	// Worker of deploy/cloudflare-watcher, "X-Mistgate-Watcher: 1"). The panel only draws a status from it (the row of the watcher in
+	// the status of the integrations), so a request that forges the header does no harm; it is called before any limit, writes nothing
+	// and must not block. Only the public listener asks it, never the admin surface, and nothing about the request is logged.
+	OnWatcher func()
 }
+
+// WatcherHeader is the header the panel watcher adds to its request (deploy/cloudflare-watcher/src/watch.ts).
+const WatcherHeader = "X-Mistgate-Watcher"
 
 // mcpWriteWindow is how long an MCP call may take to answer: longer than the listener's write timeout, because a plan that
 // applies a fix or a doctor refresh waits for a node.
@@ -129,9 +159,9 @@ type Rate struct {
 	Burst     int
 }
 
-// Limits are the request limits per client network (IPv4 address, IPv6 /64). Over the limit a request is
-// answered with a 429 that looks like a web server's own, with Retry-After. A long-lived stream counts
-// once, when it is opened.
+// Limits are per client network (IPv4 address, IPv6 /64), per node for tunneled mTLS, or per control
+// tunnel connection before a signed-link proof. Over the limit a request gets a 429 with Retry-After.
+// A long-lived stream counts once, when it is opened.
 type Limits struct {
 	Public Rate // decoy site, robots.txt and the public mounts (subscriptions)
 	Admin  Rate // the admin UI and API, whichever way it is reached
@@ -139,6 +169,8 @@ type Limits struct {
 	// MaxKeys bounds the clients tracked per limit (memory); the least recently seen is forgotten first.
 	MaxKeys int
 }
+
+var defaultAgentRate = Rate{PerSecond: 5, Burst: 30}
 
 // limiter builds the limiter for r, or for def when r is the zero value.
 func (l Limits) limiter(r, def Rate) *ratelimit.Limiter {
@@ -183,7 +215,7 @@ type Server struct {
 	hostAdmin   http.Handler // prefix "/"
 	prefixAdmin http.Handler // with AdminPrefix stripped
 
-	pubLim, adminLim, agentLim *ratelimit.Limiter
+	pubLim, adminLim, agentLim, tunnelAgentLim *ratelimit.Limiter
 }
 
 // withPublicContext adds both public-listener values before cloning the request once.
@@ -206,10 +238,14 @@ type apiRouter []AdminHandler
 func (a apiRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, h := range a {
 		if strings.HasPrefix(r.URL.Path, h.Path) {
-			if isStream(r) {
-				liftDeadlines(w)
-			} else if longUnary[r.URL.Path] {
-				liftWriteDeadline(w)
+			// Only a signed-in caller gets the deadlines lifted: the public procedures reach this router without a
+			// session, and a stream content type there must not let a slow client hold the connection open.
+			if _, ok := auth.AdminFrom(r.Context()); ok {
+				if isStream(r) {
+					liftDeadlines(w)
+				} else if longUnary[r.URL.Path] {
+					liftWriteDeadline(w)
+				}
 			}
 			h.Handler.ServeHTTP(w, r)
 			return
@@ -218,8 +254,12 @@ func (a apiRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// longUnary are the admin calls that answer after more than the listener's write timeout: a TSPU probe test runs for minutes.
-var longUnary = map[string]bool{adminv1connect.TspuProbeServiceTestTspuProbeProcedure: true}
+// longUnary are the admin calls that may legitimately outlive the listener's write timeout.
+var longUnary = map[string]bool{
+	adminv1connect.TspuProbeServiceTestTspuProbeProcedure: true,
+	auth.BackupDownloadProcedure:                          true, // the archive is streamed after its snapshot
+	auth.NodeSniScanProcedure:                             true, // the node walks its /24 for up to 50 s
+}
 
 // isStream reports a Connect or gRPC streaming-capable request: its response may last
 // longer than the listener's write timeout.
@@ -269,7 +309,7 @@ func New(cfg Config, a *auth.Service, st *store.Store) (*Server, error) {
 	}
 
 	authPath, authHandler := a.Handler()
-	inst := &instanceAPI{st: st, log: cfg.Log, adminURL: cfg.AdminURL, subBase: cfg.SubscriptionBase}
+	inst := &instanceAPI{st: st, log: cfg.Log, adminURL: cfg.AdminURL, subBase: cfg.SubscriptionBase, subBaseNow: cfg.SubscriptionBaseNow}
 	instPath, instHandler := inst.handler()
 	s.api = apiRouter{{authPath, authHandler}, {instPath, instHandler}}
 	seen := map[string]bool{authPath: true, instPath: true}
@@ -292,8 +332,12 @@ func New(cfg Config, a *auth.Service, st *store.Store) (*Server, error) {
 		s.pages[page.Path+"/"] = protected
 	}
 	s.logo = NewLogoHandler(st, cfg.Log)
+	protectedAPI := a.RequireSession(s.api)
+	if cfg.AdminAPIReady != nil {
+		cfg.AdminAPIReady(protectedAPI)
+	}
 	if cfg.MCP != nil {
-		s.mcp = cfg.MCP(a.RequireSession(s.api))
+		s.mcp = cfg.MCP(protectedAPI)
 	}
 	if cfg.UserPagePreview != nil {
 		s.preview = s.requireLinkAccess(http.HandlerFunc(s.servePreview))
@@ -337,10 +381,13 @@ func newServer(cfg Config, st *store.Store, clientIP func(*http.Request) netip.A
 		return nil, errors.New("AgentLinkPrefix must be a separate secret path prefix of at least 16 characters")
 	}
 	cfg.AdminHost = strings.ToLower(strings.TrimSuffix(cfg.AdminHost, "."))
-	s := &Server{cfg: cfg, st: st, decoy: newDecoy(cfg.DecoyDir, cfg.Log), dist: cfg.Dist, clientIP: clientIP, withIP: withIP}
+	s := &Server{cfg: cfg, st: st, decoy: newDecoy(cfg.DecoyDir, cfg.Log, st), dist: cfg.Dist, clientIP: clientIP, withIP: withIP}
 	s.pubLim = cfg.Limits.limiter(cfg.Limits.Public, Rate{PerSecond: 10, Burst: 60})
 	s.adminLim = cfg.Limits.limiter(cfg.Limits.Admin, Rate{PerSecond: 30, Burst: 200}) // a page load and its polling
-	s.agentLim = cfg.Limits.limiter(cfg.Limits.Agent, Rate{PerSecond: 5, Burst: 30})
+	s.agentLim = cfg.Limits.limiter(cfg.Limits.Agent, defaultAgentRate)
+	if cfg.PublicTunnel != nil {
+		s.tunnelAgentLim = cfg.Limits.limiter(cfg.Limits.Agent, defaultAgentRate)
+	}
 	if s.dist == nil {
 		s.dist = web.Dist()
 	}
@@ -417,7 +464,7 @@ func validAdminPagePath(route string) bool {
 
 // agentRequest reports whether r arrived on a TLS connection negotiated for the agent SNI.
 func (s *Server) agentRequest(r *http.Request) bool {
-	return s.agentHooks() && r.TLS != nil && ctEqual(normSNI(r.TLS.ServerName), s.agentSNI)
+	return r.TLS != nil && s.matchesAgentSNI(r.TLS.ServerName)
 }
 
 // serveAgent runs the agent handler. Only a stream opened with a verified client certificate (the
@@ -427,11 +474,29 @@ func (s *Server) agentRequest(r *http.Request) bool {
 // (security review F2). The certificate is verified by crypto/tls and the fleet's VerifyConnection
 // before any request is served on the connection.
 func (s *Server) serveAgent(w http.ResponseWriter, r *http.Request) {
-	if !s.allow(s.agentLim, w, r) {
+	if agentlink.TunnelHost(r.Context()) != "" {
+		// The fleet's VerifyConnection has already matched the verified leaf's sole URI SAN
+		// to an issued, active node. The node name stays the same across certificate renewals.
+		uris := r.TLS.VerifiedChains[0][0].URIs
+		if len(uris) != 1 {
+			s.decoy.notFound(w, r)
+			return
+		}
+		nodeID := strings.TrimPrefix(uris[0].Path, "/")
+		if nodeID == "" {
+			s.decoy.notFound(w, r)
+			return
+		}
+		if !s.allowKey(s.tunnelAgentLim, nodeID, w, r) {
+			return
+		}
+	} else if !s.allow(s.agentLim, w, r) {
 		return
 	}
 	if agentStream(r) {
 		liftDeadlines(w)
+		controller := http.NewResponseController(w)
+		r = r.WithContext(update.WithWriteDeadline(r.Context(), controller.SetWriteDeadline))
 	} else {
 		r.Body = http.MaxBytesReader(w, r.Body, agentUnauthBody)
 	}
@@ -447,7 +512,11 @@ func agentStream(r *http.Request) bool {
 
 // allow takes a token of l for the client of r; when there is none it writes the 429 and returns false.
 func (s *Server) allow(l *ratelimit.Limiter, w http.ResponseWriter, r *http.Request) bool {
-	ok, retry := l.Allow(auth.SourceKey(s.clientIP(r)))
+	return s.allowKey(l, auth.SourceKey(s.clientIP(r)), w, r)
+}
+
+func (s *Server) allowKey(l *ratelimit.Limiter, key string, w http.ResponseWriter, r *http.Request) bool {
+	ok, retry := l.Allow(key)
 	if !ok {
 		s.decoy.tooMany(w, r, retry)
 	}
@@ -460,13 +529,27 @@ func (s *Server) allow(l *ratelimit.Limiter, w http.ResponseWriter, r *http.Requ
 func (s *Server) Public() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = s.withPublicContext(r) // auth.ClientIPFrom for the mounts and the agent endpoint
-		if s.agentRequest(r) {
+		if s.cfg.OnWatcher != nil && r.Header.Get(WatcherHeader) == "1" {
+			s.cfg.OnWatcher()
+		}
+		// Admin is never available through a subscription host. An agent must
+		// prove its identity both to the host and on the end-to-end TLS connection.
+		tunnel, tunneled := r.Context().Value(tunnelConnKey{}).(tunnelConn)
+		if (!tunneled || tunnel.host != "" && r.TLS != nil && len(r.TLS.VerifiedChains) > 0) && s.agentRequest(r) {
+			if tunneled {
+				r = r.WithContext(agentlink.WithTunnelHost(r.Context(), tunnel.host))
+			}
 			s.serveAgent(w, r) // its own limit
 			return
 		}
 		canonical := canonicalPath(r)
 		if canonical && s.agentLinkRequest(r) {
-			if !s.allow(s.agentLim, w, r) {
+			if tunnel.linkLim != nil &&
+				strings.TrimPrefix(r.URL.Path, strings.TrimSuffix(s.cfg.AgentLinkPrefix, "/")) != agentv1connect.EnrollmentServiceEnrollProcedure {
+				if !s.allowKey(tunnel.linkLim, "", w, r) {
+					return
+				}
+			} else if !s.allow(s.agentLim, w, r) {
 				return
 			}
 			if isWebSocketUpgrade(r) {
@@ -475,13 +558,13 @@ func (s *Server) Public() http.Handler {
 			s.agentLink.ServeHTTP(w, r)
 			return
 		}
-		if canonical && s.hostAdmin != nil && ctEqual(hostOnly(r.Host), s.cfg.AdminHost) {
+		if canonical && !tunneled && s.hostAdmin != nil && ctEqual(hostOnly(r.Host), s.cfg.AdminHost) {
 			if s.allow(s.adminLim, w, r) {
 				s.hostAdmin.ServeHTTP(w, r)
 			}
 			return
 		}
-		if canonical && s.prefixAdmin != nil && hasSecretPrefix(r.URL.Path, s.cfg.AdminPrefix) {
+		if canonical && !tunneled && s.prefixAdmin != nil && hasSecretPrefix(r.URL.Path, s.cfg.AdminPrefix) {
 			if s.allow(s.adminLim, w, r) {
 				s.prefixAdmin.ServeHTTP(w, r)
 			}
@@ -515,11 +598,16 @@ func (s *Server) agentLinkRequest(r *http.Request) bool {
 	if strings.HasPrefix(rel, "/link/") {
 		return len(strings.TrimPrefix(rel, "/link/")) > 0 && !strings.Contains(strings.TrimPrefix(rel, "/link/"), "/")
 	}
-	if r.Method != http.MethodGet || !strings.HasPrefix(rel, "/update/") {
+	if r.Method != http.MethodGet {
 		return false
 	}
-	parts := strings.Split(strings.TrimPrefix(rel, "/update/"), "/")
-	return len(parts) == 2 && parts[0] != "" && parts[1] != ""
+	for _, route := range []string{"/update/", "/fetch/"} { // the edge's update download; a link agent's fetch (fleet/link_fetch.go)
+		if strings.HasPrefix(rel, route) {
+			parts := strings.Split(strings.TrimPrefix(rel, route), "/")
+			return len(parts) == 2 && parts[0] != "" && parts[1] != ""
+		}
+	}
+	return false
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {
@@ -565,7 +653,7 @@ func (s *Server) AdminListener() http.Handler {
 func (s *Server) newAdmin(base string) http.Handler {
 	api := http.StripPrefix("/api", s.auth.RequireSession(withVersion(s.api)))
 	spa := s.spa(base)
-	return s.securityHeaders(s.cop.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	admin := s.requestID(s.securityHeaders(s.cop.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch p := r.URL.Path; {
 		case p == "/api/recover-login":
 			if !s.auth.RecoveryEnabled() {
@@ -578,6 +666,7 @@ func (s *Server) newAdmin(base string) http.Handler {
 		case p == "/mcp" && s.mcp != nil:
 			http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mcpWriteWindow)) // the error: a writer without deadlines
 			s.mcp.ServeHTTP(w, r)
+		case p == "/metrics" && s.serveMetrics(w, r): // answered (token, or 401); false: off, fall through
 		case p == "/brand/logo.svg":
 			s.logo.ServeHTTP(w, r)
 		case p == "/recover" && !s.auth.RecoveryEnabled():
@@ -589,7 +678,8 @@ func (s *Server) newAdmin(base string) http.Handler {
 		default:
 			spa.ServeHTTP(w, r)
 		}
-	})))
+	}))))
+	return admin
 }
 
 // cloudflare is the one third-party origin the admin pages may use: while the captcha is on, and on the page where the
@@ -638,6 +728,10 @@ type ServeOptions struct {
 	ACMEEmail   string
 	ACMEDir     string
 	ACMEHTTP    string
+
+	// listeners are sockets already bound, by the address they serve: a test hands over ports it holds, which another process
+	// cannot take between the test finding them free and Serve listening on them.
+	listeners map[string]net.Listener
 }
 
 // serverLog is net/http's error log. A failed TLS handshake is what scanners and bots probing a public port cause,
@@ -668,10 +762,13 @@ func (s *Server) Serve(ctx context.Context, o ServeOptions) error {
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      60 * time.Second,
-			IdleTimeout:       2 * time.Minute,
-			MaxHeaderBytes:    16 << 10,
-			TLSConfig:         tlsCfg,
-			ErrorLog:          log.New(serverLog{s.cfg.Log}, "", 0),
+			// This frees an HTTP/2 handler when a pending write makes no progress for two minutes.
+			// Go 1.27 starts the timer only when data is pending and extends it whenever bytes are written, so idle connections and slow readers that keep making progress are unaffected.
+			HTTP2:          &http.HTTP2Config{WriteByteTimeout: 2 * time.Minute},
+			IdleTimeout:    2 * time.Minute,
+			MaxHeaderBytes: 16 << 10,
+			TLSConfig:      tlsCfg,
+			ErrorLog:       log.New(serverLog{s.cfg.Log}, "", 0),
 		}
 	}
 	tlsCfg, mgr, err := s.publicTLS(o)
@@ -694,11 +791,39 @@ func (s *Server) Serve(ctx context.Context, o ServeOptions) error {
 		ls = append(ls, listener{"acme-http", mk(o.ACMEHTTP, s.acmeHTTP(mgr, o.ACMEDomains, port), nil), false})
 	}
 
-	errc := make(chan error, len(ls))
+	errc := make(chan error, len(ls)+1)
+	if s.cfg.PublicTunnel != nil && s.cfg.PublicTunnelTLS != nil {
+		srv := mk("", s.Public(), s.tunnelTLS())
+		srv.ConnContext = s.tunnelConnContext
+		stopped := make(chan struct{})
+		go func() {
+			if s.cfg.PublicTunnelReady != nil {
+				select {
+				case <-s.cfg.PublicTunnelReady:
+				case <-stopped:
+					return
+				}
+			}
+			s.cfg.Log.Info("listening", "listener", "public-tunnel", "tls", true)
+			err := srv.ServeTLS(s.cfg.PublicTunnel, "", "")
+			if errors.Is(err, net.ErrClosed) { // the service closed its listener on the way out: a clean stop
+				err = http.ErrServerClosed
+			}
+			errc <- err
+		}()
+		defer func() {
+			close(stopped)
+			sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			srv.Shutdown(sctx)
+		}()
+	}
 	for _, l := range ls {
-		ln, err := net.Listen("tcp", l.srv.Addr)
-		if err != nil {
-			return err
+		ln, ok := o.listeners[l.srv.Addr]
+		if !ok {
+			if ln, err = net.Listen("tcp", l.srv.Addr); err != nil {
+				return err
+			}
 		}
 		s.cfg.Log.Info("listening", "listener", l.name, "addr", ln.Addr().String(), "tls", l.tls)
 		go func() {
@@ -723,4 +848,31 @@ func (s *Server) Serve(ctx context.Context, o ServeOptions) error {
 		return nil
 	}
 	return first
+}
+
+// tunnelConnKey distinguishes the public tunnel from the direct listener, including the anonymous lane.
+type tunnelConnKey struct{}
+
+type tunnelConn struct {
+	host    string // the subscription domain on the agent lane, empty on the anonymous lane
+	linkLim *ratelimit.Limiter
+}
+
+func (s *Server) tunnelConnContext(ctx context.Context, c net.Conn) context.Context {
+	tunnel := tunnelConn{host: tunnelAgentHost(c.(*tls.Conn).NetConn())}
+	if tunnel.host != "" {
+		// The control bridge authenticates the caller and caps concurrent connections.
+		// Until the panel verifies a signed-link proof, a path or header cannot name its
+		// node for rate limiting. Bound HTTP requests per control-lane connection instead.
+		// Bootstrap stays on the IP budget and still requires its one-time token.
+		tunnel.linkLim = (Limits{MaxKeys: 1}).limiter(s.cfg.Limits.Agent, defaultAgentRate)
+	}
+	return context.WithValue(ctx, tunnelConnKey{}, tunnel)
+}
+
+func tunnelAgentHost(c net.Conn) string {
+	if c, ok := c.(interface{ TunnelAgentHost() string }); ok {
+		return c.TunnelAgentHost()
+	}
+	return ""
 }

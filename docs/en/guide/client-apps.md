@@ -1,9 +1,19 @@
 ---
 title: Client apps
 description: "Which app to recommend on each platform, what each one receives from the subscription, the one-tap add links and their fallbacks, and how to set the apps up in the admin and through MCP. kl!ck is the desktop app Mistgate recommends."
+meta:
+  On Windows and macOS: "kl!ck"
+  On iOS and Android: "Happ"
+  For keys: "AmneziaVPN"
 ---
 
+- **Ready-made apps.** Mistgate has no client of its own: people connect with existing apps, and the panel hands each app what it reads.
+- **One link.** One subscription link serves every app; the panel picks the format by the app's User-Agent.
+- **The list can be changed.** An app can be added, removed, reordered and marked as recommended.
+
 Mistgate has no client of its own. People connect with existing apps, and the panel hands each app what it reads. This page says which app fits which platform, what each one receives, how the one-tap **Add** button of the [user page](user-page.md) works, and how you set the apps up.
+
+*Platforms*
 
 ## Which app where
 
@@ -14,6 +24,8 @@ Mistgate has no client of its own. People connect with existing apps, and the pa
 | Linux | none by default | AmneziaVPN for keys; any app on the mihomo core you add |
 
 That is the list of a fresh panel (see [A fresh panel](#a-fresh-panel)). You can change it: any app can be added, removed, reordered and marked as recommended.
+
+*Formats*
 
 ## What each app receives
 
@@ -32,9 +44,17 @@ One subscription link serves every app. The panel picks the format by the app's 
 
 The AmneziaWG servers reach an app on the mihomo core only when the person has the AmneziaVPN way switched on (**Apps in the subscription** on the user card or the group) and the group has an AmneziaWG profile on a node. The first fetch by such an app gives its device the AmneziaWG keys. The core must be new enough: the panel lists Mihomo 1.19.30 or newer for AmneziaWG 3.1 and 1.19.14 for 2.0, next to every key ([AmneziaWG](amneziawg.md)).
 
+**TrustTunnel.** The [TrustTunnel profile](trusttunnel.md) is read by the **official TrustTunnel apps** (iOS, Android, Windows, macOS, Linux and routers; the list is in the Clients section of <https://github.com/TrustTunnel/TrustTunnel>) and by the Mistgate app. The official apps read no subscription: the person gets one `tt://` link per server, or a QR code, and opens it in the app. The links come from the **TrustTunnel** block of the person's page ([User page](user-page.md#telegram-proxy-and-trusttunnel)) and of the person in the admin, never from a subscription. A `tt://` link is always HTTP/2, and it needs a server with a public certificate.
+
+The apps are not in the apps list of **Subscriptions → User page**. The person needs the switch **TrustTunnel** on ([Users and groups](users-and-groups.md#trusttunnel)). The protocol is experimental.
+
+**DNS tunnel.** The [DNS tunnel profile](dns-tunnel.md) is read by the Mistgate app only, and no released version uses it yet. No link, subscription format or page carries it; the app gets the server and the resolvers to send its queries to straight from the panel. The protocol is experimental.
+
+*Device limit*
+
 ## Which apps send a device ID
 
-The [device limit](subscriptions.md#device-limit-for-apps-on-the-link) counts an app by the device ID it sends in the `X-HWID` header. An app with an ID gets a place and keys of its own; an app without one shares a place with the other such apps. The last column is what a person sees when the panel refuses the device ([what the app shows](subscriptions.md#what-the-app-shows-when-a-device-is-refused)).
+The [device limit](subscriptions/apps.md#device-limit-for-apps-on-the-link) counts an app by the device ID it sends in the `X-HWID` header. An app with an ID gets a place and keys of its own; an app without one shares a place with the other such apps. The last column is what a person sees when the panel refuses the device ([what the app shows](subscriptions/apps.md#what-the-app-shows-when-a-device-is-refused)).
 
 | App | Sends a device ID | What it shows on a refusal |
 |:--|:--|:--|
@@ -49,7 +69,9 @@ The [device limit](subscriptions.md#device-limit-for-apps-on-the-link) counts an
 - A person on an app without an ID is not left out in the default mode: those apps share one place. In **Strict** they cannot connect, and the message sends them to Happ or kl!ck.
 - The panel reads an ID in capitals (INCY sends one) or without dashes (the alternative ID of Happ on a desktop) as the same device as its ordinary form.
 
-Xray JSON reaches an app only by a rule (**Subscriptions → Who gets what**). v2rayNG reads it, and v2rayN is documented to from version 6.40; for v2RayTun, Streisand and the like it is not confirmed. Happ is listed as able to read it too, but stays on the link list. Before you write a rule, try the app with `?format=xray-json` added to a subscription link (see [Subscriptions](subscriptions.md#who-gets-what)).
+Xray JSON reaches an app only by a rule (**Subscriptions → Who gets what**). v2rayNG reads it, and v2rayN is documented to from version 6.40; for v2RayTun, Streisand and the like it is not confirmed. Happ is listed as able to read it too, but stays on the link list. Before you write a rule, try the app with `?format=xray-json` added to a subscription link (see [Subscriptions](subscriptions/link.md#who-gets-what)).
+
+*The "Add" button*
 
 ## One-tap add links
 
@@ -73,11 +95,15 @@ These are the templates of the known apps. Each scheme is confirmed by the app's
 - Not offered in the picker, because their schemes are not confirmed: Streisand and Shadowrocket (leave the template empty and people paste the link).
 - The `clash://` scheme is claimed by several Clash apps, so the system may open another one. Use the app's own scheme, as above.
 
+*MTProto profile*
+
 ## Telegram
 
-The Telegram app is a client of the [MTProto profile](mtproto.md), and it is the only app that uses it. It reads no subscription: a person gets one `tg://proxy` link per server, and Telegram offers to add it as a proxy. The links come from the **Telegram proxy** block of the person's page ([User page](user-page.md#telegram-proxy)) and of the person in the admin. They are never put into a subscription, so Happ, kl!ck and the other apps never see them.
+The Telegram app is a client of the [MTProto profile](mtproto.md), and it is the only app that uses it. It reads no subscription: a person gets one `tg://proxy` link per server, and Telegram offers to add it as a proxy. The links come from the **Telegram proxy** block of the person's page ([User page](user-page.md#telegram-proxy-and-trusttunnel)) and of the person in the admin. They are never put into a subscription, so Happ, kl!ck and the other apps never see them.
 
 The Telegram app is not in the apps list of **Subscriptions → User page**: there is nothing to download or to add by a template. The person only needs the switch **Telegram proxy** on, which is in addition to the link apps or AmneziaVPN ([Users and groups](users-and-groups.md#telegram-proxy)). The protocol is experimental.
+
+*Recommended on the desktop*
 
 ## kl!ck
 
@@ -91,19 +117,23 @@ The Telegram app is not in the apps list of **Subscriptions → User page**: the
 
 **One-tap add, and its limit.** kl!ck handles `klick://add?url=<percent-encoded https link>&name=<optional name>` (also `klick://add/<link>`). It adds nothing by itself: it opens its **Add** screen with the subscription filled in, showing only the domain of the link, and the person confirms. The link must be `https://`. This handler was added to kl!ck after 0.4.0, so **one-tap needs a kl!ck build newer than 0.4.0**. Older builds do not know the scheme: the person copies the link from the page and adds it in kl!ck by hand.
 
+*SFA, SFI, SFM*
+
 ## sing-box
 
 The official apps are SFA (Android), SFI (iOS) and SFM (macOS), from the sing-box project. Windows and Linux have no official sing-box app, so the picker has none there. Mistgate's profile needs sing-box 1.12 or newer.
 
-**What the panel needs.** Nothing: the apps send a User-Agent of the form `SFA (sing-box 1.14.3; language en_US)`, and the default rule `sing-box` serves them the sing-box JSON (see [Subscriptions](subscriptions.md#who-gets-what)). They are not on the user page of a fresh panel; add them with **Known app** → sing-box.
+**What the panel needs.** Nothing: the apps send a User-Agent of the form `SFA (sing-box 1.14.3; language en_US)`, and the default rule `sing-box` serves them the sing-box JSON (see [Subscriptions](subscriptions/link.md#who-gets-what)). They are not on the user page of a fresh panel; add them with **Known app** → sing-box.
 
-**What they get.** One switch with every server they can carry, the first one chosen, and the person's DNS preset. Hysteria2 only with a Let's Encrypt certificate and without Gecko; VLESS over TCP (RAW + Vision) or WebSocket. No AmneziaWG, no VLESS over XHTTP and no self-signed Hysteria2: [what works where](subscriptions.md#what-works-where).
+**What they get.** One switch with every server they can carry, the first one chosen, and the person's DNS preset. Hysteria2 only with a Let's Encrypt certificate and without Gecko; VLESS over TCP (RAW + Vision) or WebSocket. No AmneziaWG, no VLESS over XHTTP and no self-signed Hysteria2: [what works where](subscriptions/link.md#what-works-where).
 
 **Device ID.** SFA and SFI send no device ID. With the device limit on **Strict** they are refused and see "This app does not report a device ID".
 
 **Download.** Android: Google Play (<https://play.google.com/store/apps/details?id=io.nekohasekai.sfa>). iOS: the App Store (<https://apps.apple.com/app/sing-box-mt/id6785326793>, named "sing-box MT"). macOS: the releases page of the project (<https://github.com/SagerNet/sing-box/releases/latest>), where SFM is a separate package.
 
 **One-tap add.** `sing-box://import-remote-profile?url=<percent-encoded https link>#<name>` imports the subscription as a remote profile. The scheme comes from the sing-box documentation and the apps' sources; it has not been tried on a device yet.
+
+*Four steps*
 
 ## Set the apps up in the admin
 
@@ -116,6 +146,8 @@ The official apps are SFA (Android), SFI (iOS) and SFM (macOS), from the sing-bo
 
 To make kl!ck the desktop recommendation on an existing panel: add it for Windows and for macOS, switch **Recommended** on, and switch it off on Happ for those two platforms. Look at the result in the preview on the same tab.
 
+*By default*
+
 ## A fresh panel
 
 A panel that has not saved its subscription settings yet shows these defaults:
@@ -127,6 +159,14 @@ A panel that has not saved its subscription settings yet shows these defaults:
 
 The defaults are only what an unsaved panel shows. Once you have saved the settings, the panel keeps your list exactly as saved: an update never rewrites it.
 
+*Agent*
+
 ## Through MCP
 
-An agent with Operator access or higher manages the same list with `subscription_settings_get`, `subscription_app_upsert_plan` / `subscription_app_upsert_apply` and `subscription_app_remove_plan` / `subscription_app_remove_apply`. Every change to the page waits for the owner: the owner approves it in **Integrations → Waiting for you**, and the card shows each field in full. A worked example that adds kl!ck for Windows and macOS is in [MCP](../reference/mcp.md#example-add-klck-for-windows-and-macos). The prompt of the [AI agent guide](../getting-started/ai-agents.md) includes the step.
+An agent with Operator access or higher manages the same list with `subscription_settings_get`, `subscription_app_upsert_plan` / `subscription_app_upsert_apply` and `subscription_app_remove_plan` / `subscription_app_remove_apply`. Every change to the page waits for the owner: the owner approves it in **AI → Waiting for you**, and the card shows each field in full. A worked example that adds kl!ck for Windows and macOS is in [MCP](../reference/mcp/plan.md#example-add-klck-for-windows-and-macos). The prompt of the [AI agent guide](../getting-started/ai-agents.md) includes the step.
+
+Where to go next:
+
+- [Subscriptions](subscriptions.md): rules by User-Agent and the list of apps
+- [User page](user-page.md): where a person sees these apps
+- [AmneziaWG](amneziawg.md): keys for AmneziaVPN

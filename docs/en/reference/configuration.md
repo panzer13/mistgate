@@ -1,9 +1,19 @@
 ---
 title: Configuration
 description: Every flag of mistgate serve and mistgate setup with its environment variable and default, the other configurable commands, the node agent's flags, and the data directory layout.
+meta:
+  Config file: "none"
+  Variables: "MISTGATE_*"
+  Commands: "serve and setup"
 ---
 
+- **There is no config file.** Everything is set by flags of `mistgate serve`.
+- **Addresses in the database.** `mistgate setup` stores the addresses of an installation in the database once.
+- **Environment variables.** Every flag of `mistgate serve` has a `MISTGATE_*` variable.
+
 The panel has no configuration file. `mistgate setup` stores the addresses of an installation in the database once; everything else is a flag of `mistgate serve`, and every flag has a `MISTGATE_*` environment variable. This page lists them all, together with the flags of the node agent and what lives in the data directories. For the commands themselves see [CLI](cli.md).
+
+*Priority*
 
 ## How flags and environment variables combine
 
@@ -11,6 +21,8 @@ The panel has no configuration file. `mistgate setup` stores the addresses of an
 - An environment variable set to an empty string counts as not set, so the default applies. The exceptions are `MISTGATE_SOURCE_URL` (set to empty, it hides the source link) and `MISTGATE_ACME_HTTP` (set to empty, it turns the port 80 listener off).
 - Boolean variables (`MISTGATE_DEV`) accept `1`, `true`, `yes` or `on`, in any case.
 - The repeatable flags `--acme-domain` and `--trusted-proxy` also take comma-separated values. Their environment variables are comma-separated lists and are read only when the flag is not given at all.
+
+*Panel*
 
 ## `mistgate serve`
 
@@ -22,10 +34,10 @@ The panel has no configuration file. `mistgate setup` stores the addresses of an
 | `--acme-domain` | `MISTGATE_ACME_DOMAIN` | none | Get a Let's Encrypt certificate for this host name. Repeatable. Plain host names only, no wildcards. Uses TLS-ALPN-01 on the public listener, which must be reachable on port 443. Using it accepts the CA's terms of service. With `--tls-cert` as well, these names use Let's Encrypt and every other name the static certificate. |
 | `--acme-email` | `MISTGATE_ACME_EMAIL` | none | Contact address for Let's Encrypt. Optional. |
 | `--acme-http` | `MISTGATE_ACME_HTTP` | `:80` | Listener for ACME HTTP-01 and the redirect from HTTP to HTTPS, used only with `--acme-domain`. Other host names and unknown paths get the decoy's 404. Pass `--acme-http=` (empty) or set `MISTGATE_ACME_HTTP=` (empty) to turn it off. |
-| `--admin-listen` | `MISTGATE_ADMIN_LISTEN` | the address setup stored | Separate plain-HTTP listener for the admin. Only for an installation set up with `setup --admin-listen`; with a secret prefix or host it is an error. It overrides the stored address, but passkeys stay bound to the port setup stored. |
+| `--admin-listen` | `MISTGATE_ADMIN_LISTEN` | the address setup stored | Separate plain-HTTP listener for the admin. Outside `--dev`, a nonempty override must equal the stored address or startup is refused. Flags take precedence over the environment. Change the setting with `mistgate admin-address`, not a service override. |
 | `--agent-listen` | `MISTGATE_AGENT_LISTEN` | none (`127.0.0.1:8082` with `--dev`) | Separate TLS listener for the node agent endpoint. Without it agents use the public listener with the secret TLS name, which needs TLS on the public listener. |
 | `--agent-addr` | `MISTGATE_AGENT_ADDR` | derived | The `host:port` agents dial, written into new install commands. Without it: `--agent-listen` when it names a concrete host (not empty, `0.0.0.0` or `[::]`), else the host and port of the public URL (443 when the URL has no port). Enrolled nodes keep the address they enrolled with. |
-| `--trusted-proxy` | `MISTGATE_TRUSTED_PROXY` | none | CIDR or IP of a reverse proxy whose `X-Forwarded-For` and `Forwarded` headers are believed. Repeatable. Without it the TCP peer is the client, whatever the headers say. |
+| `--trusted-proxy` | `MISTGATE_TRUSTED_PROXY` | none | CIDR or IP of a reverse proxy whose `X-Forwarded-For` header is believed. The proxy must set or overwrite that header; one that only writes `Forwarded` is not supported. Repeatable. Without it the TCP peer is the client, whatever the headers say. |
 | `--decoy-dir` | `MISTGATE_DECOY_DIR` | the built-in page | Directory with your own static decoy site (`index.html`, optional `404.html`, `429.html`, `robots.txt`). |
 | `--data-dir` | `MISTGATE_DATA_DIR` | `/var/lib/mistgate` (`./.data` with `--dev`) | The data directory. It must exist (run `mistgate setup` first); `serve` sets its mode to 0700 at every start. |
 | `--update-service` | `MISTGATE_UPDATE_SERVICE` | `mistgate.service` (none with `--dev`) | The panel's own systemd unit, which the panel updater stops and starts again around the binary swap. It matters when the panel runs as root: the updater then starts its helper as a transient unit with this name. A panel running as another user starts the fixed root helper unit `mistgate-panel-update.service` instead, whose command line names the unit and the data directory itself (edit that unit if yours differ); see [Updates](../operations/updates.md). With `--dev` the panel does not update itself. |
@@ -36,6 +48,8 @@ Without `--tls-cert` and `--acme-domain` the public listener speaks plain HTTP. 
 
 Built-in limits that are not flags: each client (an IPv4 address or an IPv6 /64) may make 10 requests a second with a burst of 60 on the public side, 30 a second with a burst of 200 on the admin, and 5 a second with a burst of 30 on the agent endpoint. A request over the limit gets a 429 page in the style of the decoy site.
 
+*First setup*
+
 ## `mistgate setup`
 
 Setup runs once per installation. The first run stores the addresses below; later runs keep them, print the admin URL and, while no admin exists, a new one-time setup link.
@@ -45,7 +59,7 @@ Setup runs once per installation. The first run stores the addresses below; late
 | `--data-dir` | `MISTGATE_DATA_DIR` | `/var/lib/mistgate` | Where to create the data directory, the master key and the database. |
 | `--public-url` | `MISTGATE_PUBLIC_URL` | none | URL of the public (decoy) site, `http(s)://host[:port]`, for example `https://panel.example.com`. The base of subscription links and of the agents' address. Required unless `--admin-host` or `--admin-listen` is given, and recommended always. |
 | `--admin-host` | `MISTGATE_ADMIN_HOST` | none | Serve the admin on this secret host name instead of a secret path prefix. |
-| `--admin-listen` | `MISTGATE_ADMIN_LISTEN` | none | Serve the admin on a separate listener, for example `127.0.0.1:8081`. Cannot be combined with `--admin-host`. |
+| `--admin-listen` | `MISTGATE_ADMIN_LISTEN` | none | Serve the admin on a separate listener, for example `127.0.0.1:8081`. The host must be on loopback (`127.0.0.1`, `::1` or `localhost`) and the port a number from 1 to 65535; anything else is refused. Cannot be combined with `--admin-host`. |
 | `--rp-id` | `MISTGATE_RP_ID` | derived | WebAuthn relying party ID. |
 | `--rp-origins` | `MISTGATE_RP_ORIGINS` | derived | Comma-separated browser origins allowed for WebAuthn and for state-changing admin requests. |
 
@@ -60,6 +74,8 @@ What setup derives in each mode:
 Setup also generates two secrets in every mode: the secret TLS name of the agent endpoint (16 random characters as a label under the public URL's host, else under the admin host, else under `com` when the panel has no domain name; it never needs a DNS record) and the secret path prefix of subscription links (24 random characters). All of it is stored in the database. There is no command to change these values afterwards.
 
 > **Warning:** `MISTGATE_ADMIN_LISTEN` is read by both `setup` and `serve`. Set it only for an installation that uses the separate admin listener.
+
+*The rest*
 
 ## Other panel commands
 
@@ -92,6 +108,8 @@ Setup also generates two secrets in every mode: the secret TLS name of the agent
 
 The hidden **`mistgate panel-update-helper`** takes `--fetch-latest` (required), `--data-dir` and `--service`. Only the panel updater starts it, as root; the fixed unit `mistgate-panel-update.service` runs it with `--data-dir /var/lib/mistgate --service mistgate.service`.
 
+*Environment*
+
 ## Other environment variables
 
 | Variable | Read by | Meaning |
@@ -102,6 +120,8 @@ The hidden **`mistgate panel-update-helper`** takes `--fetch-latest` (required),
 | `GOMEMLIMIT` | `mistgate-node run` | The Go memory limit, written into the unit by `install` (about 60% of RAM). |
 | `QUIC_GO_DISABLE_ECN` | the panel and `mistgate-node` | Unset, both set it to `1` at start: quic-go then does not mark Hysteria2 packets for ECN. On a path that drops ECN-marked UDP, a marked connection waits a second or more before its first exchanges get through. Set `0` to keep ECN on. |
 | `MISTGATE_PANEL` | the Vite dev server | Development only: where `pnpm dev` proxies the admin API (default `http://127.0.0.1:8081`). Not the same as the agent's `MISTGATE_PANEL` below. |
+
+*Node*
 
 ## Node agent: `mistgate-node`
 
@@ -115,7 +135,7 @@ The hidden **`mistgate panel-update-helper`** takes `--fetch-latest` (required),
 | `enroll --resume-key` | none | off | Keep the new key in `enroll-pending.pem` until enrollment succeeds and reuse it on a retry. Used by the SSH install. |
 | `enroll --force` | none | off | Replace an identity that is already there. |
 | `enroll`, `install`, `run --state-dir` | `MISTGATE_NODE_STATE_DIR` | `/var/lib/mistgate-node` | The agent's state directory. Use the same one for all three. |
-| `run --link-url` | `MISTGATE_LINK_URL` | empty | Optional `wss://host/<secret-prefix>` base for the signed WebSocket link. The agent uses it when the panel advertises support; otherwise it uses mTLS. Every panel serves and advertises the link; only agents with this value use it. If the link cannot be established the agent falls back to mTLS and tries the link again after 10 minutes. Existing nodes stay on mTLS unless you configure this value. The install command does not set it. |
+| `run --link-url` | `MISTGATE_LINK_URL` | empty | Optional `wss://host/<secret-prefix>` base for the signed WebSocket link. The agent uses it when the panel advertises support; otherwise it uses mTLS. Every panel serves and advertises the link; only agents with this value use it. If the link cannot be established the agent falls back to mTLS and tries the link again after 10 minutes. Existing nodes stay on mTLS unless you configure this value. The install command does not set it. The link session is encrypted, and the agent signs its own request to encrypt, so nobody on the way can turn it off. Once a node has opened an encrypted link session, the panel refuses an unencrypted one from it (the event log gets `link_downgrade_refused`); re-enrolling the node clears this, for an agent rolled back to a build that cannot encrypt. |
 | `install --bin` | none | `/usr/local/bin/mistgate-node` | Where the binary lives; the running executable is copied there when it is elsewhere. Its directory becomes writable for the agent (self-update). |
 | `install --no-start` | none | off | Write and enable the unit without starting it. |
 | `run --log-level` | `MISTGATE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
@@ -126,6 +146,8 @@ The hidden **`mistgate panel-update-helper`** takes `--fetch-latest` (required),
 | `awg prepare-kernel --timeout` | none | `45m` | Hard limit of the run. |
 
 `cleanup-net` and `version` take no flags. Everything else about a node (its address, country, DNS, timeouts, AmneziaWG backend, WARP) is set in the admin and reaches the agent over its connection.
+
+*On disk*
 
 ## The panel's data directory
 
@@ -149,6 +171,8 @@ The database is migrated forward automatically whenever `serve`, `setup`, an `au
 
 > **Danger:** losing `master.key` makes every encrypted secret unreadable, the panel CA's key and the saved SSH passwords of nodes included; losing the whole directory means enrolling every node again. Back it up as described in [Install the panel](../getting-started/install-panel.md), step 9, and set up [encrypted backups](../operations/backups.md).
 
+*On disk*
+
 ## The node's state directory
 
 `/var/lib/mistgate-node` by default, mode 0700, files 0600.
@@ -158,8 +182,15 @@ The database is migrated forward automatically whenever `serve`, `setup`, an `au
 | `identity.pem` | The node's private key and its certificate from the panel CA, in one file. Its presence means "enrolled". |
 | `enroll-pending.pem` | The private key of an enrollment started with `--resume-key` (the SSH install), kept only until it succeeds. |
 | `ca.pem` | The panel CA: the only certificate authority the agent trusts. |
-| `agent.json` | The panel address, the secret TLS name and the node id. |
+| `agent.json` | The panel address, secret TLS name and node id. A link node also stores `link`, pending `next_link`, `prev_link` (the last known-good address), `link_since` (switch time), and `link_healthy` (a session stayed up for 2 minutes after HelloAck). Consecutive switches preserve the known-good fallback until the current address proves healthy, including after restart. Direct and bridged sessions use the same rule; a healthy session at least 7 days after the switch drops `prev_link` and `link_since`. Address fields contain secret prefixes. `next_link_revision` protects newer CLI requests from stale agent writes. |
+| `agent.json.lock` | Shared cross-process lock for the agent and `set-panel`. Do not remove it while either is running. Writes use unique temporary files and atomic replacement; a later agent write preserves a concurrent CLI request. |
 | `state.json` | The last applied state, so servers come back after a restart without the panel. It holds profile secrets (obfuscation passwords, server keys, the WARP key) and what the node needs to verify users (hashes of Hysteria2 tokens, AmneziaWG public keys and preshared keys), never a client's private key or raw token. |
 | `certs/` | The certificates of the servers on the node: Let's Encrypt state and self-signed certificates. |
 | `last_version` | The version that started last. |
 | `update.*`, `awg-prepare.json` | Markers of a self-update in progress and the status of a kernel-module build, present only while they matter. |
+
+Where to go next:
+
+- [CLI](cli.md): The commands themselves and examples.
+- [Security](../operations/security.md): What lives in the data directory.
+- [Encrypted backups](../operations/backups.md): A copy of the data directory.

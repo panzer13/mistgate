@@ -3,6 +3,9 @@ package health
 import (
 	"context"
 	"errors"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +99,26 @@ func TestRelayDownAlertStreakAndRecovery(t *testing.T) {
 	}
 }
 
+func TestReverseRelayDownAlertUsesBridgeStage(t *testing.T) {
+	e, _, id := newRelayMonitorEnv(t)
+	now := e.clock.Now()
+	e.exec(`UPDATE relay SET network = 'tcp' WHERE id = ?`, id)
+	if err := e.st.SetRelayActiveMode(e.ctx, id, store.RelayModeReverse, "leg_failed", now); err != nil {
+		t.Fatal(err)
+	}
+	check := store.RelayCheck{At: now.Unix(), Network: "tcp", Port: 8443, Leg: store.RelayStage{Status: "fail"},
+		Path: store.RelayStage{Status: "fail", Code: "timeout"}}
+	if err := e.st.SetRelayCheck(e.ctx, id, check); err != nil {
+		t.Fatal(err)
+	}
+	setRelayMonitor(t, e, id, false, 2, "bridge")
+	e.evaluate()
+	alert := e.active()["relay_down/fi1/"+id]
+	if alert.WhyKey != "health.alert.relay_down.why.bridge" || alert.Params["stage"] != "bridge" {
+		t.Fatalf("reverse relay alert = %+v, want bridge stage", alert)
+	}
+}
+
 func TestRelayDownIsSuperseded(t *testing.T) {
 	t.Run("exit check alert", func(t *testing.T) {
 		e, exitInbound, id := newRelayMonitorEnv(t)
@@ -149,7 +172,7 @@ func TestEnabledRelayJoinsPeriodicClientEyeRounds(t *testing.T) {
 	}
 	target := sn.relayTargets[relayTargetID(id)]
 	if target == nil || target.node.ID != "de1" || target.relay.entry.ID != "fi1" ||
-		target.spec.Listen.Port != 8443 || target.relay.exitPort != 443 {
+		target.spec.Listen.Port != 8443 || target.relay.key == "" {
 		t.Fatalf("relay target = %+v", target)
 	}
 	e.s.sched[exitInbound] = &schedule{next: e.clock.Now().Add(time.Hour)}
@@ -208,6 +231,44 @@ func TestRelayAutomaticDiagnosisRepeatLimit(t *testing.T) {
 	}
 }
 
+// A failed round of a relay that can use the bridge is diagnosed with the exit's probe of the entry's bridge endpoint in the same
+// pass: the controller needs it fresh to move the relay (a flow that froze leaves the leg alive, so the probe would not run by itself),
+// and the next diagnosis is half an hour away. A relay that cannot (UDP, an agent that is too old, the owner's dnat) gets the pair it
+// always got.
+func TestRelayDiagnosisAsksForReverseReachWhereTheBridgeIsPossible(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		network string
+		caps    string
+		mode    string
+		want    []string
+	}{
+		{"tcp, both agents, auto", "tcp", "relay-forward/1 relay-reverse/1", store.RelayModeAuto, []string{store.RelayStageLeg, store.RelayStagePath, store.RelayStageReverseReach}},
+		{"udp", "udp", "relay-forward/1 relay-reverse/1", store.RelayModeAuto, nil},
+		{"an agent without the capability", "tcp", "relay-forward/1", store.RelayModeAuto, nil},
+		{"the owner's dnat", "tcp", "relay-forward/1 relay-reverse/1", store.RelayModeDNAT, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, id := newRelayMonitorEnv(t, func(c *Config) {
+				c.Dialers = map[string]Dialer{"hysteria2": func(context.Context, Target, DialOptions) (Tunnel, error) {
+					return nil, errors.New("probe dial failed")
+				}}
+			})
+			e.exec(`UPDATE relay SET network = ?, mode = ? WHERE id = ?`, tc.network, tc.mode, id)
+			e.exec(`UPDATE node SET agent_caps = ? WHERE id IN (SELECT via_node_id FROM relay WHERE id = ?)`, tc.caps, id)
+			e.exec(`UPDATE node SET agent_caps = ? WHERE id IN (SELECT node_id FROM inbound WHERE id IN (SELECT inbound_id FROM relay WHERE id = ?))`, "relay-reverse/1 tcpcheck/1", id)
+			if _, ok := e.s.roundRelay(e.ctx, relayTargetID(id)); !ok {
+				t.Fatal("relay client-eye round was skipped")
+			}
+			e.fl.mu.Lock()
+			defer e.fl.mu.Unlock()
+			if len(e.fl.relayStages) != 1 || !slices.Equal(e.fl.relayStages[0], tc.want) {
+				t.Fatalf("stages asked for = %v, want one call with %v", e.fl.relayStages, tc.want)
+			}
+		})
+	}
+}
+
 func TestRelayDownRequiresFreshMatchingMonitorTarget(t *testing.T) {
 	e, _, id := newRelayMonitorEnv(t)
 	setRelayMonitor(t, e, id, false, 2, "path")
@@ -216,6 +277,24 @@ func TestRelayDownRequiresFreshMatchingMonitorTarget(t *testing.T) {
 	want(t, e.active())
 	if _, ok := e.active()["relay_down/fi1/"+id]; ok {
 		t.Fatal("an alert opened for a monitor result measured on an old forwarded port")
+	}
+}
+
+func TestUnverifiableRelayCheckDoesNotOpenRelayDown(t *testing.T) {
+	e, _, id := newRelayMonitorEnv(t)
+	check := store.RelayCheck{At: e.clock.Now().Unix(), Network: "udp", Port: 8443,
+		Leg:  store.RelayStage{Status: "skipped", Code: "unverifiable"},
+		Path: store.RelayStage{Status: "skipped", Code: "unverifiable"}}
+	check.Settle()
+	if !check.OK || check.Verified() {
+		t.Fatalf("check = %+v", check)
+	}
+	if err := e.st.SetRelayCheck(e.ctx, id, check); err != nil {
+		t.Fatal(err)
+	}
+	e.evaluate()
+	if _, ok := e.active()["relay_down/fi1/"+id]; ok {
+		t.Fatal("an unverifiable setup check opened relay_down without a failed client-eye round")
 	}
 }
 
@@ -234,5 +313,91 @@ func TestDoctorReportCopiesRelayCounters(t *testing.T) {
 	if !ok || check.Counters == nil || check.Counters.Bytes != 65536 || check.Counters.Packets != 42 ||
 		check.Counters.CountedUnix != e.clock.Now().Unix() {
 		t.Fatalf("stored relay counters = %+v, check ok=%v", check.Counters, ok)
+	}
+}
+
+// The entry's listener of a relay in the reverse way counts bytes only: its doctor result has no "packets", and the counters of
+// such a relay (the rate that chooses the bridge's pool, the traffic on the relay's row) never reached the panel.
+func TestDoctorReportCopiesTheCountersOfAReverseListenerWithoutPackets(t *testing.T) {
+	e, _, id := newRelayMonitorEnv(t)
+	report := &agentv1.DoctorReport{Results: []*agentv1.DoctorResult{{
+		Id: "relay", Status: agentv1.DoctorStatus_DOCTOR_STATUS_OK,
+		Params: map[string]string{"relay": id, "network": "udp", "port": "8443", "bytes": "65536", "bytes_back": "9000"},
+	}}}
+	e.s.DoctorReport(e.ctx, "fi1", report)
+	link, err := e.st.RelayLink(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, ok := link.Check()
+	if !ok || check.Counters == nil || check.Counters.Bytes != 65536 || check.Counters.Packets != 0 {
+		t.Fatalf("stored relay counters = %+v, check ok=%v", check.Counters, ok)
+	}
+}
+
+func TestPassingRelayRoundRenewsChangedExitOnce(t *testing.T) {
+	p := newProbeServer(t)
+	p.srv.Config.Handler.(*http.ServeMux).HandleFunc("/download", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, relayDownloadBytes)) })
+	e, _, id := newRelayMonitorEnv(t, func(c *Config) {
+		c.Probe204URL, c.ProbeTraceURL = p.url204, p.urlTr
+		c.ProbeDownloadURL = strings.Replace(p.url204, "/generate_204", "/download", 1)
+		c.Dialers = map[string]Dialer{"hysteria2": func(context.Context, Target, DialOptions) (Tunnel, error) { return p.tunnel(), nil }}
+	})
+	check := store.RelayCheck{At: e.clock.Now().Unix(), Network: "udp", Port: 8443, To: "de1.example.com:443", Leg: store.RelayStage{Status: "ok"}, Path: store.RelayStage{Status: "ok"}}
+	check.Settle()
+	if err := e.st.SetRelayCheck(e.ctx, id, check); err != nil {
+		t.Fatal(err)
+	}
+	setRelayMonitor(t, e, id, true, 0, "")
+	e.exec(`UPDATE node SET address='new.example.com' WHERE id='de1'`)
+	calls := 0
+	e.fl.relayCheck = func(ctx context.Context, id string, stages ...string) (store.RelayCheck, error) {
+		calls++
+		if len(stages) != 0 {
+			t.Fatalf("expected both leg and path, got %v", stages)
+		}
+		check.To = "new.example.com:443"
+		return check, e.st.SetRelayCheck(ctx, id, check)
+	}
+	for i := 0; i < 2; i++ {
+		res, ok := e.s.roundRelay(e.ctx, relayTargetID(id))
+		if !ok || res.Status != cOK {
+			t.Fatalf("round %d: %+v", i, res)
+		}
+		l, err := e.st.RelayLink(e.ctx, id)
+		if err != nil || !l.Usable() || calls != 1 {
+			t.Fatalf("round %d usable=%v checks=%d err=%v", i, l.Usable(), calls, err)
+		}
+		c, _ := l.Check()
+		if c.To != "new.example.com:443" || c.Monitor == nil || !c.Monitor.OK || c.Monitor.Stage != "" {
+			t.Fatalf("stale check or failed monitor: %+v", c)
+		}
+	}
+}
+
+func TestPassingReverseRoundChecksThePathWithoutRequiringADirectLeg(t *testing.T) {
+	e, _, id := newRelayMonitorEnv(t)
+	e.exec(`UPDATE relay SET network='tcp' WHERE id=?`, id)
+	if err := e.st.SetRelayActiveMode(e.ctx, id, store.RelayModeReverse, "leg_failed", e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	l, err := e.st.RelayLink(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fl.relayCheck = func(ctx context.Context, id string, stages ...string) (store.RelayCheck, error) {
+		if !slices.Equal(stages, []string{store.RelayStagePath}) {
+			t.Fatalf("failed direct leg would skip the path in stages %v", stages)
+		}
+		c := store.RelayCheck{Network: "tcp", Port: l.Port, To: "de1.example.com:443", Leg: store.RelayStage{Status: "fail"}, Path: store.RelayStage{Status: "ok"}}
+		return c, e.st.SetRelayCheck(ctx, id, c)
+	}
+	m := store.RelayMonitorCheck{OK: true, AtUnix: e.clock.Now().Unix()}
+	if !e.s.diagnoseRelay(e.ctx, l, "target", &m, nil) {
+		t.Fatal("no recheck")
+	}
+	l, err = e.st.RelayLink(e.ctx, id)
+	if err != nil || !l.Usable() || m.Stage != "" {
+		t.Fatalf("bridge still unusable: %v %v monitor=%v", l.Usable(), err, m)
 	}
 }

@@ -8,11 +8,12 @@ import (
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/internal/panel/access"
 	"github.com/mistgate/mistgate/internal/panel/dns"
+	"github.com/mistgate/mistgate/internal/panel/instance"
 	"github.com/mistgate/mistgate/internal/panel/subsettings"
 )
 
 // The servers of the page and the DNS of each of them (the user page's "Servers" and "DNS for each server"). Everything
-// here is data about the person's own servers: no node name, no address, no rate.
+// here is data about the person's own servers: no node name, no address (host or IP), no rate.
 
 // pageNode is one server (one node) of the person. label is the country and the place, the name the page and the keys
 // give a server, never the panel's node name. app_names are what the apps that take the link call it (the owner's name
@@ -29,6 +30,8 @@ type pageNode struct {
 	// Load is "low" | "medium" | "high", null when the node has no capacity set or no fresh sample. Never a percentage.
 	Load *string      `json:"load"`
 	DNS  *pageNodeDNS `json:"dns"` // null: the owner offers no choice of DNS on this server
+	// Checks is what opens on this server, from the node checks; null when nothing fresh is known (page_checks.go).
+	Checks *pageChecks `json:"checks"`
 }
 
 // pageConn is one way to use a server: by the link (app_name is how the apps list it) or by a key (profile_id).
@@ -146,6 +149,11 @@ func serverLabels(v access.SubView, lang string) map[string]string {
 			out[t.NodeID] = label(t.CountryCode, t.Location)
 		}
 	}
+	for _, t := range v.TrustTunnel {
+		if _, named := out[t.NodeID]; !named {
+			out[t.NodeID] = label(t.CountryCode, t.Location)
+		}
+	}
 	return out
 }
 
@@ -160,8 +168,8 @@ func pageTelegramOf(v access.SubView, lang string) *pageTelegram {
 			continue
 		}
 		l := pageTelegramLink{
-			Label: labels[srv.NodeID] + markText(srv.Mark, lang), CountryCode: strings.ToUpper(strings.TrimSpace(srv.CountryCode)),
-			Place: place(srv.Location), IPv6: srv.Mark == access.MarkIPv6, URL: srv.URI,
+			Label: labels[srv.NodeID] + markText(srv.Mark, lang), NodeID: srv.NodeID, CountryCode: strings.ToUpper(strings.TrimSpace(srv.CountryCode)),
+			Place: place(srv.Location), IPv6: srv.Mark == access.MarkIPv6, URL: srv.URI, QR: pageQROf(srv.URI),
 		}
 		if cc, ok := strings.CutPrefix(srv.Mark, access.MarkVia); ok {
 			l.Relay, l.Via = true, cc
@@ -219,11 +227,16 @@ func pageDNSPresets(v access.SubView, lang string) []pageDNSPreset {
 	return out
 }
 
-// inPageLangs is a text in the page's three languages; nil when it is the same in all of them.
+// inPageLangs is a text in the page's languages (instance.Languages); nil when it is the same in all of them.
 func inPageLangs(in func(lang string) string) map[string]string {
-	ru, en, zh := in("ru"), in("en"), in("zh")
-	if ru == en && en == zh {
+	out := make(map[string]string, len(instance.Languages))
+	same := true
+	for _, l := range instance.Languages {
+		out[l] = in(l)
+		same = same && out[l] == out[instance.Languages[0]]
+	}
+	if same {
 		return nil
 	}
-	return map[string]string{"ru": ru, "en": en, "zh": zh}
+	return out
 }

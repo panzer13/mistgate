@@ -18,7 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mistgate/mistgate/internal/node/nftmissing"
 	torrentlinux "github.com/mistgate/mistgate/internal/node/torrentguard/linux"
+	"github.com/mistgate/mistgate/internal/sysstat"
 )
 
 // runner runs an external command with optional stdin and returns its combined output.
@@ -60,6 +62,16 @@ type linuxHost struct {
 	inboundKey    string
 	inboundErr    error
 	inboundAt     time.Time
+	// The last inbound sync's desired rules (normalized), which firewall management keeps open too.
+	inboundUDP, inboundTCP []string
+	// Firewall management (firewall_manage_linux.go): /etc/default/ufw, the state directory, and the guard sync's key.
+	ufwDefaults string
+	stateDir    string
+	guardKey    string
+	guardAt     time.Time
+	guardErr    error
+	guardWeb80  bool
+	guardHold   map[string]struct{} // the guard rules of the last guard sync (firewall_manage_linux.go)
 
 	// The tunnel table of the L3 protocols (tunnel_linux.go) and the deletion of our links; nil links = none (tests).
 	tun   tunnelState
@@ -82,7 +94,8 @@ type linuxHost struct {
 	torrentIfaces []string
 
 	mu      sync.Mutex
-	prevCPU cpuSample
+	prevCPU sysstat.CPUTimes
+	sys     sysstat.Reader
 	prevNet struct {
 		iface  string
 		rx, tx uint64
@@ -107,6 +120,7 @@ func New(log *slog.Logger) Host {
 		procRoot:     "/proc",
 		sshdConfDir:  "/etc/ssh",
 		ufwConf:      defaultUFWConf,
+		ufwDefaults:  defaultUFWDefaults,
 		links:        deleteOwnLinks,
 		v6:           newIPv6Owner(rtnetlinkV6{}, ""),
 
@@ -125,6 +139,7 @@ func (h *linuxHost) SetStateDir(dir string) {
 		}
 		h.forwardMu.Lock()
 		h.forwardStateFile = filepath.Join(dir, forwardStateFileName)
+		h.stateDir = dir
 		h.forwardMu.Unlock()
 	}
 }
@@ -143,8 +158,8 @@ func (h *linuxHost) Facts(ctx context.Context) Facts {
 		}
 	}
 	f.Kernel = strings.TrimSpace(h.read("sys/kernel/osrelease"))
-	f.RAMTotal, _ = parseMeminfo(h.read("meminfo"))
-	f.DiskTotal, _ = diskUsage("/")
+	f.RAMTotal = sysstat.ParseMeminfo(h.read("meminfo")).Total
+	f.DiskTotal, _ = sysstat.DiskUsage("/")
 	if bt := parseBtime(h.read("stat")); bt > 0 {
 		f.Boot = time.Unix(bt, 0).UTC()
 	}
@@ -157,34 +172,28 @@ func (h *linuxHost) Facts(ctx context.Context) Facts {
 	return f
 }
 
-func diskUsage(path string) (total, used uint64) {
-	var st syscall.Statfs_t
-	if syscall.Statfs(path, &st) != nil {
-		return 0, 0
-	}
-	total = st.Blocks * uint64(st.Bsize)
-	used = (st.Blocks - st.Bfree) * uint64(st.Bsize)
-	return
-}
-
 func (h *linuxHost) Metrics() Metrics {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var m Metrics
-	if cur, ok := parseCPUStat(h.read("stat")); ok {
-		if h.prevCPU.total != 0 {
-			m.CPUPct, m.SoftirqPct = cpuPct(h.prevCPU, cur)
+	if cur, ok := sysstat.ParseCPU(h.read("stat")); ok {
+		if h.prevCPU.Total != 0 {
+			c := sysstat.CPUDelta(h.prevCPU, cur)
+			m.CPUPct, m.SoftirqPct, m.StealPct, m.IOWaitPct = c.Busy, c.Softirq, c.Steal, c.IOWait
 		}
 		h.prevCPU = cur
 	}
 	m.Load1 = parseFirstFloat(h.read("loadavg"))
 	m.UptimeS = uint64(parseFirstFloat(h.read("uptime")))
-	total, avail := parseMeminfo(h.read("meminfo"))
-	m.RAMTotal = total
-	if total >= avail {
-		m.RAMUsed = total - avail
-	}
-	m.DiskTotal, m.DiskUsed = diskUsage("/")
+	mem := sysstat.ParseMeminfo(h.read("meminfo"))
+	m.RAMTotal, m.RAMUsed = mem.Total, mem.Used()
+	m.SwapTotal, m.SwapUsed = mem.SwapTotal, mem.SwapUsed()
+	m.DiskTotal, m.DiskUsed = sysstat.DiskUsage("/")
+	r := h.sys
+	r.Proc = h.procRoot
+	m.ConntrackCount, m.ConntrackMax = r.Conntrack()
+	socks := r.Sockets()
+	m.TCPSockets, m.UDPSockets = socks.TCP, socks.UDP
 
 	// Main NIC = the default route's interface (IPv4, else IPv6). Rates are averaged since the previous sample.
 	if iface, rx, tx, ok := NICCountersAt(h.procRoot); ok {
@@ -197,6 +206,7 @@ func (h *linuxHost) Metrics() Metrics {
 			}
 		}
 		p.iface, p.rx, p.tx, p.at = iface, rx, tx, now
+		m.NICSpeedMbps = r.NICSpeedMbps(iface)
 	}
 	return m
 }
@@ -355,6 +365,15 @@ func (h *linuxHost) applyConntrackBaseline() error {
 // sshd_config.d; plus the ListenStream ports of a socket-activated ssh (Ubuntu 22.10+ ignores Port
 // there). 22 when nothing is found: a guard on the default port beats no guard.
 func (h *linuxHost) detectSSHPorts(ctx context.Context) []uint16 {
+	if ports, found := h.detectSSHPortsFound(ctx); found {
+		return ports
+	}
+	return []uint16{22}
+}
+
+// detectSSHPortsFound is detectSSHPorts without the fallback: found is false when nothing said where sshd listens. The
+// firewall must not guess (closing the real port would lock the owner out); the guard may.
+func (h *linuxHost) detectSSHPortsFound(ctx context.Context) ([]uint16, bool) {
 	var ports []uint16
 	for _, bin := range []string{"sshd", "/usr/sbin/sshd"} {
 		out, err := h.run(ctx, "", bin, "-T")
@@ -378,10 +397,8 @@ func (h *linuxHost) detectSSHPorts(ctx context.Context) []uint16 {
 	if out, err := h.run(ctx, "", "systemctl", "show", "-p", "Listen", "ssh.socket", "sshd.socket"); err == nil {
 		ports = append(ports, portsFrom(socketListenRe, string(out))...)
 	}
-	if ports = normalizePorts(ports); len(ports) == 0 {
-		return []uint16{22}
-	}
-	return ports
+	ports = normalizePorts(ports)
+	return ports, len(ports) > 0
 }
 
 // nft applies a script. When quiet (cleanup) a missing nft binary is fine: nothing could have been installed.
@@ -393,7 +410,7 @@ func (h *linuxHost) nft(ctx context.Context, script string, quiet bool) error {
 			if quiet {
 				return nil
 			}
-			return fmt.Errorf("nft is not installed: %w", err)
+			return fmt.Errorf("%w: %w", nftmissing.ErrMissing, err)
 		}
 		return fmt.Errorf("nft: %w: %s", err, bytes.TrimSpace(out))
 	}

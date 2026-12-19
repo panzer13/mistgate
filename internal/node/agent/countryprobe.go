@@ -10,9 +10,6 @@ import (
 	"github.com/mistgate/mistgate/internal/tspuprobe"
 )
 
-// capCountryProbe: this host can run CountryProbe (agent.proto "COUNTRY PROBE"). It needs no capability and no unit change.
-const capCountryProbe = "country-probe/1"
-
 // countryProbeState is the agent's bookkeeping for CountryProbe: one run at a time, and the test seams.
 type countryProbeState struct {
 	running atomic.Bool
@@ -51,13 +48,15 @@ func (a *Agent) countryProbe(s *session, r *pb.CountryProbe) {
 		reply(&pb.CommandResult{Error: "busy"})
 		return
 	}
-	defer a.country.running.Store(false)
+	free := releaseOnce(&a.country.running)
+	defer free()
 
 	run := a.country.run
 	if run == nil {
 		run = tspuprobe.Run
 	}
 	res, err := run(s.ctx, req)
+	free() // before the answer
 	if s.ctx.Err() != nil {
 		return
 	}

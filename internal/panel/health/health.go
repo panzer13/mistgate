@@ -44,9 +44,14 @@ type Fleet interface {
 	ApplyFix(ctx context.Context, nodeID, fixID string, dryRun bool, params map[string]string) (*agentv1.CommandResult, error)
 	// CheckRelay performs the bounded leg/path diagnosis that refines the stage of a failed client-eye relay check.
 	CheckRelay(ctx context.Context, relayID string, stages ...string) (store.RelayCheck, error)
+	// ProbeRelayOtherLeg probes the leg over the address family the relay is not on and stores the result (check_json.other_leg); it
+	// changes nothing else of the relay. The caller bounds it with ctx.
+	ProbeRelayOtherLeg(ctx context.Context, relayID string) (store.RelayOtherLeg, error)
 	// OnlineByInbound counts the open sessions of every inbound of the connected nodes (the restart dialogs say how
 	// many connections drop).
 	OnlineByInbound(ctx context.Context) map[string]int
+	// StateChanged tells the fleet that the desired state of nodes may have changed (a relay leg's address moved).
+	StateChanged()
 }
 
 func (s *Service) liveNode(ctx context.Context, nodeID string) (store.NodeLiveRow, error) {
@@ -67,11 +72,6 @@ const (
 	fixResolveFor = 5 * time.Minute  // a resolve this soon after ApplyFix is "fix_applied"
 	failStreakMin = 2                // failed rounds before a synthetic alert opens
 
-	sampleKeep = 25 * time.Hour
-	dailyKeep  = 90 * 24 * time.Hour
-	alertKeep  = 90 * 24 * time.Hour
-	infoEvents = 90 * 24 * time.Hour  // 00002: events of severity info
-	warnEvents = 400 * 24 * time.Hour // warning and error
 )
 
 // Config configures Service. The zero value is production: only Actor and Log are usually set.
@@ -110,6 +110,8 @@ type Config struct {
 	Actor func(context.Context) string
 	// CheckPorts runs the fleet's bounded UDP delivery check. When set, the VPS scheduler uses it every six hours.
 	CheckPorts func(context.Context, string, []uint16) ([]store.PortCheck, string, string)
+	// ControlRelay evaluates automatic relay mode after a client-eye round or an agent bridge report.
+	ControlRelay func(context.Context, string)
 	// CheckPortsUDP is the same without the TCP half, for the confirming second sample after UDP loss. nil = CheckPorts.
 	CheckPortsUDP func(context.Context, string, []uint16) ([]store.PortCheck, string, string)
 	// Country returns the owner's choice for the country check and the source that measures it (the Globalping integration),
@@ -133,6 +135,9 @@ type Config struct {
 	// RoundLease, when set, must grant a due edge pass before it runs, for ttl. The Cloudflare edition takes a D1 lease
 	// (store.TakeLease): cron ticks can overlap in two isolates, each with its own local mutex. Nil on the VPS.
 	RoundLease func(ctx context.Context, name string, ttl time.Duration) bool
+	// CountryNow are the sources besides Globalping that "Check now" of a node asks for a round of the country check out of turn
+	// (country_now.go): the TSPU probe, cheburcheck and the owner's own probes. Empty on the Cloudflare edition.
+	CountryNow []CountryNowSource
 	// OnTransition is called after an alert was opened or resolved (notifications attach here).
 	OnTransition func(Transition)
 	Log          *slog.Logger
@@ -167,6 +172,9 @@ type Service struct {
 	credMu sync.Mutex
 	creds  map[string]store.ProbeCredRow // inbound id -> credential (cache of the table)
 
+	awgProbeMu    sync.Mutex
+	awgProbeLocks map[string]chan struct{} // one client probe at a time for each inbound's shared probe credential
+
 	snapMu sync.Mutex
 	snap   *snapshot
 
@@ -181,11 +189,17 @@ type Service struct {
 	countryMu        sync.Mutex // one country round at a time
 	countryStretched bool       // the stretched interval was logged
 
+	nowAsk     sync.Mutex           // one ask of a round at a time: the plan of a source may call out
+	nowMu      sync.Mutex           // the rounds of the country check asked out of turn (country_now.go)
+	nowRunning map[string]time.Time // node id -> when its round started
+	nowWG      sync.WaitGroup
+
 	evalMu sync.Mutex // serialises evaluate
 	kick   chan struct{}
 
 	portCheckRun      chan struct{} // one scheduled CheckPorts run at a time
 	portCheckAttempts map[string]int64
+	udpRecheckAt      map[string]time.Time // node id -> when the panel last asked for a UDP delivery check because of probe timeouts
 
 	nhMu             sync.RWMutex
 	nodeHealth       map[string]nodeHealth // computed by the last evaluation
@@ -196,6 +210,19 @@ type Service struct {
 	waiters map[string][]chan struct{} // node id -> channels closed at the next doctor report
 
 	ext condSources // conditions other modules raise (updatehooks.go)
+
+	// silent is the silent-port detector's part of a pass (silent_eval.go); nil until EnableSilentPorts. Only the roles that run
+	// the evaluator turn it on, so the admin Worker, which never does, does not link the detector's code.
+	silent func(ctx context.Context, now time.Time, sn *snapshot, live map[string]store.NodeLiveRow, active []store.HealthAlert, d *derived, portChecks []store.PortCheck)
+
+	// relayLeg is the relay_leg automaton's part of a pass (relay_leg_proposals.go); nil until EnableRelayLegProposals, for the same
+	// reason as silent.
+	relayLeg func(ctx context.Context, now time.Time, sn *snapshot, links []store.RelayLink, d *derived)
+	// otherLeg probes the other address family of a relay and legScan reads what the automaton knows of a relay for the snapshot (it
+	// reads the doctors' IPv6 facts when the snapshot has not); both are set by EnableRelayLegProposals and nil elsewhere, which keeps
+	// their code, and the fleet's probe behind it, out of the other Workers.
+	otherLeg func(ctx context.Context, link store.RelayLink, monitorOK bool, probe legProbe)
+	legScan  func(ctx context.Context, sn *snapshot, link store.RelayLink, exit *target, doctors *map[string]store.IPv6Doctor) error
 
 	fixMu     sync.Mutex
 	plans     map[string]fixPlan // plan id -> plan (ApplyFix step 1)
@@ -249,7 +276,8 @@ func New(st *store.Store, v *vault.Vault, reg *protocols.Registry, fl Fleet, cfg
 		st: st, v: v, reg: reg, fl: fl, cfg: cfg, log: cfg.Log, now: cfg.Now, startedAt: cfg.Now(),
 		creds: map[string]store.ProbeCredRow{}, cells: map[string]*cell{}, sched: map[string]*schedule{},
 		work: make(chan string, 1024), queued: map[string]bool{}, kick: make(chan struct{}, 1),
-		portCheckRun: make(chan struct{}, 1), portCheckAttempts: map[string]int64{},
+		portCheckRun: make(chan struct{}, 1), portCheckAttempts: map[string]int64{}, udpRecheckAt: map[string]time.Time{},
+		nowRunning: map[string]time.Time{},
 		nodeHealth: map[string]nodeHealth{}, waiters: map[string][]chan struct{}{},
 		plans: map[string]fixPlan{}, fixBusy: map[string]bool{}, recentFix: map[string]time.Time{},
 	}
@@ -284,13 +312,25 @@ func (s *Service) interval(ctx context.Context) time.Duration {
 	if s.cfg.Interval > 0 {
 		return s.cfg.Interval
 	}
-	if v, err := s.st.Setting(ctx, intervalSetting); err == nil {
+	var v string
+	var err error
+	if pre, ok := ctx.Value(passSettingsKey{}).(map[string]string); ok { // read with the detector's setting at the start of the pass
+		if v, ok = pre[intervalSetting]; !ok {
+			err = store.ErrNotFound
+		}
+	} else {
+		v, err = s.st.Setting(ctx, intervalSetting)
+	}
+	if err == nil {
 		if d, err := time.ParseDuration(v + "s"); err == nil && d >= minInterval {
 			return d
 		}
 	}
 	return defaultInterval
 }
+
+// passSettingsKey carries, in the context of one evaluator pass, the settings that were read in one call at its start (evaluateLocked).
+type passSettingsKey struct{}
 
 func (s *Service) audit(ctx context.Context, action string, params map[string]string) {
 	b := jsonString(params)

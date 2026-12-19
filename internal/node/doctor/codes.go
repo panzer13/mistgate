@@ -20,7 +20,7 @@ const (
 	CodeDstateCut       = "dstate_tasks.interrupted"
 	// time_sync: offset_s, ntp_synced (yes | no | unknown)
 	CodeTimeOffset = "time_sync.offset"
-	// resolver: domains, failed_count, failed, median_ms
+	// resolver: domains, failed_count, failed, median_ms, p50_ms, p95_ms (lookup timings of the control domains)
 	CodeResolverOK     = "resolver.ok"
 	CodeResolverFailed = "resolver.failed"
 	// ipv6: ipv6 (yes | no), connect (ok | failed), warp_inbounds, client_ipv6 (off), suggest (client_ipv6_off);
@@ -71,6 +71,15 @@ const (
 	// cpu_softirq: softirq_pct, cpu_pct, samples, need
 	CodeCPULoad       = "cpu_softirq.load"
 	CodeCPUCollecting = "cpu_softirq.collecting"
+	// cpu_steal: steal_pct (mean), steal_max_pct, samples, need
+	CodeStealLoad       = "cpu_steal.load"
+	CodeStealCollecting = "cpu_steal.collecting"
+	// conntrack_fill: count, max, fill_pct
+	CodeConntrackFill      = "conntrack_fill.fill"
+	CodeConntrackNotLoaded = "conntrack_fill.not_loaded"
+	// agent_fds: fds, limit, used_pct
+	CodeFDsUsage   = "agent_fds.usage"
+	CodeFDsUnknown = "agent_fds.unknown"
 	// kernel_headers: kernel, missing, mode (auto | kernel | userspace), virt
 	CodeHeadersNoAwg     = "kernel_headers.no_awg"
 	CodeHeadersContainer = "kernel_headers.container"
@@ -84,6 +93,8 @@ const (
 	CodeAwgRunning     = "awg_backend.running"
 	CodeAwgForwardDrop = "awg_backend.forward_drop"
 	CodeAwgUnavailable = "awg_backend.unavailable"
+	// awg_backend.fallback: backend, version, mode, kernel, reason
+	CodeAwgFallback = "awg_backend.fallback"
 	// warp_path: state, backend, colo, inbounds, hint, error
 	CodeWarpNoManager   = "warp_path.no_manager"
 	CodeWarpUnused      = "warp_path.unused"
@@ -112,6 +123,39 @@ const (
 	CodeSecurityUpdatesNoSystemd    = "security_updates.no_systemd"
 	CodeSecurityUpdatesEnabling     = "security_updates.enabling"
 	CodeSecurityUpdatesEnableFailed = "security_updates.enable_failed"
+	CodeSecurityUpdatesAutoReboot   = "security_updates.auto_reboot"
+	// nftables: reason
+	CodeNftablesOn            = "nftables.on"
+	CodeNftablesMissing       = "nftables.missing"
+	CodeNftablesInstalling    = "nftables.installing"
+	CodeNftablesInstallFailed = "nftables.install_failed"
+	// reality_target: hint (= the code's tail), inbound_id (the worst one), inbounds (every one with a bad target), target
+	// (host:port), server_name, checked, days_left (expiring)
+	CodeRealityOK           = "reality_target.ok"
+	CodeRealityNone         = "reality_target.none"
+	CodeRealityUnreachable  = "reality_target.unreachable"
+	CodeRealityNoTLS13      = "reality_target.no_tls13"
+	CodeRealityNoMLKEM      = "reality_target.no_mlkem"
+	CodeRealityNameMismatch = "reality_target.name_mismatch"
+	CodeRealityUntrusted    = "reality_target.untrusted"
+	CodeRealityExpired      = "reality_target.expired"
+	CodeRealityExpiring     = "reality_target.expiring"
+	// host_firewall: ports (ours, "443/tcp,20000-30000/udp", at most 16); with UFW also policy (deny | reject | allow, incoming),
+	// ours and foreign (rule counts), and on blocks denied (our ports another rule denies) and/or closed (nothing opens them),
+	// blocked (both together). off also has ufw=1 when UFW is installed (it can be managed). When Mistgate manages UFW
+	// (issue #82): managed=1, exceptions_json (the owner's exceptions), armed_until (unix, the rollback is waiting for a
+	// confirm); after a rollback ran: rolled_back (unix), on whatever code then fits.
+	CodeFirewallOff        = "host_firewall.off"
+	CodeFirewallUFW        = "host_firewall.ufw"
+	CodeFirewallManaged    = "host_firewall.managed"
+	CodeFirewallBlocks     = "host_firewall.ufw_blocks"
+	CodeFirewallFirewalld  = "host_firewall.firewalld"
+	CodeFirewallUnreadable = "host_firewall.unreadable"
+	// ssh_guard: ports (on: the SSH ports it limits, comma separated); hint (no_nft)
+	CodeSSHGuardOn         = "ssh_guard.on"
+	CodeSSHGuardOff        = "ssh_guard.off"
+	CodeSSHGuardNoNft      = "ssh_guard.no_nft"
+	CodeSSHGuardUnreadable = "ssh_guard.unreadable"
 	// Any check: why it did not run. skip.unsupported has reason (English, from the host probe).
 	CodeSkipUnsupported = "skip.unsupported"
 	CodeSkipTimeout     = "skip.timeout"
@@ -132,11 +176,17 @@ var Codes = []string{
 	CodeCertOK, CodeCertAgent, CodeCertInbound, CodeCertUnreadable, CodeCertNone,
 	CodeMemUsage, CodeMemNoInfo, CodeCPULoad, CodeCPUCollecting,
 	CodeHeadersNoAwg, CodeHeadersContainer, CodeHeadersReady, CodeHeadersUserspace, CodeHeadersOptional, CodeHeadersMissing,
-	CodeAwgNone, CodeAwgNoEngine, CodeAwgRunning, CodeAwgForwardDrop, CodeAwgUnavailable,
+	CodeAwgNone, CodeAwgNoEngine, CodeAwgRunning, CodeAwgForwardDrop, CodeAwgUnavailable, CodeAwgFallback,
 	CodeWarpNoManager, CodeWarpUnused, CodeWarpNoAccount, CodeWarpHostClash, CodeWarpUp, CodeWarpCheckFailed, CodeWarpStarting,
 	CodeWarpNoBackend, CodeWarpPausedUsed, CodeWarpPaused, CodeWarpDown, CodeWarpUnknown,
 	CodeUnitCurrent, CodeUnitOutdated, CodeUnitManual, CodeUnitOtherUnit, CodeUnitUnknown, CodeUnitRefreshFailed,
 	CodeSecurityUpdatesOn, CodeSecurityUpdatesNotInstalled, CodeSecurityUpdatesOff, CodeSecurityUpdatesNotAPT, CodeSecurityUpdatesNoSystemd,
-	CodeSecurityUpdatesEnabling, CodeSecurityUpdatesEnableFailed,
+	CodeSecurityUpdatesEnabling, CodeSecurityUpdatesEnableFailed, CodeSecurityUpdatesAutoReboot,
+	CodeNftablesOn, CodeNftablesMissing, CodeNftablesInstalling, CodeNftablesInstallFailed,
+	CodeStealLoad, CodeStealCollecting, CodeConntrackFill, CodeConntrackNotLoaded, CodeFDsUsage, CodeFDsUnknown,
+	CodeRealityOK, CodeRealityNone, CodeRealityUnreachable, CodeRealityNoTLS13, CodeRealityNoMLKEM, CodeRealityNameMismatch,
+	CodeRealityUntrusted, CodeRealityExpired, CodeRealityExpiring,
+	CodeFirewallOff, CodeFirewallUFW, CodeFirewallManaged, CodeFirewallBlocks, CodeFirewallFirewalld, CodeFirewallUnreadable,
+	CodeSSHGuardOn, CodeSSHGuardOff, CodeSSHGuardNoNft, CodeSSHGuardUnreadable,
 	CodeSkipUnsupported, CodeSkipTimeout, CodeSkipInternal, CodeSkipUnknown,
 }

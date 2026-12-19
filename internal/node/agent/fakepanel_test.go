@@ -63,17 +63,20 @@ type fakePanel struct {
 	dups       int
 	committed  []uint64 // seqs committed, in order
 
-	hellos    chan *pb.Hello
-	applies   chan *pb.ApplyResult
-	cmds      chan *pb.CommandResult
-	logs      chan *pb.LogChunk
-	connects  chan struct{}
-	doctors   chan *pb.DoctorReport
-	bundle    map[string][]byte // FetchUpdate serves these by name (guarded by mu)
-	fetches   []uint64          // offsets FetchUpdate was asked for
-	fetchBusy int               // answer RESOURCE_EXHAUSTED this many times first
-	cmdsSeen  atomic.Int64      // CommandResults received, whether or not a test has read them
-	badSeq    atomic.Int64      // DoctorReports that arrived with a seq (they must be unreliable, seq 0)
+	hellos          chan *pb.Hello
+	applies         chan *pb.ApplyResult
+	cmds            chan *pb.CommandResult
+	logs            chan *pb.LogChunk
+	debugs          chan *pb.DebugCaptureReport
+	connects        chan struct{}
+	doctors         chan *pb.DoctorReport
+	osStatus        chan *pb.OsStatus
+	bundle          map[string][]byte // FetchUpdate serves these by name (guarded by mu)
+	fetches         []uint64          // offsets FetchUpdate was asked for
+	fetchBusy       int               // answer RESOURCE_EXHAUSTED this many times first
+	fetchStallAfter uint64            // bytes to send before holding a FetchUpdate stream open
+	cmdsSeen        atomic.Int64      // CommandResults received, whether or not a test has read them
+	badSeq          atomic.Int64      // DoctorReports that arrived with a seq (they must be unreliable, seq 0)
 }
 
 type panelConn struct {
@@ -93,8 +96,8 @@ func newFakePanel(t *testing.T) *fakePanel {
 		t: t, token: "tok-one-time", certValidity: 30 * 24 * time.Hour,
 		lastSeq: map[string]uint64{}, up: map[string]uint64{}, down: map[string]uint64{},
 		hellos: make(chan *pb.Hello, 64), applies: make(chan *pb.ApplyResult, 64),
-		cmds: make(chan *pb.CommandResult, 64), logs: make(chan *pb.LogChunk, 256), connects: make(chan struct{}, 64),
-		doctors: make(chan *pb.DoctorReport, 64),
+		cmds: make(chan *pb.CommandResult, 64), logs: make(chan *pb.LogChunk, 256), debugs: make(chan *pb.DebugCaptureReport, 256), connects: make(chan struct{}, 64),
+		doctors: make(chan *pb.DoctorReport, 64), osStatus: make(chan *pb.OsStatus, 16),
 	}
 	p.ackedOverride.Store(-1)
 	p.settings.Store(&pb.NodeSettings{StatsIntervalS: 10, DnsResolvers: []string{"192.0.2.53"}})
@@ -277,7 +280,7 @@ func (p *fakePanel) Connect(ctx context.Context, stream *connect.BidiStream[pb.C
 			if !ok {
 				return nil
 			}
-			if err := p.handle(stream, c, m); err != nil {
+			if err := p.handle(ctx, stream, c, m); err != nil {
 				return err
 			}
 		case r := <-c.out:
@@ -292,7 +295,7 @@ func (p *fakePanel) Connect(ctx context.Context, stream *connect.BidiStream[pb.C
 	}
 }
 
-func (p *fakePanel) handle(stream *connect.BidiStream[pb.ConnectRequest, pb.ConnectResponse], c *panelConn, m *pb.ConnectRequest) error {
+func (p *fakePanel) handle(ctx context.Context, stream *connect.BidiStream[pb.ConnectRequest, pb.ConnectResponse], c *panelConn, m *pb.ConnectRequest) error {
 	switch msg := m.Message.(type) {
 	case *pb.ConnectRequest_Stats, *pb.ConnectRequest_Event:
 		p.mu.Lock()
@@ -319,6 +322,12 @@ func (p *fakePanel) handle(stream *connect.BidiStream[pb.ConnectRequest, pb.Conn
 		if !p.dropAcks.Load() {
 			return stream.Send(&pb.ConnectResponse{Message: &pb.ConnectResponse_Ack{Ack: &pb.Ack{UpToSeq: last}}})
 		}
+	case *pb.ConnectRequest_Renew:
+		resp, err := p.Renew(ctx, connect.NewRequest(msg.Renew))
+		if err != nil {
+			return err
+		}
+		return stream.Send(&pb.ConnectResponse{Message: &pb.ConnectResponse_Renew{Renew: resp.Msg}})
 	case *pb.ConnectRequest_ApplyResult:
 		p.applies <- msg.ApplyResult
 	case *pb.ConnectRequest_CommandResult:
@@ -326,6 +335,13 @@ func (p *fakePanel) handle(stream *connect.BidiStream[pb.ConnectRequest, pb.Conn
 		p.cmds <- msg.CommandResult
 	case *pb.ConnectRequest_LogChunk:
 		p.logs <- msg.LogChunk
+	case *pb.ConnectRequest_DebugReport:
+		p.debugs <- msg.DebugReport
+	case *pb.ConnectRequest_OsStatus:
+		select {
+		case p.osStatus <- msg.OsStatus:
+		default:
+		}
 	case *pb.ConnectRequest_DoctorReport:
 		if m.Seq != 0 {
 			p.badSeq.Add(1)

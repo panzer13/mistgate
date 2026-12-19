@@ -462,6 +462,24 @@ func TestTelegramLinksMarkTheIPv6Twin(t *testing.T) {
 	}
 }
 
+func TestTelegramLinksHonorHiddenDirectEntryAndKeepIPv6Twin(t *testing.T) {
+	f := newTGFix(t)
+	f.sql("UPDATE node SET ipv6_entry = '2001:db8::5' WHERE id = 'nod_de1'")
+	alice := f.person("alice", true)
+	inbounds := must(f.st.Access().InboundsOfProfile(f.ctx, f.tg.Id))
+	for _, in := range inbounds {
+		must(f.s.UpdateInbound(f.ctx, req(&adminv1.UpdateInboundRequest{
+			InboundId: in.ID, DirectInSubscriptions: new(false),
+		})))
+	}
+
+	links := f.links(alice).Links
+	if len(links) != 1 || links[0].NodeName != "de1" || !links[0].Ipv6 || links[0].Relay ||
+		!strings.Contains(links[0].Url, "server=2001") {
+		t.Fatalf("Telegram links after hiding direct servers: %+v", links)
+	}
+}
+
 // The people of the Telegram proxy are listed by the server: a filter and its count, not the first page filtered by the client.
 func TestListUsersTelegramFilter(t *testing.T) {
 	f := newTGFix(t)
@@ -595,14 +613,16 @@ func TestMTProtoOnANodeWithoutADomain(t *testing.T) {
 	}
 }
 
-// The protocol list marks MTProto as experimental and nothing else.
+// The protocol list marks MTProto, TrustTunnel, the DNS tunnel and Mist as experimental.
 func TestProtocolListMarksMTProtoExperimental(t *testing.T) {
 	e := newEnv(t)
 	got := map[string]bool{}
 	for _, p := range must(e.s.ListProtocols(e.ctx, req(&adminv1.ListProtocolsRequest{}))).Msg.Protocols {
 		got[p.Id] = p.Experimental
 	}
-	if len(got) != 4 || !got["mtproto"] || got["hysteria2"] || got["vless"] || got["awg"] {
+	mist, tagged := got["mist"]
+	delete(got, "mist")
+	if tagged && !mist || len(got) != 6 || !got["mtproto"] || !got["trusttunnel"] || !got["dnstunnel"] || got["hysteria2"] || got["vless"] || got["awg"] {
 		t.Errorf("experimental by protocol: %v", got)
 	}
 }

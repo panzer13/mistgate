@@ -15,10 +15,6 @@ import (
 // The node's own IPv6 addresses (agent.proto "IPV6 ADDRESSES"): NodeSettings.ipv6_addresses, held on the uplink by the host
 // owner (hostctl.OwnedIPv6Host). The rules and the ownership file are hostctl's; this file is the wiring.
 
-// capIPv6Addr is listed in Hello.capabilities when the host can hold addresses: the panel sends NodeSettings.ipv6_addresses
-// only to an agent that has it.
-const capIPv6Addr = "ipv6-addr/1"
-
 // ipv6AddrState is what the worker remembers of the last sync.
 type ipv6AddrState struct {
 	key string // "addr=state,..." of the last sync: a change of it is a reason for a doctor report
@@ -61,7 +57,7 @@ func (a *Agent) syncOwnedIPv6(ctx context.Context) {
 		res, err = h.KeepOwnedIPv6(ctx)
 	}
 	if err != nil {
-		a.log.Warn("ipv6 addresses not fully synced", "err", err)
+		a.log.Warn("ipv6 addresses not fully synced", "code", "ipv6_sync_failed", "err", err)
 	}
 	var parts []string
 	states := make([]doctor.OwnedAddr, 0, len(res.States))

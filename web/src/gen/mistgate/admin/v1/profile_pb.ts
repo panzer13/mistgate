@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mistgate/admin/v1/profile.proto.
  */
 export const file_mistgate_admin_v1_profile: GenFile = /*@__PURE__*/
-  fileDesc("Ch9taXN0Z2F0ZS9hZG1pbi92MS9wcm9maWxlLnByb3RvEhFtaXN0Z2F0ZS5hZG1pbi52MSKpAQoMUHJvdG9jb2xJbmZvEgoKAmlkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIcChRzZXR0aW5nc19zY2hlbWFfanNvbhgDIAEoCRIdChVkZWZhdWx0X3NldHRpbmdzX2pzb24YBCABKAkSJAoEYXBwcxgFIAMoDjIWLm1pc3RnYXRlLmFkbWluLnYxLkFwcBIUCgxleHBlcmltZW50YWwYBiABKAgiFgoUTGlzdFByb3RvY29sc1JlcXVlc3QiSwoVTGlzdFByb3RvY29sc1Jlc3BvbnNlEjIKCXByb3RvY29scxgBIAMoCzIfLm1pc3RnYXRlLmFkbWluLnYxLlByb3RvY29sSW5mbyLsAQoOUHJvZmlsZVN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwcm90b2NvbBgDIAEoCRIPCgdzdW1tYXJ5GAQgASgJEhIKCm5vZGVfY291bnQYBSABKA0SEgoKdXNlcl9jb3VudBgGIAEoDRIxCgh3YXJuaW5ncxgHIAMoCzIfLm1pc3RnYXRlLmFkbWluLnYxLlN0YXR1c1JlYXNvbhIPCgd2ZXJzaW9uGAggASgNEjEKB2Zvcm1hdHMYCSADKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Qcm9maWxlRm9ybWF0IlcKDVByb2ZpbGVGb3JtYXQSLAoGZm9ybWF0GAEgASgOMhwubWlzdGdhdGUuYWRtaW4udjEuU3ViRm9ybWF0EgoKAm9rGAIgASgIEgwKBG5vdGUYAyABKAkiFQoTTGlzdFByb2ZpbGVzUmVxdWVzdCJLChRMaXN0UHJvZmlsZXNSZXNwb25zZRIzCghwcm9maWxlcxgBIAMoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5IicKEUdldFByb2ZpbGVSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkijQEKEkdldFByb2ZpbGVSZXNwb25zZRIyCgdwcm9maWxlGAEgASgLMiEubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVN1bW1hcnkSFQoNc2V0dGluZ3NfanNvbhgCIAEoCRIsCghpbmJvdW5kcxgDIAMoCzIaLm1pc3RnYXRlLmFkbWluLnYxLkluYm91bmQiTQoUQ3JlYXRlUHJvZmlsZVJlcXVlc3QSEAoIcHJvdG9jb2wYASABKAkSDAoEbmFtZRgCIAEoCRIVCg1zZXR0aW5nc19qc29uGAMgASgJIksKFUNyZWF0ZVByb2ZpbGVSZXNwb25zZRIyCgdwcm9maWxlGAEgASgLMiEubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVN1bW1hcnkiuQEKFFVwZGF0ZVByb2ZpbGVSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBEhoKDXNldHRpbmdzX2pzb24YAyABKAlIAYgBARIYChBleHBlY3RlZF92ZXJzaW9uGAQgASgNEg8KB2RyeV9ydW4YBSABKAgSGAoQYWxsb3dfbG9zc3lfcG9ydBgGIAEoCEIHCgVfbmFtZUIQCg5fc2V0dGluZ3NfanNvbiKVAQoNUHJvZmlsZUltcGFjdBIaChJpbmJvdW5kc19yZXN0YXJ0ZWQYASABKA0SFAoMdXNlcnNfb25saW5lGAIgASgNEhwKFGRldmljZXNfbmVlZF9yZWlzc3VlGAMgASgNEhsKE2FmZmVjdGVkX3VzZXJfbmFtZXMYBCADKAkSFwoPY3JpdGljYWxfZmllbGRzGAUgAygJIn0KFVVwZGF0ZVByb2ZpbGVSZXNwb25zZRIyCgdwcm9maWxlGAEgASgLMiEubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVN1bW1hcnkSMAoGaW1wYWN0GAIgASgLMiAubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZUltcGFjdCKmAQoKRmllbGRFcnJvchIPCgdwb2ludGVyGAEgASgJEgwKBGNvZGUYAiABKAkSDwoHbWVzc2FnZRgDIAEoCRI5CgZwYXJhbXMYBCADKAsyKS5taXN0Z2F0ZS5hZG1pbi52MS5GaWVsZEVycm9yLlBhcmFtc0VudHJ5Gi0KC1BhcmFtc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiUQoVUHJldmlld1Byb2ZpbGVSZXF1ZXN0EhAKCHByb3RvY29sGAEgASgJEhUKDXNldHRpbmdzX2pzb24YAiABKAkSDwoHbm9kZV9pZBgDIAEoCSKqAgoWUHJldmlld1Byb2ZpbGVSZXNwb25zZRItCgZlcnJvcnMYASADKAsyHS5taXN0Z2F0ZS5hZG1pbi52MS5GaWVsZEVycm9yEhYKDmNsaWVudF9wcmV2aWV3GAIgASgJEhQKDGNsaWVudF9sYWJlbBgDIAEoCRIPCgdzdW1tYXJ5GAQgASgJEi8KCHdhcm5pbmdzGAUgAygLMh0ubWlzdGdhdGUuYWRtaW4udjEuRmllbGRFcnJvchI+ChFvYmZ1c2NhdGlvbl9zY29yZRgGIAEoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk9iZnVzY2F0aW9uU2NvcmUSMQoHZm9ybWF0cxgHIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVGb3JtYXQiagoQT2JmdXNjYXRpb25TY29yZRINCgV2YWx1ZRgBIAEoDRIMCgRiYXNlGAIgASgNEgwKBHRpZXIYAyABKAkSKwoFaXRlbXMYBCADKAsyHC5taXN0Z2F0ZS5hZG1pbi52MS5TY29yZUl0ZW0iogEKCVNjb3JlSXRlbRIMCgRjb2RlGAEgASgJEg8KB3BvaW50ZXIYAiABKAkSDQoFZGVsdGEYAyABKBESOAoGcGFyYW1zGAQgAygLMigubWlzdGdhdGUuYWRtaW4udjEuU2NvcmVJdGVtLlBhcmFtc0VudHJ5Gi0KC1BhcmFtc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEizgEKFENyZWF0ZUluYm91bmRSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkSDwoHbm9kZV9pZBgCIAEoCRIVCg1wb3J0X292ZXJyaWRlGAMgASgNEiAKGHRsc19zZXJ2ZXJfbmFtZV9vdmVycmlkZRgEIAEoCRIVCg12YWxpZGF0ZV9vbmx5GAUgASgIEhgKEGFsbG93X2xvc3N5X3BvcnQYBiABKAgSEAoIcHJvdG9jb2wYByABKAkSFQoNc2V0dGluZ3NfanNvbhgIIAEoCSKKAQoVQ3JlYXRlSW5ib3VuZFJlc3BvbnNlEisKB2luYm91bmQYASABKAsyGi5taXN0Z2F0ZS5hZG1pbi52MS5JbmJvdW5kEjEKCHdhcm5pbmdzGAIgAygLMh8ubWlzdGdhdGUuYWRtaW4udjEuU3RhdHVzUmVhc29uEhEKCWZyZWVfcG9ydBgDIAEoDSLvAQoUVXBkYXRlSW5ib3VuZFJlcXVlc3QSEgoKaW5ib3VuZF9pZBgBIAEoCRIaCg1wb3J0X292ZXJyaWRlGAIgASgNSACIAQESJQoYdGxzX3NlcnZlcl9uYW1lX292ZXJyaWRlGAMgASgJSAGIAQESFAoHZW5hYmxlZBgEIAEoCEgCiAEBEhUKDXZhbGlkYXRlX29ubHkYBSABKAgSGAoQYWxsb3dfbG9zc3lfcG9ydBgGIAEoCEIQCg5fcG9ydF9vdmVycmlkZUIbChlfdGxzX3NlcnZlcl9uYW1lX292ZXJyaWRlQgoKCF9lbmFibGVkIooBChVVcGRhdGVJbmJvdW5kUmVzcG9uc2USKwoHaW5ib3VuZBgBIAEoCzIaLm1pc3RnYXRlLmFkbWluLnYxLkluYm91bmQSMQoId2FybmluZ3MYAiADKAsyHy5taXN0Z2F0ZS5hZG1pbi52MS5TdGF0dXNSZWFzb24SEQoJZnJlZV9wb3J0GAMgASgNIm4KElR3aW5Qcm9maWxlUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJEg4KBmVncmVzcxgCIAEoCRIPCgdkcnlfcnVuGAMgASgIEgwKBHBvcnQYBCABKA0SFQoNc2tpcF9ub2RlX2lkcxgFIAMoCSLiAQoTVHdpblByb2ZpbGVSZXNwb25zZRIyCgdwcm9maWxlGAEgASgLMiEubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVN1bW1hcnkSDAoEbmFtZRgCIAEoCRIOCgZlZ3Jlc3MYAyABKAkSDAoEcG9ydBgEIAEoDRIQCghub2RlX2lkcxgFIAMoCRIRCglncm91cF9pZHMYBiADKAkSEwoLaG9wX2Ryb3BwZWQYByABKAgSMQoLcG9ydF9jaGVja3MYCCADKAsyHC5taXN0Z2F0ZS5hZG1pbi52MS5Qb3J0Q2hlY2siKgoURGVsZXRlUHJvZmlsZVJlcXVlc3QSEgoKcHJvZmlsZV9pZBgBIAEoCSIXChVEZWxldGVQcm9maWxlUmVzcG9uc2UiKgoURGVsZXRlSW5ib3VuZFJlcXVlc3QSEgoKaW5ib3VuZF9pZBgBIAEoCSIXChVEZWxldGVJbmJvdW5kUmVzcG9uc2UyzQgKDlByb2ZpbGVTZXJ2aWNlEmIKDUxpc3RQcm90b2NvbHMSJy5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0UHJvdG9jb2xzUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLkxpc3RQcm90b2NvbHNSZXNwb25zZRJfCgxMaXN0UHJvZmlsZXMSJi5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0UHJvZmlsZXNSZXF1ZXN0GicubWlzdGdhdGUuYWRtaW4udjEuTGlzdFByb2ZpbGVzUmVzcG9uc2USWQoKR2V0UHJvZmlsZRIkLm1pc3RnYXRlLmFkbWluLnYxLkdldFByb2ZpbGVSZXF1ZXN0GiUubWlzdGdhdGUuYWRtaW4udjEuR2V0UHJvZmlsZVJlc3BvbnNlEmIKDUNyZWF0ZVByb2ZpbGUSJy5taXN0Z2F0ZS5hZG1pbi52MS5DcmVhdGVQcm9maWxlUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLkNyZWF0ZVByb2ZpbGVSZXNwb25zZRJiCg1VcGRhdGVQcm9maWxlEicubWlzdGdhdGUuYWRtaW4udjEuVXBkYXRlUHJvZmlsZVJlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5VcGRhdGVQcm9maWxlUmVzcG9uc2USZQoOUHJldmlld1Byb2ZpbGUSKC5taXN0Z2F0ZS5hZG1pbi52MS5QcmV2aWV3UHJvZmlsZVJlcXVlc3QaKS5taXN0Z2F0ZS5hZG1pbi52MS5QcmV2aWV3UHJvZmlsZVJlc3BvbnNlEmIKDURlbGV0ZVByb2ZpbGUSJy5taXN0Z2F0ZS5hZG1pbi52MS5EZWxldGVQcm9maWxlUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLkRlbGV0ZVByb2ZpbGVSZXNwb25zZRJiCg1DcmVhdGVJbmJvdW5kEicubWlzdGdhdGUuYWRtaW4udjEuQ3JlYXRlSW5ib3VuZFJlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5DcmVhdGVJbmJvdW5kUmVzcG9uc2USYgoNVXBkYXRlSW5ib3VuZBInLm1pc3RnYXRlLmFkbWluLnYxLlVwZGF0ZUluYm91bmRSZXF1ZXN0GigubWlzdGdhdGUuYWRtaW4udjEuVXBkYXRlSW5ib3VuZFJlc3BvbnNlEmIKDURlbGV0ZUluYm91bmQSJy5taXN0Z2F0ZS5hZG1pbi52MS5EZWxldGVJbmJvdW5kUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLkRlbGV0ZUluYm91bmRSZXNwb25zZRJcCgtUd2luUHJvZmlsZRIlLm1pc3RnYXRlLmFkbWluLnYxLlR3aW5Qcm9maWxlUmVxdWVzdBomLm1pc3RnYXRlLmFkbWluLnYxLlR3aW5Qcm9maWxlUmVzcG9uc2VCxwEKFWNvbS5taXN0Z2F0ZS5hZG1pbi52MUIMUHJvZmlsZVByb3RvUAFaOmdpdGh1Yi5jb20vbWlzdGdhdGUvbWlzdGdhdGUvZ2VuL21pc3RnYXRlL2FkbWluL3YxO2FkbWludjGiAgNNQViqAhFNaXN0Z2F0ZS5BZG1pbi5WMcoCEU1pc3RnYXRlXEFkbWluXFYx4gIdTWlzdGdhdGVcQWRtaW5cVjFcR1BCTWV0YWRhdGHqAhNNaXN0Z2F0ZTo6QWRtaW46OlYxYgZwcm90bzM", [file_mistgate_admin_v1_common, file_mistgate_admin_v1_subscription]);
+  fileDesc("Ch9taXN0Z2F0ZS9hZG1pbi92MS9wcm9maWxlLnByb3RvEhFtaXN0Z2F0ZS5hZG1pbi52MSKpAQoMUHJvdG9jb2xJbmZvEgoKAmlkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIcChRzZXR0aW5nc19zY2hlbWFfanNvbhgDIAEoCRIdChVkZWZhdWx0X3NldHRpbmdzX2pzb24YBCABKAkSJAoEYXBwcxgFIAMoDjIWLm1pc3RnYXRlLmFkbWluLnYxLkFwcBIUCgxleHBlcmltZW50YWwYBiABKAgiFgoUTGlzdFByb3RvY29sc1JlcXVlc3QiSwoVTGlzdFByb3RvY29sc1Jlc3BvbnNlEjIKCXByb3RvY29scxgBIAMoCzIfLm1pc3RnYXRlLmFkbWluLnYxLlByb3RvY29sSW5mbyLsAQoOUHJvZmlsZVN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwcm90b2NvbBgDIAEoCRIPCgdzdW1tYXJ5GAQgASgJEhIKCm5vZGVfY291bnQYBSABKA0SEgoKdXNlcl9jb3VudBgGIAEoDRIxCgh3YXJuaW5ncxgHIAMoCzIfLm1pc3RnYXRlLmFkbWluLnYxLlN0YXR1c1JlYXNvbhIPCgd2ZXJzaW9uGAggASgNEjEKB2Zvcm1hdHMYCSADKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Qcm9maWxlRm9ybWF0IlcKDVByb2ZpbGVGb3JtYXQSLAoGZm9ybWF0GAEgASgOMhwubWlzdGdhdGUuYWRtaW4udjEuU3ViRm9ybWF0EgoKAm9rGAIgASgIEgwKBG5vdGUYAyABKAkiFQoTTGlzdFByb2ZpbGVzUmVxdWVzdCJoChRMaXN0UHJvZmlsZXNSZXNwb25zZRIzCghwcm9maWxlcxgBIAMoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5EhsKE3NhdmVkX3Byb2ZpbGVfb3JkZXIYAiADKAkiSwoWU2V0UHJvZmlsZU9yZGVyUmVxdWVzdBIcChRwcmV2aW91c19wcm9maWxlX2lkcxgBIAMoCRITCgtwcm9maWxlX2lkcxgCIAMoCSIZChdTZXRQcm9maWxlT3JkZXJSZXNwb25zZSInChFHZXRQcm9maWxlUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJIo0BChJHZXRQcm9maWxlUmVzcG9uc2USMgoHcHJvZmlsZRgBIAEoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5EhUKDXNldHRpbmdzX2pzb24YAiABKAkSLAoIaW5ib3VuZHMYAyADKAsyGi5taXN0Z2F0ZS5hZG1pbi52MS5JbmJvdW5kIk0KFENyZWF0ZVByb2ZpbGVSZXF1ZXN0EhAKCHByb3RvY29sGAEgASgJEgwKBG5hbWUYAiABKAkSFQoNc2V0dGluZ3NfanNvbhgDIAEoCSJLChVDcmVhdGVQcm9maWxlUmVzcG9uc2USMgoHcHJvZmlsZRgBIAEoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5IrkBChRVcGRhdGVQcm9maWxlUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIaCg1zZXR0aW5nc19qc29uGAMgASgJSAGIAQESGAoQZXhwZWN0ZWRfdmVyc2lvbhgEIAEoDRIPCgdkcnlfcnVuGAUgASgIEhgKEGFsbG93X2xvc3N5X3BvcnQYBiABKAhCBwoFX25hbWVCEAoOX3NldHRpbmdzX2pzb24ilQEKDVByb2ZpbGVJbXBhY3QSGgoSaW5ib3VuZHNfcmVzdGFydGVkGAEgASgNEhQKDHVzZXJzX29ubGluZRgCIAEoDRIcChRkZXZpY2VzX25lZWRfcmVpc3N1ZRgDIAEoDRIbChNhZmZlY3RlZF91c2VyX25hbWVzGAQgAygJEhcKD2NyaXRpY2FsX2ZpZWxkcxgFIAMoCSJ9ChVVcGRhdGVQcm9maWxlUmVzcG9uc2USMgoHcHJvZmlsZRgBIAEoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5EjAKBmltcGFjdBgCIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVJbXBhY3QipgEKCkZpZWxkRXJyb3ISDwoHcG9pbnRlchgBIAEoCRIMCgRjb2RlGAIgASgJEg8KB21lc3NhZ2UYAyABKAkSOQoGcGFyYW1zGAQgAygLMikubWlzdGdhdGUuYWRtaW4udjEuRmllbGRFcnJvci5QYXJhbXNFbnRyeRotCgtQYXJhbXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIlEKFVByZXZpZXdQcm9maWxlUmVxdWVzdBIQCghwcm90b2NvbBgBIAEoCRIVCg1zZXR0aW5nc19qc29uGAIgASgJEg8KB25vZGVfaWQYAyABKAkiqgIKFlByZXZpZXdQcm9maWxlUmVzcG9uc2USLQoGZXJyb3JzGAEgAygLMh0ubWlzdGdhdGUuYWRtaW4udjEuRmllbGRFcnJvchIWCg5jbGllbnRfcHJldmlldxgCIAEoCRIUCgxjbGllbnRfbGFiZWwYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIvCgh3YXJuaW5ncxgFIAMoCzIdLm1pc3RnYXRlLmFkbWluLnYxLkZpZWxkRXJyb3ISPgoRb2JmdXNjYXRpb25fc2NvcmUYBiABKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5PYmZ1c2NhdGlvblNjb3JlEjEKB2Zvcm1hdHMYByADKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Qcm9maWxlRm9ybWF0ImoKEE9iZnVzY2F0aW9uU2NvcmUSDQoFdmFsdWUYASABKA0SDAoEYmFzZRgCIAEoDRIMCgR0aWVyGAMgASgJEisKBWl0ZW1zGAQgAygLMhwubWlzdGdhdGUuYWRtaW4udjEuU2NvcmVJdGVtIqIBCglTY29yZUl0ZW0SDAoEY29kZRgBIAEoCRIPCgdwb2ludGVyGAIgASgJEg0KBWRlbHRhGAMgASgREjgKBnBhcmFtcxgEIAMoCzIoLm1pc3RnYXRlLmFkbWluLnYxLlNjb3JlSXRlbS5QYXJhbXNFbnRyeRotCgtQYXJhbXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIoQCChRDcmVhdGVJbmJvdW5kUmVxdWVzdBISCgpwcm9maWxlX2lkGAEgASgJEg8KB25vZGVfaWQYAiABKAkSFQoNcG9ydF9vdmVycmlkZRgDIAEoDRIgChh0bHNfc2VydmVyX25hbWVfb3ZlcnJpZGUYBCABKAkSFQoNdmFsaWRhdGVfb25seRgFIAEoCBIYChBhbGxvd19sb3NzeV9wb3J0GAYgASgIEhAKCHByb3RvY29sGAcgASgJEhUKDXNldHRpbmdzX2pzb24YCCABKAkSHwoXcmVhbGl0eV90YXJnZXRfb3ZlcnJpZGUYCSABKAkSEwoLcHVibGljX3BvcnQYCiABKA0iigEKFUNyZWF0ZUluYm91bmRSZXNwb25zZRIrCgdpbmJvdW5kGAEgASgLMhoubWlzdGdhdGUuYWRtaW4udjEuSW5ib3VuZBIxCgh3YXJuaW5ncxgCIAMoCzIfLm1pc3RnYXRlLmFkbWluLnYxLlN0YXR1c1JlYXNvbhIRCglmcmVlX3BvcnQYAyABKA0inQMKFFVwZGF0ZUluYm91bmRSZXF1ZXN0EhIKCmluYm91bmRfaWQYASABKAkSGgoNcG9ydF9vdmVycmlkZRgCIAEoDUgAiAEBEiUKGHRsc19zZXJ2ZXJfbmFtZV9vdmVycmlkZRgDIAEoCUgBiAEBEhQKB2VuYWJsZWQYBCABKAhIAogBARIVCg12YWxpZGF0ZV9vbmx5GAUgASgIEhgKEGFsbG93X2xvc3N5X3BvcnQYBiABKAgSJAoXZGlyZWN0X2luX3N1YnNjcmlwdGlvbnMYByABKAhIA4gBARIkChdyZWFsaXR5X3RhcmdldF9vdmVycmlkZRgIIAEoCUgEiAEBEhgKC3B1YmxpY19wb3J0GAkgASgNSAWIAQFCEAoOX3BvcnRfb3ZlcnJpZGVCGwoZX3Rsc19zZXJ2ZXJfbmFtZV9vdmVycmlkZUIKCghfZW5hYmxlZEIaChhfZGlyZWN0X2luX3N1YnNjcmlwdGlvbnNCGgoYX3JlYWxpdHlfdGFyZ2V0X292ZXJyaWRlQg4KDF9wdWJsaWNfcG9ydCKKAQoVVXBkYXRlSW5ib3VuZFJlc3BvbnNlEisKB2luYm91bmQYASABKAsyGi5taXN0Z2F0ZS5hZG1pbi52MS5JbmJvdW5kEjEKCHdhcm5pbmdzGAIgAygLMh8ubWlzdGdhdGUuYWRtaW4udjEuU3RhdHVzUmVhc29uEhEKCWZyZWVfcG9ydBgDIAEoDSJuChJUd2luUHJvZmlsZVJlcXVlc3QSEgoKcHJvZmlsZV9pZBgBIAEoCRIOCgZlZ3Jlc3MYAiABKAkSDwoHZHJ5X3J1bhgDIAEoCBIMCgRwb3J0GAQgASgNEhUKDXNraXBfbm9kZV9pZHMYBSADKAki4gEKE1R3aW5Qcm9maWxlUmVzcG9uc2USMgoHcHJvZmlsZRgBIAEoCzIhLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVTdW1tYXJ5EgwKBG5hbWUYAiABKAkSDgoGZWdyZXNzGAMgASgJEgwKBHBvcnQYBCABKA0SEAoIbm9kZV9pZHMYBSADKAkSEQoJZ3JvdXBfaWRzGAYgAygJEhMKC2hvcF9kcm9wcGVkGAcgASgIEjEKC3BvcnRfY2hlY2tzGAggAygLMhwubWlzdGdhdGUuYWRtaW4udjEuUG9ydENoZWNrIioKFERlbGV0ZVByb2ZpbGVSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkiFwoVRGVsZXRlUHJvZmlsZVJlc3BvbnNlIioKFERlbGV0ZUluYm91bmRSZXF1ZXN0EhIKCmluYm91bmRfaWQYASABKAkiFwoVRGVsZXRlSW5ib3VuZFJlc3BvbnNlInMKHVJlbW92ZVByb2ZpbGVGcm9tTm9kZXNSZXF1ZXN0EhIKCnByb2ZpbGVfaWQYASABKAkSEAoIbm9kZV9pZHMYAiADKAkSFgoOZGVsZXRlX3Byb2ZpbGUYAyABKAgSFAoMY29uZmlybV9uYW1lGAQgASgJImIKHlJlbW92ZVByb2ZpbGVGcm9tTm9kZXNSZXNwb25zZRIPCgdyZW1vdmVkGAEgASgNEhcKD3Byb2ZpbGVfZGVsZXRlZBgCIAEoCBIWCg5yZWxheXNfcmVtb3ZlZBgDIAEoDSI/ChpHZXREbnNUdW5uZWxSZWNvcmRzUmVxdWVzdBISCgppbmJvdW5kX2lkGAEgASgJEg0KBWNoZWNrGAIgASgIIqgCChtHZXREbnNUdW5uZWxSZWNvcmRzUmVzcG9uc2USEgoKaW5ib3VuZF9pZBgBIAEoCRIPCgdub2RlX2lkGAIgASgJEhEKCW5vZGVfbmFtZRgDIAEoCRISCgpwcm9maWxlX2lkGAQgASgJEhQKDHByb2ZpbGVfbmFtZRgFIAEoCRIMCgR6b25lGAYgASgJEg8KB25zX25hbWUYByABKAkSMwoHcmVjb3JkcxgIIAMoCzIiLm1pc3RnYXRlLmFkbWluLnYxLkRuc1R1bm5lbFJlY29yZBIPCgd2ZXJkaWN0GAkgASgJEg8KB3JlYWNoZWQYCiABKAkSGAoMY2hlY2tlZF91bml4GAsgASgDQgIwAhIXCg9wdWJsaWNfcmVwb3J0ZWQYDCABKAgiawoPRG5zVHVubmVsUmVjb3JkEgwKBHR5cGUYASABKAkSDAoEbmFtZRgCIAEoCRINCgV2YWx1ZRgDIAEoCRINCgVzdGF0ZRgEIAEoCRIMCgRzZWVuGAUgAygJEhAKCHRha2VuX2J5GAYgASgJMqwLCg5Qcm9maWxlU2VydmljZRJiCg1MaXN0UHJvdG9jb2xzEicubWlzdGdhdGUuYWRtaW4udjEuTGlzdFByb3RvY29sc1JlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0UHJvdG9jb2xzUmVzcG9uc2USXwoMTGlzdFByb2ZpbGVzEiYubWlzdGdhdGUuYWRtaW4udjEuTGlzdFByb2ZpbGVzUmVxdWVzdBonLm1pc3RnYXRlLmFkbWluLnYxLkxpc3RQcm9maWxlc1Jlc3BvbnNlEmgKD1NldFByb2ZpbGVPcmRlchIpLm1pc3RnYXRlLmFkbWluLnYxLlNldFByb2ZpbGVPcmRlclJlcXVlc3QaKi5taXN0Z2F0ZS5hZG1pbi52MS5TZXRQcm9maWxlT3JkZXJSZXNwb25zZRJZCgpHZXRQcm9maWxlEiQubWlzdGdhdGUuYWRtaW4udjEuR2V0UHJvZmlsZVJlcXVlc3QaJS5taXN0Z2F0ZS5hZG1pbi52MS5HZXRQcm9maWxlUmVzcG9uc2USYgoNQ3JlYXRlUHJvZmlsZRInLm1pc3RnYXRlLmFkbWluLnYxLkNyZWF0ZVByb2ZpbGVSZXF1ZXN0GigubWlzdGdhdGUuYWRtaW4udjEuQ3JlYXRlUHJvZmlsZVJlc3BvbnNlEmIKDVVwZGF0ZVByb2ZpbGUSJy5taXN0Z2F0ZS5hZG1pbi52MS5VcGRhdGVQcm9maWxlUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLlVwZGF0ZVByb2ZpbGVSZXNwb25zZRJlCg5QcmV2aWV3UHJvZmlsZRIoLm1pc3RnYXRlLmFkbWluLnYxLlByZXZpZXdQcm9maWxlUmVxdWVzdBopLm1pc3RnYXRlLmFkbWluLnYxLlByZXZpZXdQcm9maWxlUmVzcG9uc2USYgoNRGVsZXRlUHJvZmlsZRInLm1pc3RnYXRlLmFkbWluLnYxLkRlbGV0ZVByb2ZpbGVSZXF1ZXN0GigubWlzdGdhdGUuYWRtaW4udjEuRGVsZXRlUHJvZmlsZVJlc3BvbnNlEmIKDUNyZWF0ZUluYm91bmQSJy5taXN0Z2F0ZS5hZG1pbi52MS5DcmVhdGVJbmJvdW5kUmVxdWVzdBooLm1pc3RnYXRlLmFkbWluLnYxLkNyZWF0ZUluYm91bmRSZXNwb25zZRJiCg1VcGRhdGVJbmJvdW5kEicubWlzdGdhdGUuYWRtaW4udjEuVXBkYXRlSW5ib3VuZFJlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5VcGRhdGVJbmJvdW5kUmVzcG9uc2USYgoNRGVsZXRlSW5ib3VuZBInLm1pc3RnYXRlLmFkbWluLnYxLkRlbGV0ZUluYm91bmRSZXF1ZXN0GigubWlzdGdhdGUuYWRtaW4udjEuRGVsZXRlSW5ib3VuZFJlc3BvbnNlEn0KFlJlbW92ZVByb2ZpbGVGcm9tTm9kZXMSMC5taXN0Z2F0ZS5hZG1pbi52MS5SZW1vdmVQcm9maWxlRnJvbU5vZGVzUmVxdWVzdBoxLm1pc3RnYXRlLmFkbWluLnYxLlJlbW92ZVByb2ZpbGVGcm9tTm9kZXNSZXNwb25zZRJcCgtUd2luUHJvZmlsZRIlLm1pc3RnYXRlLmFkbWluLnYxLlR3aW5Qcm9maWxlUmVxdWVzdBomLm1pc3RnYXRlLmFkbWluLnYxLlR3aW5Qcm9maWxlUmVzcG9uc2USdAoTR2V0RG5zVHVubmVsUmVjb3JkcxItLm1pc3RnYXRlLmFkbWluLnYxLkdldERuc1R1bm5lbFJlY29yZHNSZXF1ZXN0Gi4ubWlzdGdhdGUuYWRtaW4udjEuR2V0RG5zVHVubmVsUmVjb3Jkc1Jlc3BvbnNlQscBChVjb20ubWlzdGdhdGUuYWRtaW4udjFCDFByb2ZpbGVQcm90b1ABWjpnaXRodWIuY29tL21pc3RnYXRlL21pc3RnYXRlL2dlbi9taXN0Z2F0ZS9hZG1pbi92MTthZG1pbnYxogIDTUFYqgIRTWlzdGdhdGUuQWRtaW4uVjHKAhFNaXN0Z2F0ZVxBZG1pblxWMeICHU1pc3RnYXRlXEFkbWluXFYxXEdQQk1ldGFkYXRh6gITTWlzdGdhdGU6OkFkbWluOjpWMWIGcHJvdG8z", [file_mistgate_admin_v1_common, file_mistgate_admin_v1_subscription]);
 
 /**
  * @generated from message mistgate.admin.v1.ProtocolInfo
@@ -227,6 +227,13 @@ export type ListProfilesResponse = Message<"mistgate.admin.v1.ListProfilesRespon
    * @generated from field: repeated mistgate.admin.v1.ProfileSummary profiles = 1;
    */
   profiles: ProfileSummary[];
+
+  /**
+   * The last saved order, including IDs since deleted. Empty means automatic ordering.
+   *
+   * @generated from field: repeated string saved_profile_order = 2;
+   */
+  savedProfileOrder: string[];
 };
 
 /**
@@ -235,6 +242,45 @@ export type ListProfilesResponse = Message<"mistgate.admin.v1.ListProfilesRespon
  */
 export const ListProfilesResponseSchema: GenMessage<ListProfilesResponse> = /*@__PURE__*/
   messageDesc(file_mistgate_admin_v1_profile, 6);
+
+/**
+ * @generated from message mistgate.admin.v1.SetProfileOrderRequest
+ */
+export type SetProfileOrderRequest = Message<"mistgate.admin.v1.SetProfileOrderRequest"> & {
+  /**
+   * Exact saved snapshot returned by ListProfiles, not the current display order.
+   *
+   * @generated from field: repeated string previous_profile_ids = 1;
+   */
+  previousProfileIds: string[];
+
+  /**
+   * Every current profile ID in the desired order, or empty to reset to automatic.
+   *
+   * @generated from field: repeated string profile_ids = 2;
+   */
+  profileIds: string[];
+};
+
+/**
+ * Describes the message mistgate.admin.v1.SetProfileOrderRequest.
+ * Use `create(SetProfileOrderRequestSchema)` to create a new message.
+ */
+export const SetProfileOrderRequestSchema: GenMessage<SetProfileOrderRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 7);
+
+/**
+ * @generated from message mistgate.admin.v1.SetProfileOrderResponse
+ */
+export type SetProfileOrderResponse = Message<"mistgate.admin.v1.SetProfileOrderResponse"> & {
+};
+
+/**
+ * Describes the message mistgate.admin.v1.SetProfileOrderResponse.
+ * Use `create(SetProfileOrderResponseSchema)` to create a new message.
+ */
+export const SetProfileOrderResponseSchema: GenMessage<SetProfileOrderResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 8);
 
 /**
  * @generated from message mistgate.admin.v1.GetProfileRequest
@@ -251,7 +297,7 @@ export type GetProfileRequest = Message<"mistgate.admin.v1.GetProfileRequest"> &
  * Use `create(GetProfileRequestSchema)` to create a new message.
  */
 export const GetProfileRequestSchema: GenMessage<GetProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 7);
+  messageDesc(file_mistgate_admin_v1_profile, 9);
 
 /**
  * @generated from message mistgate.admin.v1.GetProfileResponse
@@ -280,7 +326,7 @@ export type GetProfileResponse = Message<"mistgate.admin.v1.GetProfileResponse">
  * Use `create(GetProfileResponseSchema)` to create a new message.
  */
 export const GetProfileResponseSchema: GenMessage<GetProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 8);
+  messageDesc(file_mistgate_admin_v1_profile, 10);
 
 /**
  * @generated from message mistgate.admin.v1.CreateProfileRequest
@@ -307,7 +353,7 @@ export type CreateProfileRequest = Message<"mistgate.admin.v1.CreateProfileReque
  * Use `create(CreateProfileRequestSchema)` to create a new message.
  */
 export const CreateProfileRequestSchema: GenMessage<CreateProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 9);
+  messageDesc(file_mistgate_admin_v1_profile, 11);
 
 /**
  * @generated from message mistgate.admin.v1.CreateProfileResponse
@@ -324,7 +370,7 @@ export type CreateProfileResponse = Message<"mistgate.admin.v1.CreateProfileResp
  * Use `create(CreateProfileResponseSchema)` to create a new message.
  */
 export const CreateProfileResponseSchema: GenMessage<CreateProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 10);
+  messageDesc(file_mistgate_admin_v1_profile, 12);
 
 /**
  * @generated from message mistgate.admin.v1.UpdateProfileRequest
@@ -368,7 +414,7 @@ export type UpdateProfileRequest = Message<"mistgate.admin.v1.UpdateProfileReque
  * Use `create(UpdateProfileRequestSchema)` to create a new message.
  */
 export const UpdateProfileRequestSchema: GenMessage<UpdateProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 11);
+  messageDesc(file_mistgate_admin_v1_profile, 13);
 
 /**
  * What saving would do; filled for dry_run and real updates alike.
@@ -419,7 +465,7 @@ export type ProfileImpact = Message<"mistgate.admin.v1.ProfileImpact"> & {
  * Use `create(ProfileImpactSchema)` to create a new message.
  */
 export const ProfileImpactSchema: GenMessage<ProfileImpact> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 12);
+  messageDesc(file_mistgate_admin_v1_profile, 14);
 
 /**
  * @generated from message mistgate.admin.v1.UpdateProfileResponse
@@ -441,7 +487,7 @@ export type UpdateProfileResponse = Message<"mistgate.admin.v1.UpdateProfileResp
  * Use `create(UpdateProfileResponseSchema)` to create a new message.
  */
 export const UpdateProfileResponseSchema: GenMessage<UpdateProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 13);
+  messageDesc(file_mistgate_admin_v1_profile, 15);
 
 /**
  * @generated from message mistgate.admin.v1.FieldError
@@ -479,7 +525,7 @@ export type FieldError = Message<"mistgate.admin.v1.FieldError"> & {
  * Use `create(FieldErrorSchema)` to create a new message.
  */
 export const FieldErrorSchema: GenMessage<FieldError> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 14);
+  messageDesc(file_mistgate_admin_v1_profile, 16);
 
 /**
  * @generated from message mistgate.admin.v1.PreviewProfileRequest
@@ -508,7 +554,7 @@ export type PreviewProfileRequest = Message<"mistgate.admin.v1.PreviewProfileReq
  * Use `create(PreviewProfileRequestSchema)` to create a new message.
  */
 export const PreviewProfileRequestSchema: GenMessage<PreviewProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 15);
+  messageDesc(file_mistgate_admin_v1_profile, 17);
 
 /**
  * @generated from message mistgate.admin.v1.PreviewProfileResponse
@@ -568,7 +614,7 @@ export type PreviewProfileResponse = Message<"mistgate.admin.v1.PreviewProfileRe
  * Use `create(PreviewProfileResponseSchema)` to create a new message.
  */
 export const PreviewProfileResponseSchema: GenMessage<PreviewProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 16);
+  messageDesc(file_mistgate_admin_v1_profile, 18);
 
 /**
  * How far an AWG profile is from the fingerprints a censor knows, 0-100, and why. value = clamp(base + the sum of
@@ -608,7 +654,7 @@ export type ObfuscationScore = Message<"mistgate.admin.v1.ObfuscationScore"> & {
  * Use `create(ObfuscationScoreSchema)` to create a new message.
  */
 export const ObfuscationScoreSchema: GenMessage<ObfuscationScore> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 17);
+  messageDesc(file_mistgate_admin_v1_profile, 19);
 
 /**
  * One reason of the score. The UI text is awg.score.<code>.
@@ -648,7 +694,7 @@ export type ScoreItem = Message<"mistgate.admin.v1.ScoreItem"> & {
  * Use `create(ScoreItemSchema)` to create a new message.
  */
 export const ScoreItemSchema: GenMessage<ScoreItem> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 18);
+  messageDesc(file_mistgate_admin_v1_profile, 20);
 
 /**
  * The refusals of CreateInbound and UpdateInbound are codes the admin UI words itself (web/src/lib/errors.ts), the values
@@ -660,7 +706,12 @@ export const ScoreItemSchema: GenMessage<ScoreItem> = /*@__PURE__*/
  * "sni_needs_domain: name=1.2.3.4" (an IP where Let's Encrypt wants a domain), "sni_invalid: name=..." (neither a domain
  * nor an IP), "already_on_node", "node_retired", "port_lossy: port=8443&node=de1&sent=300&got=190&at=<unix>&sender=nl1&free=2053"
  * (FAILED_PRECONDITION: the UDP delivery check of design/udp-port-check.md found the port losing packets on that node;
- * free = a port the same run proved, else the picker's choice from stored checks, 0 = none; allow_lossy_port saves anyway).
+ * free = a port the same run proved, else the picker's choice from stored checks, 0 = none; allow_lossy_port saves anyway),
+ * "reality_target_unsupported" (a REALITY target override on an inbound that is not VLESS REALITY), "reality_target_invalid:
+ * target=..." (not a host name and a port), "reality_target_same_node: target=...&node=de1" (the node itself at its own port),
+ * "reality_target_own: target=...&node=de1" (the host is one of the panel's own: the address of a node, the panel, a name a service of the
+ * fleet holds a certificate for). A warning that is not a refusal: "bridge_site_lost: node=fi1&port=443" (the node's own site on 443, which
+ * the bridge of reverse relays rides, would give way to another site).
  *
  * @generated from message mistgate.admin.v1.CreateInboundRequest
  */
@@ -718,6 +769,22 @@ export type CreateInboundRequest = Message<"mistgate.admin.v1.CreateInboundReque
    * @generated from field: string settings_json = 8;
    */
   settingsJson: string;
+
+  /**
+   * VLESS REALITY only: "host:port" of a site this node shows instead of the profile's target (the host is a name, not an IP);
+   * the host becomes the one name REALITY accepts there. Empty = the profile's target. Refusals: reality_target_unsupported,
+   * reality_target_invalid, reality_target_same_node, reality_target_own (as listed above).
+   *
+   * @generated from field: string reality_target_override = 9;
+   */
+  realityTargetOverride: string;
+
+  /**
+   * Public VLESS entry port on this node; 0 follows the listener.
+   *
+   * @generated from field: uint32 public_port = 10;
+   */
+  publicPort: number;
 };
 
 /**
@@ -725,7 +792,7 @@ export type CreateInboundRequest = Message<"mistgate.admin.v1.CreateInboundReque
  * Use `create(CreateInboundRequestSchema)` to create a new message.
  */
 export const CreateInboundRequestSchema: GenMessage<CreateInboundRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 19);
+  messageDesc(file_mistgate_admin_v1_profile, 21);
 
 /**
  * @generated from message mistgate.admin.v1.CreateInboundResponse
@@ -761,7 +828,7 @@ export type CreateInboundResponse = Message<"mistgate.admin.v1.CreateInboundResp
  * Use `create(CreateInboundResponseSchema)` to create a new message.
  */
 export const CreateInboundResponseSchema: GenMessage<CreateInboundResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 20);
+  messageDesc(file_mistgate_admin_v1_profile, 22);
 
 /**
  * @generated from message mistgate.admin.v1.UpdateInboundRequest
@@ -800,6 +867,28 @@ export type UpdateInboundRequest = Message<"mistgate.admin.v1.UpdateInboundReque
    * @generated from field: bool allow_lossy_port = 6;
    */
   allowLossyPort: boolean;
+
+  /**
+   * Whether the server at the node's own address is included in subscriptions; absent = leave unchanged.
+   *
+   * @generated from field: optional bool direct_in_subscriptions = 7;
+   */
+  directInSubscriptions?: boolean | undefined;
+
+  /**
+   * As CreateInboundRequest.reality_target_override; absent = leave unchanged, "" = back to the profile's target. A change
+   * restarts the server and clients get the new name with their next subscription update.
+   *
+   * @generated from field: optional string reality_target_override = 8;
+   */
+  realityTargetOverride?: string | undefined;
+
+  /**
+   * Absent leaves it unchanged; 0 clears the override.
+   *
+   * @generated from field: optional uint32 public_port = 9;
+   */
+  publicPort?: number | undefined;
 };
 
 /**
@@ -807,7 +896,7 @@ export type UpdateInboundRequest = Message<"mistgate.admin.v1.UpdateInboundReque
  * Use `create(UpdateInboundRequestSchema)` to create a new message.
  */
 export const UpdateInboundRequestSchema: GenMessage<UpdateInboundRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 21);
+  messageDesc(file_mistgate_admin_v1_profile, 23);
 
 /**
  * @generated from message mistgate.admin.v1.UpdateInboundResponse
@@ -836,7 +925,7 @@ export type UpdateInboundResponse = Message<"mistgate.admin.v1.UpdateInboundResp
  * Use `create(UpdateInboundResponseSchema)` to create a new message.
  */
 export const UpdateInboundResponseSchema: GenMessage<UpdateInboundResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 22);
+  messageDesc(file_mistgate_admin_v1_profile, 24);
 
 /**
  * @generated from message mistgate.admin.v1.TwinProfileRequest
@@ -881,7 +970,7 @@ export type TwinProfileRequest = Message<"mistgate.admin.v1.TwinProfileRequest">
  * Use `create(TwinProfileRequestSchema)` to create a new message.
  */
 export const TwinProfileRequestSchema: GenMessage<TwinProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 23);
+  messageDesc(file_mistgate_admin_v1_profile, 25);
 
 /**
  * @generated from message mistgate.admin.v1.TwinProfileResponse
@@ -943,7 +1032,7 @@ export type TwinProfileResponse = Message<"mistgate.admin.v1.TwinProfileResponse
  * Use `create(TwinProfileResponseSchema)` to create a new message.
  */
 export const TwinProfileResponseSchema: GenMessage<TwinProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 24);
+  messageDesc(file_mistgate_admin_v1_profile, 26);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteProfileRequest
@@ -960,7 +1049,7 @@ export type DeleteProfileRequest = Message<"mistgate.admin.v1.DeleteProfileReque
  * Use `create(DeleteProfileRequestSchema)` to create a new message.
  */
 export const DeleteProfileRequestSchema: GenMessage<DeleteProfileRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 25);
+  messageDesc(file_mistgate_admin_v1_profile, 27);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteProfileResponse
@@ -973,7 +1062,7 @@ export type DeleteProfileResponse = Message<"mistgate.admin.v1.DeleteProfileResp
  * Use `create(DeleteProfileResponseSchema)` to create a new message.
  */
 export const DeleteProfileResponseSchema: GenMessage<DeleteProfileResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 26);
+  messageDesc(file_mistgate_admin_v1_profile, 28);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteInboundRequest
@@ -990,7 +1079,7 @@ export type DeleteInboundRequest = Message<"mistgate.admin.v1.DeleteInboundReque
  * Use `create(DeleteInboundRequestSchema)` to create a new message.
  */
 export const DeleteInboundRequestSchema: GenMessage<DeleteInboundRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 27);
+  messageDesc(file_mistgate_admin_v1_profile, 29);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteInboundResponse
@@ -1003,7 +1092,248 @@ export type DeleteInboundResponse = Message<"mistgate.admin.v1.DeleteInboundResp
  * Use `create(DeleteInboundResponseSchema)` to create a new message.
  */
 export const DeleteInboundResponseSchema: GenMessage<DeleteInboundResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_profile, 28);
+  messageDesc(file_mistgate_admin_v1_profile, 30);
+
+/**
+ * @generated from message mistgate.admin.v1.RemoveProfileFromNodesRequest
+ */
+export type RemoveProfileFromNodesRequest = Message<"mistgate.admin.v1.RemoveProfileFromNodesRequest"> & {
+  /**
+   * @generated from field: string profile_id = 1;
+   */
+  profileId: string;
+
+  /**
+   * The nodes to take the profile off; at least one.
+   *
+   * @generated from field: repeated string node_ids = 2;
+   */
+  nodeIds: string[];
+
+  /**
+   * Delete the profile too, when this call takes it off its last nodes. The groups lose it, as with DeleteProfile.
+   *
+   * @generated from field: bool delete_profile = 3;
+   */
+  deleteProfile: boolean;
+
+  /**
+   * With delete_profile: the profile name typed by the admin; must equal the current name.
+   *
+   * @generated from field: string confirm_name = 4;
+   */
+  confirmName: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.RemoveProfileFromNodesRequest.
+ * Use `create(RemoveProfileFromNodesRequestSchema)` to create a new message.
+ */
+export const RemoveProfileFromNodesRequestSchema: GenMessage<RemoveProfileFromNodesRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 31);
+
+/**
+ * @generated from message mistgate.admin.v1.RemoveProfileFromNodesResponse
+ */
+export type RemoveProfileFromNodesResponse = Message<"mistgate.admin.v1.RemoveProfileFromNodesResponse"> & {
+  /**
+   * How many inbounds were removed (nodes the profile was not on do not count).
+   *
+   * @generated from field: uint32 removed = 1;
+   */
+  removed: number;
+
+  /**
+   * The profile is gone.
+   *
+   * @generated from field: bool profile_deleted = 2;
+   */
+  profileDeleted: boolean;
+
+  /**
+   * Relay links through the removed inbounds that went with them.
+   *
+   * @generated from field: uint32 relays_removed = 3;
+   */
+  relaysRemoved: number;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.RemoveProfileFromNodesResponse.
+ * Use `create(RemoveProfileFromNodesResponseSchema)` to create a new message.
+ */
+export const RemoveProfileFromNodesResponseSchema: GenMessage<RemoveProfileFromNodesResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 32);
+
+/**
+ * @generated from message mistgate.admin.v1.GetDnsTunnelRecordsRequest
+ */
+export type GetDnsTunnelRecordsRequest = Message<"mistgate.admin.v1.GetDnsTunnelRecordsRequest"> & {
+  /**
+   * @generated from field: string inbound_id = 1;
+   */
+  inboundId: string;
+
+  /**
+   * false: only the records to add (state "unchecked", no lookup); true: look them up in the public DNS as well.
+   *
+   * @generated from field: bool check = 2;
+   */
+  check: boolean;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.GetDnsTunnelRecordsRequest.
+ * Use `create(GetDnsTunnelRecordsRequestSchema)` to create a new message.
+ */
+export const GetDnsTunnelRecordsRequestSchema: GenMessage<GetDnsTunnelRecordsRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 33);
+
+/**
+ * @generated from message mistgate.admin.v1.GetDnsTunnelRecordsResponse
+ */
+export type GetDnsTunnelRecordsResponse = Message<"mistgate.admin.v1.GetDnsTunnelRecordsResponse"> & {
+  /**
+   * @generated from field: string inbound_id = 1;
+   */
+  inboundId: string;
+
+  /**
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
+
+  /**
+   * @generated from field: string node_name = 3;
+   */
+  nodeName: string;
+
+  /**
+   * @generated from field: string profile_id = 4;
+   */
+  profileId: string;
+
+  /**
+   * @generated from field: string profile_name = 5;
+   */
+  profileName: string;
+
+  /**
+   * The zone this inbound answers (<label>.<base domain>) and the name server it is delegated to (ns-<label>.<base domain>),
+   * both lower case, without a trailing dot.
+   *
+   * @generated from field: string zone = 6;
+   */
+  zone: string;
+
+  /**
+   * @generated from field: string ns_name = 7;
+   */
+  nsName: string;
+
+  /**
+   * The records to add, the zone's NS first, then the name server's A.
+   *
+   * @generated from field: repeated mistgate.admin.v1.DnsTunnelRecord records = 8;
+   */
+  records: DnsTunnelRecord[];
+
+  /**
+   * With check = false "unchecked". Else the first that applies: "ok" (the records are right and, when the panel could ask,
+   * a query for the zone came to this node), "taken" (the zone or its name server belongs to another server of this panel),
+   * "lookup_failed" (a lookup could not be made: nothing is known), "no_ns", "wrong_ns", "no_a", "wrong_a", "has_aaaa" (the name
+   * server also has an IPv6 address, which the node does not serve), "not_reached" (the records are right but a query for the zone
+   * did not come to this node: a cached answer, or something in the way).
+   *
+   * @generated from field: string verdict = 9;
+   */
+  verdict: string;
+
+  /**
+   * Whether a query for the zone, made through the public resolvers, was answered by this node ("yes" | "no"; "unchecked" when
+   * the panel did not ask: a check that found a record wrong or missing does not).
+   *
+   * @generated from field: string reached = 10;
+   */
+  reached: string;
+
+  /**
+   * Unix seconds of the lookups; 0 without a check.
+   *
+   * @generated from field: int64 checked_unix = 11 [jstype = JS_NUMBER];
+   */
+  checkedUnix: bigint;
+
+  /**
+   * The node has reported its public key (agent.proto InboundHealth.server_public_key); the app cannot use the server before.
+   *
+   * @generated from field: bool public_reported = 12;
+   */
+  publicReported: boolean;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.GetDnsTunnelRecordsResponse.
+ * Use `create(GetDnsTunnelRecordsResponseSchema)` to create a new message.
+ */
+export const GetDnsTunnelRecordsResponseSchema: GenMessage<GetDnsTunnelRecordsResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 34);
+
+/**
+ * @generated from message mistgate.admin.v1.DnsTunnelRecord
+ */
+export type DnsTunnelRecord = Message<"mistgate.admin.v1.DnsTunnelRecord"> & {
+  /**
+   * "NS" | "A".
+   *
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * The owner of the record (what to put in the name field of the registrar's form), without a trailing dot.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The value to put in. Empty for the A record of a node whose address is a name with no IPv4 address (nothing to compare with).
+   *
+   * @generated from field: string value = 3;
+   */
+  value: string;
+
+  /**
+   * "unchecked" (no lookup), "found" (the value is there), "missing" (no such record), "other_value" (there is one, with another
+   * value: seen), "taken" (the zone's NS only: another server of this panel holds the zone or the name server; taken_by), or
+   * "lookup_failed".
+   *
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * With "other_value": what the lookup returned instead.
+   *
+   * @generated from field: repeated string seen = 5;
+   */
+  seen: string[];
+
+  /**
+   * With "taken": the name of that server's node.
+   *
+   * @generated from field: string taken_by = 6;
+   */
+  takenBy: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.DnsTunnelRecord.
+ * Use `create(DnsTunnelRecordSchema)` to create a new message.
+ */
+export const DnsTunnelRecordSchema: GenMessage<DnsTunnelRecord> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_profile, 35);
 
 /**
  * Profiles screen (protocol presets) and the placement of a profile on nodes (inbounds).
@@ -1046,6 +1376,14 @@ export const ProfileService: GenService<{
     methodKind: "unary";
     input: typeof ListProfilesRequestSchema;
     output: typeof ListProfilesResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProfileService.SetProfileOrder
+   */
+  setProfileOrder: {
+    methodKind: "unary";
+    input: typeof SetProfileOrderRequestSchema;
+    output: typeof SetProfileOrderResponseSchema;
   },
   /**
    * @generated from rpc mistgate.admin.v1.ProfileService.GetProfile
@@ -1128,6 +1466,20 @@ export const ProfileService: GenService<{
     output: typeof DeleteInboundResponseSchema;
   },
   /**
+   * Remove the profile from several nodes at once, optionally deleting the profile in the same step. One transaction on the
+   * panel: the inbounds are gone together or not at all, and a node that is offline drops the profile when it connects
+   * again (the desired state is read from the panel). A node of the list that does not carry the profile is skipped, so a
+   * repeated call is harmless. With delete_profile the list must cover every node the profile is on, else FAILED_PRECONDITION
+   * "profile_deployed" names those left and nothing changes. Owner only.
+   *
+   * @generated from rpc mistgate.admin.v1.ProfileService.RemoveProfileFromNodes
+   */
+  removeProfileFromNodes: {
+    methodKind: "unary";
+    input: typeof RemoveProfileFromNodesRequestSchema;
+    output: typeof RemoveProfileFromNodesResponseSchema;
+  },
+  /**
    * "The same server with and without WARP": a twin of a profile whose exit is flipped (direct <-> WARP). Same
    * protocol and settings, the name with " · WARP" added or removed, a port that is free on every node, fresh secrets
    * (and, for AmneziaWG, its own client network), no port hopping. It goes on the nodes and into the groups the
@@ -1140,6 +1492,20 @@ export const ProfileService: GenService<{
     methodKind: "unary";
     input: typeof TwinProfileRequestSchema;
     output: typeof TwinProfileResponseSchema;
+  },
+  /**
+   * The two DNS records the owner adds at the registrar so that the zone of a DNS tunnel inbound (protocol "dnstunnel", experimental)
+   * is answered by its node: the zone's NS record and the A record of the name server. With check = true the public DNS is asked
+   * what it holds now, and each record gets a state (see DnsTunnelRecord) and the answer a verdict; the lookups are made by the
+   * panel, from the panel, through public resolvers, and change nothing. A read: any signed-in admin. INVALID_ARGUMENT
+   * "not_dnstunnel" for an inbound of another protocol; NOT_FOUND for an unknown inbound.
+   *
+   * @generated from rpc mistgate.admin.v1.ProfileService.GetDnsTunnelRecords
+   */
+  getDnsTunnelRecords: {
+    methodKind: "unary";
+    input: typeof GetDnsTunnelRecordsRequestSchema;
+    output: typeof GetDnsTunnelRecordsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mistgate_admin_v1_profile, 0);

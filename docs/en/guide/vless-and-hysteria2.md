@@ -1,9 +1,19 @@
 ---
 title: VLESS and Hysteria2 on one node
 description: Where Hysteria2 and VLESS listen on a shared node, what happens when both want TCP 443, how Let's Encrypt renewal depends on it, and how to try VLESS with a few people first.
+meta:
+  Hysteria2: "UDP"
+  VLESS: "TCP"
+  They meet: "only on TCP 443"
 ---
 
+- **Different transports.** Hysteria2 and VLESS can run on one node. Hysteria2 is UDP and VLESS is TCP, so they rarely meet.
+- **One shared place.** The one place they meet is TCP 443, where Hysteria2 keeps its HTTPS site and the answer to Let's Encrypt.
+- **Three ways to share.** VLESS on another TCP port, VLESS on TCP 443 with another site as the target, or VLESS on TCP 443 with the node's own site.
+
 A node can run Hysteria2 and VLESS side by side. They use different transports (Hysteria2 is UDP, VLESS is TCP), so they rarely meet. The one place they do is TCP 443, and this page is about that port.
+
+*Ports*
 
 ## What listens where
 
@@ -14,11 +24,13 @@ A node can run Hysteria2 and VLESS side by side. They use different transports (
 | TCP, the profile's port (443 by default) | VLESS | The tunnel |
 | TCP 80 | The node | Let's Encrypt, when nothing else holds the port |
 
-Two profiles cannot take the same port and network of one node, but UDP 443 and TCP 443 are different ports, and a VLESS profile on another TCP port touches nothing of Hysteria2.
+Two profiles cannot take the same port and network of one node, except TCP services that are told apart by name ([One 443 for everyone](shared-port.md)). UDP 443 and TCP 443 are different ports, and a VLESS profile on another TCP port touches nothing of Hysteria2.
 
 When a VLESS profile on TCP 443 is switched on, the node closes the Hysteria2 HTTPS site on that port and opens it again when the port is free, that is when the VLESS profile is removed, switched off or moved to another port. Hysteria2 itself, on UDP, and its HTTP/3 site keep working. Anyone who opens `https://de1.example.com` on TCP 443 now reaches REALITY, which passes everyone who is not a VLESS client to the REALITY target. With the node's own site as the target (the default) they see the same site Hysteria2 shows, with the node's own certificate. With another site as the target they see that site, with its certificate.
 
 When you add a VLESS profile on TCP 443 to a node with an enabled Hysteria2 profile, or the other way round, the dialog warns about it (`hy2_decoy_paused`) with the names of both profiles, the port, and the target. The warning does not stop you.
+
+*Three ways*
 
 ## Ways to share a node
 
@@ -30,6 +42,8 @@ When you add a VLESS profile on TCP 443 to a node with an enabled Hysteria2 prof
 
 The first way costs nothing and changes nothing for Hysteria2; take it when you can open the port. The third gives VLESS the port every network lets through and keeps the site and the renewal: take it on any node that has a domain. The second does the same for a node without a domain, at the price of the site and of TCP 80. For VLESS over TLS, direct or behind a CDN, see [TLS and a CDN](vless.md#tls-and-a-cdn).
 
+*Let's Encrypt*
+
 ## Certificates
 
 A node gets a Let's Encrypt certificate for its Hysteria2 profile by answering a challenge from Let's Encrypt, in one of two ways: over TCP 80, or over TCP 443 through the Hysteria2 site. With the node's own site as the REALITY target, REALITY passes the challenge on TCP 443 to that site and the node answers it: renewal keeps working and TCP 80 is not needed. With another site as the target, a challenge sent to TCP 443 reaches that site instead and fails while the Hysteria2 site is paused. That leaves TCP 80:
@@ -40,9 +54,13 @@ A node gets a Let's Encrypt certificate for its Hysteria2 profile by answering a
 
 The **Certificate is about to expire** alert (`cert_expiry`, see [Health](../operations/health.md)) warns 14 days ahead. While VLESS holds TCP 443, the doctor cannot read the certificate the Hysteria2 profile serves there; it then uses the expiry the node reports for the certificate it last handed out. After a renewal with no visitor since, that date can lag and the alert can warn too early, and the next visitor clears it.
 
+*Port check*
+
 ## What Mistgate checks of the ports
 
 The port check measures UDP: it sends datagrams to the node and counts what arrives. It does not tell you whether a TCP port reaches the node, and it does not check TCP 80. After you add a VLESS profile, test its port from another network, for example with `nc -vz de1.example.com 8443`, or connect from a phone.
+
+*Test group*
 
 ## Trying VLESS with a few people
 
@@ -57,3 +75,9 @@ The server name follows the name template of the subscription (by default the co
 To compare, open a person on the **Users** page: their traffic for the period is listed by node and protocol, and the charts of the overview split by protocol too. Two VLESS profiles on one node are counted together; to compare VLESS over TCP with VLESS over XHTTP, put them on different nodes.
 
 When you are happy, add the VLESS profile to the other groups; if not, remove it from the test group and delete it.
+
+Where to go next:
+
+- [VLESS REALITY](vless.md): the profile's settings and the REALITY target
+- [One 443 for everyone](shared-port.md): TCP services told apart by name
+- [Hysteria2](hysteria2.md): the profile's settings and the site

@@ -55,6 +55,10 @@ type Env struct {
 	LookupVia func(ctx context.Context, server, host string) error
 	// ServedCert returns the leaf certificate a TLS listener at addr (host:port) serves for sni.
 	ServedCert func(ctx context.Context, addr, sni string) (*x509.Certificate, error)
+	// ProbeTarget handshakes TLS 1.3 with a REALITY target (reality_target check); nil = the real handshake.
+	ProbeTarget func(ctx context.Context, addr, serverName string) TargetFacts
+	// TargetRoots are the roots a target's certificate must lead to; nil = the system roots.
+	TargetRoots *x509.CertPool
 	// Docker lists the containers through the read-only socket API; an error means "no docker here".
 	Docker func(ctx context.Context) ([]Container, error)
 
@@ -70,6 +74,8 @@ type Env struct {
 	AgentCertNotAfter func() time.Time
 	// OwnIface says an interface was created by the agent (nil = none is).
 	OwnIface func(name string) bool
+	// Firewall is the state of Mistgate's UFW management (host_firewall check); nil = this host cannot manage UFW.
+	Firewall func() hostctl.FirewallState
 	// AwgBackend is the choice of the AmneziaWG backend (awg_backend check); nil = this build has no awg engine.
 	AwgBackend func() AwgBackend
 	// UnderSystemd says the agent was started by systemd, including an older unit without UnitGen.
@@ -87,6 +93,9 @@ type Env struct {
 	// LaunchSecurityUpdates starts the fixed transient root job that installs and enables unattended security updates.
 	// Nil means this agent cannot launch the job outside its service sandbox.
 	LaunchSecurityUpdates func(context.Context) error
+	// LaunchInstallNftables starts the fixed transient root job that installs the nftables package (nftinstall).
+	// Nil means this agent cannot launch it outside its service sandbox.
+	LaunchInstallNftables func(context.Context) error
 	// Warp is the WARP manager's view (warp_path check); nil = this build has no WARP manager.
 	Warp func(ctx context.Context) WarpInfo
 	// HostPath lists clashes of the host with the tunnel path (a routing table or rule preference another tool uses, a
@@ -104,6 +113,10 @@ type Env struct {
 	RecheckWarp    func(ctx context.Context) (checked, thresholdDown bool, err error) // thresholdDown also covers a scheduled check that just crossed the threshold
 	Fixer          hostctl.Fixer                                                      // nil = journal/resolver fixes unsupported
 	ForwardFixer   hostctl.ForwardExceptionFixer                                      // nil = the narrow FORWARD exception fix is unsupported
+
+	// AwgModuleRepair starts the bounded root repair unit. The agent re-applies inbounds after the unit finishes.
+	// nil = this build cannot (awg_module_repair is then not offered).
+	AwgModuleRepair func(ctx context.Context) error
 
 	// Set by Run: the previous result of a check.
 	Prev func(id string) (Result, bool)
@@ -135,15 +148,16 @@ type OwnedAddr struct {
 
 // Inbound is one inbound as the doctor sees it.
 type Inbound struct {
-	ID       string
-	Protocol string
-	Network  string // "udp" | "tcp"
-	Port     int
-	HopFrom  int // 0 = no hop range
-	HopTo    int
-	Enabled  bool
-	Egress   string // "direct" | "warp"
-	TLSMode  string // "acme_domain" | "acme_ip" | "self_signed" | ""
+	ID          string
+	Protocol    string
+	Network     string // "udp" | "tcp"
+	Port        int
+	SideListens []InboundListen
+	HopFrom     int // 0 = no hop range
+	HopTo       int
+	Enabled     bool
+	Egress      string // "direct" | "warp"
+	TLSMode     string // "acme_domain" | "acme_ip" | "self_signed" | ""
 	// ServerName is the TLS server name (or IP for acme_ip).
 	ServerName string
 	State      string // "starting" | "running" | "failed" | "stopped"
@@ -158,6 +172,15 @@ type Inbound struct {
 	TLSPort int
 	// TLSDown is why the engine says that listener is not up ("masq_tcp: ... address already in use"), "" = up.
 	TLSDown string
+	// RealityTarget and RealityName are the site a VLESS REALITY inbound shows to strangers ("host:port") and the name it is
+	// asked for; both "" for every inbound that shows the node's own site or has no REALITY.
+	RealityTarget, RealityName string
+}
+
+// InboundListen is an auxiliary socket owned by the inbound, such as TrustTunnel's same-number UDP HTTP/3 listener.
+type InboundListen struct {
+	Network string
+	Port    int
 }
 
 // Sample is one stats-interval host sample kept by the agent (Ring).
@@ -166,6 +189,8 @@ type Sample struct {
 	CPU     float64 // total busy %
 	Softirq float64 // softirq %
 	Load1   float64
+	// Steal is the share the hypervisor gave to other guests, % (inside CPU).
+	Steal float64
 }
 
 // Container is a docker container as far as foreign_vpn cares.

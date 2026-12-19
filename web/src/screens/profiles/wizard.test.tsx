@@ -1,0 +1,654 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AddNodeProvider } from "@/components/add-node";
+import { ToastProvider } from "@/components/ui/toast";
+import { Role } from "@/gen/mistgate/admin/v1/auth_pb";
+import { App, InboundState, NodeStatus } from "@/gen/mistgate/admin/v1/common_pb";
+import { dnstunnel, hy2, vless } from "./schema.fixtures";
+import { validateNewProfileSearch } from "./search";
+import { ProfileNewScreen } from "./wizard";
+
+// The new-profile wizard: Task, Settings, Nodes, People, Done. What it calls is what the old form called (CreateProfile, the groups'
+// own calls, CreateInbound per node); what it asks before the click is CreateInbound with validate_only and no profile yet.
+
+const createProfile = vi.fn();
+const createInbound = vi.fn();
+const updateGroup = vi.fn();
+const createGroup = vi.fn();
+const getProfile = vi.fn();
+let role = Role.OWNER;
+let nodeList: unknown[] = [];
+let groupList: unknown[] = [];
+let previewErrors: unknown[] = [];
+
+const awgSchema = JSON.stringify({ type: "object", properties: { version: { type: "string", enum: ["3.1", "2.0"], title: "Protocol version", "x-group": "basics", "x-order": 10 }, port: { type: "integer", title: "UDP port", "x-group": "basics", "x-order": 20 } } });
+const generateObfuscation = vi.fn();
+const mtSchema = JSON.stringify({ type: "object", properties: { port: { type: "integer", title: "TCP port", "x-group": "basics", "x-order": 10 } } });
+// Mist as the panel sends it (internal/panel/protocols/mist): experimental, no link app, a dedicated TCP port (9443) and the certificate name; the panel of this
+// test has it only where a test asks for it (a Cloudflare panel has none)
+const mistSchema = JSON.stringify({ type: "object", properties: { port: { type: "integer", title: "Dedicated TCP port", "x-group": "basics", "x-order": 10 }, sni: { type: "string", title: "Certificate name", "x-group": "basics", "x-order": 20 } } });
+let withMist = false;
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<object>()),
+  profiles: {
+    listProtocols: () =>
+      Promise.resolve({
+        protocols: [
+          { id: "awg", displayName: "AmneziaWG", settingsSchemaJson: awgSchema, defaultSettingsJson: JSON.stringify({ version: "3.1", port: 47213, mtu: 1280, subnet4: "10.66.0.0/22", subnet6: "fd00::/64", obfuscation: { preset: "dns", per_device_signature: true, s1: 10 } }), apps: [App.AMNEZIA] },
+          { id: "mtproto", displayName: "MTProto", settingsSchemaJson: mtSchema, defaultSettingsJson: JSON.stringify({ port: 443 }), apps: [App.TELEGRAM] },
+          { id: "hysteria2", displayName: "Hysteria2", settingsSchemaJson: hy2, defaultSettingsJson: JSON.stringify({ port: 443, tls_mode: "acme_domain", obfs: { type: "salamander", password: "demo-secret" } }), apps: [App.HAPP] },
+          { id: "vless", displayName: "VLESS", settingsSchemaJson: vless, defaultSettingsJson: JSON.stringify({ port: 443, transport: "xhttp", security: "reality", reality: { target_kind: "self", server_names: [], short_ids: [], fingerprint: "chrome" }, xhttp: { mode: "auto", x_padding_bytes: "100-1000" }, egress: "direct" }), apps: [App.HAPP] },
+          // no app of the subscription takes it (the first-party app alone), no domain until the owner names one
+          { id: "dnstunnel", displayName: "DNS tunnel", settingsSchemaJson: dnstunnel, defaultSettingsJson: JSON.stringify({ egress: "direct", max_sessions: 64, client_resolvers: ["system", "77.88.8.8", "77.88.8.1"] }), apps: [], experimental: true },
+          ...(withMist ? [{ id: "mist", displayName: "Mist", settingsSchemaJson: mistSchema, defaultSettingsJson: JSON.stringify({ port: 9443, sni: "" }), apps: [], experimental: true }] : []),
+        ],
+      }),
+    listProfiles: () => Promise.resolve({ profiles: [{ id: "prf_old", name: "Hysteria2 · 8443", protocol: "hysteria2" }] }),
+    previewProfile: () => Promise.resolve({ errors: previewErrors, warnings: [], clientPreview: "hysteria2://••••@node.example.org:443/", clientLabel: "", formats: [] }),
+    createProfile: (...a: unknown[]) => createProfile(...a),
+    createInbound: (...a: unknown[]) => createInbound(...a),
+    getProfile: (...a: unknown[]) => getProfile(...a),
+    updateInbound: () => Promise.resolve({}),
+  },
+  groups: { listGroups: () => Promise.resolve({ groups: groupList }), updateGroup: (...a: unknown[]) => updateGroup(...a), createGroup: (...a: unknown[]) => createGroup(...a) },
+  nodes: { listNodes: () => Promise.resolve({ nodes: nodeList }) },
+  relays: { listRelays: () => Promise.resolve({ relays: [] }) },
+  health: { getChecks: () => Promise.resolve({ nowUnix: 0, intervalS: 300, columns: [], rows: [], countryChecks: [] }) },
+  awg: { generateObfuscation: (...a: unknown[]) => generateObfuscation(...a), listMimicryPresets: () => Promise.resolve({ presets: [], domains: [] }) },
+  subscriptions: { getSubscriptionSettings: () => Promise.resolve({ settings: { updateIntervalHours: 12, apps: [{ kind: App.HAPP, name: "Happ" }] }, effectiveTitle: "" }) },
+  auth: { me: () => Promise.resolve({ admin: { id: "adm_1", role } }) },
+}));
+
+// the router: navigate moves the URL of /profiles/new (and re-renders); anything else is only recorded
+let search: Record<string, unknown> = {};
+let rerender = () => {};
+const away = vi.fn();
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: () => ({ status: "idle" }),
+  useParams: () => ({}),
+  useSearch: () => search,
+  useNavigate: () => (o: { to?: string; search?: Record<string, unknown> }) => {
+    if (o.to === "/profiles/new") {
+      search = validateNewProfileSearch(o.search ?? {});
+      rerender();
+    } else away(o);
+    return Promise.resolve();
+  },
+  Link: ({ children, to, className, onClick }: { children?: ReactNode; to: string; className?: string; onClick?: (e: unknown) => void }) => (
+    <a href={to} className={className} onClick={onClick}>
+      {children}
+    </a>
+  ),
+}));
+
+const node = (n: number, over: Record<string, unknown> = {}) => ({ id: `nod_${n}`, name: `de${n}`, countryCode: "DE", address: `de${n}.example.com`, status: NodeStatus.ONLINE, protocols: [], awgBackend: "auto", awgPrepare: { supported: true }, ...over });
+const group = (id: string, name: string, userCount: number, profileIds: string[] = []) => ({ id, name, color: "sky", profileIds, userCount, extraUserCount: 0, dnsPresetId: "", happNodes: 0, amneziaNodes: 0 });
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+beforeEach(() => {
+  search = {};
+  previewErrors = [];
+  withMist = false;
+  role = Role.OWNER;
+  nodeList = [node(1), node(2)];
+  groupList = [group("grp_f", "friends", 14), group("grp_h", "family", 9, ["prf_old"])];
+  createProfile.mockResolvedValue({ profile: { id: "prf_new", name: "Hysteria2 · 443", protocol: "hysteria2" } });
+  createInbound.mockImplementation((r: { nodeId: string; validateOnly?: boolean; portOverride?: number }) => Promise.resolve({ inbound: { id: `inb_${r.nodeId}`, port: r.portOverride || 443 }, warnings: [], freePort: 0 }));
+  updateGroup.mockResolvedValue({});
+  createGroup.mockResolvedValue({});
+  getProfile.mockResolvedValue({ profile: { id: "prf_new" }, settingsJson: "{}", inbounds: [{ id: "inb_nod_1", nodeId: "nod_1", state: InboundState.ACTIVE, port: 443 }, { id: "inb_nod_2", nodeId: "nod_2", state: InboundState.ACTIVE, port: 443 }] });
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = host = null;
+  for (const m of [createProfile, createInbound, updateGroup, createGroup, getProfile, generateObfuscation, away]) m.mockReset();
+});
+
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+};
+async function mount() {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const draw = () =>
+    root!.render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <AddNodeProvider>
+            <ProfileNewScreen />
+          </AddNodeProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+  rerender = () => act(draw);
+  await act(async () => draw());
+  await settle();
+}
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll<HTMLElement>("button, a")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+const click = (el: Element | undefined | null) => act(async () => void el?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+const type = (box: HTMLInputElement | null | undefined, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
+    box!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const next = async () => {
+  await click(button("Next"));
+  await settle();
+};
+const cards = () => [...document.querySelectorAll<HTMLElement>("[role=radiogroup] [role=radio]")];
+const card = (name: string) => cards().find((c) => c.textContent!.includes(name))!;
+const nameBox = () => document.querySelector<HTMLInputElement>("input[data-w=name]");
+const portBox = () => document.querySelector<HTMLInputElement>("input[data-w=port]");
+const nodeRow = (n: string) => [...document.querySelectorAll(".pw-nodes .pw-pn")].find((r) => r.querySelector("b")?.textContent === n)!;
+const ticked = (n: string) => nodeRow(n).querySelector("[role=checkbox]")!.getAttribute("aria-checked");
+const group3 = (n: string) => [...document.querySelectorAll(".pw-gr")].find((r) => r.textContent!.includes(n))!;
+
+describe("step 1, the task", () => {
+  it("offers the tasks as cards of one radio group, the first chosen, and goes on with the chosen one: the URL keeps the step", async () => {
+    search = { node: "nod_1" };
+    await mount();
+    expect(document.querySelector("[role=radiogroup]")?.getAttribute("aria-label")).toBe("Task");
+    // the tasks that have a protocol here (TrustTunnel and Mist have none in this panel: no card), the DNS tunnel last; step 2 lists every protocol, so there is no "pick it myself" card
+    expect(cards().map((c) => c.querySelector("b")?.textContent)).toEqual(["Fast, for most people", "For phones in Russia", "For a router and AmneziaVPN", "Via a CDN", "Telegram without a VPN", "Through DNS when all else is closed"]);
+    expect(text()).not.toContain("TrustTunnel");
+    expect(cards().some((c) => c.textContent!.includes("Mistgate's own protocol"))).toBe(false);
+    expect(card("Fast, for most people").getAttribute("aria-checked")).toBe("true");
+    expect(card("Fast, for most people").textContent).toContain("Start with this one");
+    expect(card("Telegram without a VPN").textContent).toContain("Experimental");
+    // the DNS tunnel says what it is on its card: experimental, and the first-party app alone by its icon
+    expect(card("Through DNS when all else is closed").textContent).toContain("DNS tunnel");
+    expect(card("Through DNS when all else is closed").textContent).toContain("Experimental");
+    expect(card("Through DNS when all else is closed").querySelector(".pw-apps i")?.getAttribute("title")).toBe("Mistgate");
+    await click(card("Telegram without a VPN"));
+    expect(card("Telegram without a VPN").getAttribute("aria-checked")).toBe("true");
+    expect(card("Fast, for most people").getAttribute("aria-checked")).toBe("false");
+    await next();
+    expect(search).toEqual({ node: "nod_1", protocol: "mtproto" });
+    expect(cards()).toHaveLength(0);
+    expect(nameBox()!.value).toBe("Telegram · 443");
+    expect(text()).toContain("Telegram without a VPN · MTProto");
+    expect(document.querySelectorAll(".pw-steps li.pw-done")).toHaveLength(1);
+  });
+
+  it("skips the task when the URL names a protocol, and 'Change' goes back to the tasks", async () => {
+    search = { protocol: "vless" };
+    await mount();
+    expect(cards()).toHaveLength(0);
+    expect(nameBox()!.value).toBe("VLESS · 443");
+    expect(text()).toContain("For phones in Russia · VLESS");
+    await click(button("Change"));
+    await settle();
+    expect(search).toEqual({});
+    expect(cards()).toHaveLength(6);
+    expect(card("For phones in Russia").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens the CDN task for ?protocol=vless&task=cdn (the node page's \"Add a CDN\") and keeps it in the URL", async () => {
+    search = { protocol: "vless", task: "cdn", node: "nod_1" };
+    await mount();
+    expect(nameBox()!.value).toBe("VLESS · CDN · 443");
+    expect(document.querySelector("input[aria-label='CDN host']")).not.toBeNull();
+    await click(button("Change"));
+    await settle();
+    expect(search).toEqual({ node: "nod_1" });
+    expect(card("Via a CDN").getAttribute("aria-checked")).toBe("true");
+    await next();
+    expect(search).toEqual({ node: "nod_1", protocol: "vless", task: "cdn" });
+  });
+
+  it("opens on the tasks when the URL names a protocol there is none of", async () => {
+    search = { protocol: "nope" };
+    await mount();
+    expect(cards()).toHaveLength(6);
+  });
+
+  it("is the owner's: the others get the reason and the way back", async () => {
+    role = Role.HELPER;
+    await mount();
+    expect(text()).toContain("Only the owner can change profiles.");
+    expect(cards()).toHaveLength(0);
+    await click(button("Back to profiles"));
+    expect(away).toHaveBeenCalledWith(expect.objectContaining({ to: "/profiles" }));
+  });
+});
+
+describe("step 2, the settings", () => {
+  beforeEach(() => {
+    search = { protocol: "hysteria2" };
+  });
+
+  it("names the profile after the port until a name is typed, and stops at a port that is no port or a name that is taken", async () => {
+    await mount();
+    expect(nameBox()!.value).toBe("Hysteria2 · 443");
+    await type(portBox(), "9443");
+    expect(nameBox()!.value).toBe("Hysteria2 · 9443");
+    await click(button("8443"));
+    expect(nameBox()!.value).toBe("Hysteria2 · 8443");
+    // the name is taken (a profile of that name exists): the bar is off and the field says why
+    expect(text()).toContain("The name is taken: pick another");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+    await type(nameBox(), "Mine");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("false");
+    await type(portBox(), "70000");
+    expect(text()).toContain("The port is a number from 1 to 65535");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+    expect(document.querySelector(".pw-bar span")?.textContent).toBe("Fix the marked fields");
+    await next();
+    expect(document.querySelectorAll(".pw-steps li.pw-cur")[0]?.textContent).toContain("Settings");
+    await type(nameBox(), "");
+    expect(text()).toContain("Give the profile a name");
+  });
+
+  it("shows what the client will see and where it works (the server's preview), and opens All settings with the whole form", async () => {
+    await mount();
+    expect(text()).toContain("hysteria2://••••@node.example.org:443/");
+    expect(document.querySelector(".pw-def")).toBeNull();
+    await click(button("All settings"));
+    expect(document.querySelector(".pw-def")?.textContent).toContain("Certificate");
+    // the protocol's own form, with its groups (what the task does not ask for is here)
+    expect(text()).toContain("Obfuscation password");
+    await click(button("All settings"));
+    expect(document.querySelector(".pw-def")).toBeNull();
+  });
+
+  it("asks the server for a whole new block when AmneziaWG goes to 2.0, and names the profile after the version", async () => {
+    search = {};
+    generateObfuscation.mockResolvedValue({ obfuscationJson: JSON.stringify({ s1: 15, jc: 4 }) });
+    await mount();
+    await click(card("For a router and AmneziaVPN"));
+    await next();
+    expect(nameBox()!.value).toBe("AWG 3.1");
+    expect(document.querySelector("input[aria-label='UDP port']")).not.toBeNull();
+    await click(button("Yes — version 2.0"));
+    await settle();
+    expect(generateObfuscation).toHaveBeenCalledWith(expect.objectContaining({ version: "2.0", preset: "dns" }));
+    expect(nameBox()!.value).toBe("AWG 2.0");
+    expect(document.querySelectorAll("[role=radio][aria-checked=true]")[0]?.textContent).toBe("Yes — version 2.0");
+  });
+
+  it("leaves AmneziaWG's client networks to the server", async () => {
+    search = { protocol: "awg" };
+    await mount();
+    await next();
+    await next();
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    const settings = JSON.parse((createProfile.mock.calls[0]![0] as { settingsJson: string }).settingsJson) as Record<string, unknown>;
+    expect(settings).not.toHaveProperty("subnet4");
+    expect(settings).not.toHaveProperty("subnet6");
+    expect(settings.version).toBe("3.1");
+  });
+
+  it("asks for the CDN host on the CDN task and puts it into the settings", async () => {
+    search = {};
+    await mount();
+    await click(card("Via a CDN"));
+    await next();
+    expect(nameBox()!.value).toBe("VLESS · CDN · 443");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+    expect(text()).toContain("Enter the CDN host");
+    await type(document.querySelector("input[aria-label='CDN host']"), "cdn.example.org");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("false");
+  });
+});
+
+describe("step 3, the nodes", () => {
+  beforeEach(() => {
+    search = { protocol: "hysteria2" };
+  });
+  const toNodes = async () => {
+    await mount();
+    await next();
+  };
+
+  it("ticks every node that can take the profile, and the check before the click is the one with no profile yet", async () => {
+    await toNodes();
+    expect(ticked("de1")).toBe("true");
+    expect(ticked("de2")).toBe("true");
+    expect(nodeRow("de1").textContent).toContain("OK · port 443 is free");
+    expect(document.querySelector(".pw-all2 [role=checkbox]")?.getAttribute("aria-checked")).toBe("true");
+    const asks = createInbound.mock.calls.map((c) => c[0] as { profileId: string; protocol: string; validateOnly: boolean; nodeId: string; settingsJson: string });
+    expect(asks.length).toBeGreaterThanOrEqual(2);
+    expect(asks.every((a) => a.profileId === "" && a.protocol === "hysteria2" && a.validateOnly)).toBe(true);
+    expect(JSON.parse(asks[0]!.settingsJson)).toMatchObject({ port: 443, tls_mode: "acme_domain" });
+    expect(document.querySelector(".pw-bar span")?.textContent).toBe("2 nodes ticked");
+    // one tick off, "All suitable" follows it
+    await click(nodeRow("de2").querySelector("[role=checkbox]"));
+    expect(ticked("de2")).toBe("false");
+    expect(document.querySelector(".pw-all2 [role=checkbox]")?.getAttribute("aria-checked")).toBe("false");
+    await click(document.querySelector(".pw-all2 [role=checkbox]"));
+    expect(ticked("de2")).toBe("true");
+  });
+
+  it("ticks only the node of ?node=", async () => {
+    search = { protocol: "hysteria2", node: "nod_2" };
+    await toNodes();
+    expect(ticked("de1")).toBe("false");
+    expect(ticked("de2")).toBe("true");
+  });
+
+  it("asks for a domain where the address is an IP, and puts it into the check", async () => {
+    nodeList = [node(1), node(2, { address: "203.0.113.20" })];
+    createInbound.mockImplementation((r: { nodeId: string; tlsServerNameOverride?: string }) => (r.nodeId === "nod_2" && !r.tlsServerNameOverride ? Promise.reject(new ConnectError("acme_needs_domain: address=203.0.113.20", Code.InvalidArgument)) : Promise.resolve({ inbound: { port: 443 }, warnings: [], freePort: 0 })));
+    await toNodes();
+    expect(ticked("de2")).toBe("false");
+    expect(nodeRow("de2").className).toContain("need");
+    const dom = nodeRow("de2").querySelector<HTMLInputElement>("input[aria-label='Domain (SNI)']")!;
+    expect(dom.placeholder).toBe("vpn.example.com");
+    expect(nodeRow("de2").textContent).toContain("…or a self-signed certificate");
+    await type(dom, "vpn.example.com");
+    await click(button("Enter domain"));
+    await settle();
+    expect(createInbound.mock.calls.some((c) => (c[0] as { tlsServerNameOverride?: string; nodeId: string }).tlsServerNameOverride === "vpn.example.com")).toBe(true);
+    expect(nodeRow("de2").textContent).toContain("OK · domain entered");
+    expect(ticked("de2")).toBe("true");
+  });
+
+  it("takes the port the server proved free where the profile's own is taken", async () => {
+    createInbound.mockImplementation((r: { nodeId: string; validateOnly?: boolean; portOverride?: number }) =>
+      r.nodeId === "nod_1" && !r.portOverride ? Promise.reject(new ConnectError("port_taken: port=443&profile=Site · 443&free=8443", Code.AlreadyExists)) : Promise.resolve({ inbound: { id: "inb", port: r.portOverride || 443 }, warnings: [], freePort: 0 }),
+    );
+    await toNodes();
+    expect(ticked("de1")).toBe("true");
+    expect(nodeRow("de1").querySelector<HTMLInputElement>("input[aria-label='Port on the node']")!.value).toBe("8443");
+    await next();
+    await next();
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    const real = createInbound.mock.calls.map((c) => c[0] as { validateOnly?: boolean; nodeId: string; portOverride: number }).filter((a) => !a.validateOnly);
+    expect(real.find((a) => a.nodeId === "nod_1")!.portOverride).toBe(8443);
+    expect(real.find((a) => a.nodeId === "nod_2")!.portOverride).toBe(0);
+  });
+
+  it("with no node in the panel says so, and the profile is made without putting it anywhere", async () => {
+    nodeList = [];
+    await toNodes();
+    expect(text()).toContain("There are no nodes yet");
+    await next();
+    expect(button("Create the profile")).toBeTruthy();
+    await click(button("Create the profile"));
+    await settle();
+    expect(createProfile).toHaveBeenCalled();
+    expect(text()).toContain("The profile is made; there is nowhere to put it yet");
+    expect(createInbound.mock.calls.filter((c) => !(c[0] as { validateOnly?: boolean }).validateOnly)).toHaveLength(0);
+  });
+});
+
+describe("step 4 and 5, the people and the run", () => {
+  beforeEach(() => {
+    search = { protocol: "hysteria2" };
+  });
+  const toPeople = async () => {
+    await mount();
+    await next();
+    await next();
+  };
+
+  it("ticks the groups that have no profile of this protocol yet, says what that adds up to, and how the profile reaches them", async () => {
+    await toPeople();
+    expect(group3("friends").querySelector("[role=checkbox]") ?? group3("friends")).toBeTruthy();
+    expect(group3("friends").getAttribute("aria-checked")).toBe("true");
+    expect(group3("family").getAttribute("aria-checked")).toBe("false");
+    expect(group3("friends").textContent).toContain("14 people");
+    expect(text()).toContain("14 people get it");
+    expect(text()).toContain("“family” already gets Hysteria2");
+    expect(text()).toContain("Link-based apps get the server on their own at the next subscription refresh (every 12 h)");
+    expect(document.querySelector(".pw-bar span")?.textContent).toBe("14 people · 2 nodes");
+    await click(group3("friends"));
+    expect(text()).toContain("Nobody yet");
+    expect(document.querySelector(".pw-bar span")?.textContent).toBe("2 nodes, no groups");
+  });
+
+  it("makes the profile, puts it into the groups and on the nodes, follows the nodes, and opens the profile's page", async () => {
+    await toPeople();
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    expect(createProfile).toHaveBeenCalledWith(expect.objectContaining({ protocol: "hysteria2", name: "Hysteria2 · 443" }));
+    expect(updateGroup).toHaveBeenCalledTimes(1);
+    expect(updateGroup).toHaveBeenCalledWith({ groupId: "grp_f", profileIds: { values: ["prf_new"] } });
+    const real = createInbound.mock.calls.map((c) => c[0] as { validateOnly?: boolean; nodeId: string; profileId: string }).filter((a) => !a.validateOnly);
+    expect(real.map((a) => a.nodeId)).toEqual(["nod_1", "nod_2"]);
+    expect(real.every((a) => a.profileId === "prf_new")).toBe(true);
+    expect(text()).toContain("Runs on 2 nodes of 2");
+    expect(document.querySelectorAll(".pw-apr.done")).toHaveLength(4);
+    expect(document.querySelector(".pw-bar span")?.textContent).toContain("The profile already exists");
+    expect(document.querySelectorAll(".pw-steps li.pw-done")).toHaveLength(5);
+    expect((button("Open profile") as HTMLAnchorElement).getAttribute("href")).toBe("/profiles/$id");
+    await click(button("Done"));
+    expect(away).toHaveBeenCalledWith(expect.objectContaining({ to: "/profiles" }));
+  });
+
+  it("made from a node's page returns there", async () => {
+    search = { protocol: "hysteria2", node: "nod_1" };
+    await toPeople();
+    await click(button("Create and put on 1 node"));
+    await settle();
+    expect(createInbound.mock.calls.filter((c) => !(c[0] as { validateOnly?: boolean }).validateOnly)).toHaveLength(1);
+    await click(button("Done"));
+    expect(away).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/nodes/$id", params: { id: "nod_1" }, search: { tab: "profiles" } }));
+  });
+
+  it("makes the group 'Everyone' when the panel has none", async () => {
+    groupList = [];
+    await toPeople();
+    expect(group3("Everyone").getAttribute("aria-checked")).toBe("true");
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    expect(createGroup).toHaveBeenCalledWith({ name: "Everyone", profileIds: ["prf_new"] });
+  });
+
+  it("says which node did not start, with its port to try again", async () => {
+    getProfile.mockResolvedValueOnce({ profile: { id: "prf_new" }, inbounds: [{ id: "inb_nod_1", nodeId: "nod_1", state: InboundState.ACTIVE, port: 443 }, { id: "inb_nod_2", nodeId: "nod_2", state: InboundState.FAILED, lastError: "listen udp :443: bind: address already in use", port: 443, protocol: "hysteria2" }] });
+    getProfile.mockResolvedValue({ profile: { id: "prf_new" }, inbounds: [{ id: "inb_nod_1", nodeId: "nod_1", state: InboundState.ACTIVE, port: 443 }, { id: "inb_nod_2", nodeId: "nod_2", state: InboundState.ACTIVE, port: 8443 }] });
+    await toPeople();
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    expect(text()).toContain("Runs on 1 node of 2: de2 failed");
+    expect(document.querySelector(".pw-apr.bad")?.textContent).toContain("Did not start");
+    const port = document.querySelector<HTMLInputElement>(".pw-apf input")!;
+    await type(port, "8443");
+    await click(button("Repeat for de2"));
+    await settle();
+    expect(text()).toContain("Runs on 2 nodes of 2");
+  });
+
+  it("says that the profile itself was refused, and 'Fix' goes back to the settings", async () => {
+    createProfile.mockRejectedValue(new ConnectError("name_taken", Code.AlreadyExists));
+    await toPeople();
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    expect(text()).toContain("Could not make “Hysteria2 · 443”");
+    expect(createInbound.mock.calls.filter((c) => !(c[0] as { validateOnly?: boolean }).validateOnly)).toHaveLength(0);
+    await click(button("Fix"));
+    expect(document.querySelectorAll(".pw-steps li.pw-cur")[0]?.textContent).toContain("Settings");
+  });
+});
+
+describe("the DNS tunnel", () => {
+  const domainBox = () => document.querySelector<HTMLInputElement>("input[data-w=domain]");
+  const toSettings = async () => {
+    await mount();
+    await click(card("Through DNS when all else is closed"));
+    await next();
+  };
+
+  it("asks for a domain where the others ask for a port, under a warning of what the channel is", async () => {
+    await toSettings();
+    expect(search).toEqual({ protocol: "dnstunnel" });
+    expect(text()).toContain("Through DNS when all else is closed · DNS tunnel");
+    expect(nameBox()!.value).toBe("DNS tunnel");
+    expect(portBox()).toBeNull();
+    const warn = document.querySelector("[role=note]")!;
+    for (const line of ["An emergency channel, not a replacement for regular servers", "Slow: traffic travels inside DNS queries", "Only the Mistgate app on Windows and macOS", "Not measured inside Russia yet", "Needs a separate domain"]) expect(warn.textContent).toContain(line);
+    expect(text()).toContain("experimental");
+    expect(text()).toContain("for getting past whitelists");
+    // who gets it: the first-party app, and none of the apps a subscription link feeds
+    const apps = [...document.querySelectorAll(".dt-apps li")].map((li) => li.textContent);
+    expect(apps).toEqual(["MMistgateWindows and macOSgets it", "HHappXray corenot supported", "KKlickMihomo corenot supported", "AAmneziaVPNkey linksnot supported"]);
+    // the domain is the task's own field: "All settings" does not ask for it again, and its problem does not open the fold
+    expect(domainBox()!.getAttribute("dir")).toBe("ltr");
+    expect(document.querySelector(".pw-all")!.getAttribute("aria-expanded")).toBe("false");
+    await click(document.querySelector(".pw-all"));
+    expect(document.querySelectorAll("input[aria-label='Domain']")).toHaveLength(1);
+    expect(text()).toContain("Sessions per node");
+  });
+
+  it("does not go on without a domain of its own: empty, an address, the panel's own (the server's word)", async () => {
+    await toSettings();
+    expect(domainBox()!.getAttribute("aria-invalid")).toBe("true");
+    expect(text()).toContain("Write a domain: the channel does not work without one");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+    await type(domainBox(), "203.0.113.7");
+    expect(text()).toContain("A domain name like t.example.net: not an IP address, no port");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+    await type(domainBox(), " t.example.net ");
+    expect(domainBox()!.value).toBe("t.example.net");
+    expect(domainBox()!.getAttribute("aria-invalid")).toBe("false");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("false");
+    // the panel knows more of its own hosts than this page does: its refusal is worded at the field too
+    previewErrors = [{ pointer: "/base_domain", code: "panel_domain", message: "the panel's own domain must not hold the zones of the nodes: use a domain of its own", params: {} }];
+    await type(domainBox(), "example.com");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 400))));
+    await settle();
+    expect(text()).toContain("This is the panel’s own domain, or the one above it.");
+    expect(button("Next")!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("makes the profile with the domain and says what is next: the two DNS records", async () => {
+    createProfile.mockResolvedValue({ profile: { id: "prf_new", name: "DNS tunnel", protocol: "dnstunnel" } });
+    await toSettings();
+    await type(domainBox(), "t.example.net");
+    await next();
+    await next();
+    expect(text()).toContain("“friends”, “family”: no DNS tunnel profile yet. Without one their people get nothing in the Mistgate app, so they are ticked.");
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    const sent = createProfile.mock.calls[0]![0] as { protocol: string; name: string; settingsJson: string };
+    expect(sent.protocol).toBe("dnstunnel");
+    expect(sent.name).toBe("DNS tunnel");
+    expect(JSON.parse(sent.settingsJson)).toEqual({ base_domain: "t.example.net", egress: "direct", max_sessions: 64, client_resolvers: ["system", "77.88.8.8", "77.88.8.1"] });
+    expect(text()).toContain("Now add the two DNS records: open the profile, the Servers tab");
+  });
+});
+
+describe("Mist", () => {
+  const title = "Mistgate's own protocol";
+  beforeEach(() => {
+    withMist = true;
+  });
+
+  it("is a card when the panel has the protocol: experimental, the Mistgate app only, before the DNS tunnel that stays last", async () => {
+    await mount();
+    expect(cards().map((c) => c.querySelector("b")?.textContent)).toEqual(["Fast, for most people", "For phones in Russia", "For a router and AmneziaVPN", "Via a CDN", "Telegram without a VPN", title, "Through DNS when all else is closed"]);
+    const mist = card(title);
+    expect(mist.textContent).toContain("Experimental");
+    expect(mist.textContent).toContain("HTTP/2 over TLS");
+    expect(mist.querySelector(".pw-apps i")?.getAttribute("title")).toBe("Mistgate");
+    expect(mist.querySelector(".pw-g")?.classList.contains("mi")).toBe(true);
+  });
+
+  it("makes the profile all the way: the dedicated port and the certificate name, the nodes, the people, done", async () => {
+    await mount();
+    await click(card(title));
+    await next();
+    expect(search).toEqual({ protocol: "mist" });
+    expect(text()).toContain(`${title} · Mist`);
+    expect(nameBox()!.value).toBe("Mist · 9443");
+    expect(portBox()!.value).toBe("9443");
+    expect(document.querySelector("input[aria-label='TCP port']")).not.toBeNull();
+    // a port of its own: the 443 and 8443 of the others are not offered
+    expect(button("443")).toBeUndefined();
+    expect(button("8443")).toBeUndefined();
+    expect(text()).toContain("Only the Mistgate app");
+    await click(button("All settings"));
+    expect(document.querySelector(".pw-def")?.textContent).toContain("Certificate domain");
+    // the nodes are asked about the settings the person looked at (they follow the screen after a short pause)
+    await act(async () => void (await new Promise((r) => setTimeout(r, 400))));
+    await next();
+    expect(ticked("de1")).toBe("true");
+    expect(ticked("de2")).toBe("true");
+    const asks = createInbound.mock.calls.map((c) => c[0] as { protocol: string; settingsJson: string; validateOnly: boolean });
+    expect(asks.every((a) => a.protocol === "mist" && a.validateOnly)).toBe(true);
+    expect(JSON.parse(asks[0]!.settingsJson)).toMatchObject({ port: 9443 });
+    await next();
+    // the Mistgate app is the one that gets it: not the subscription's apps
+    expect(text()).toContain("The Mistgate app gets the server by itself");
+    expect(text()).toContain("get nothing in the Mistgate app");
+    createProfile.mockResolvedValue({ profile: { id: "prf_new", name: "Mist · 9443", protocol: "mist" } });
+    await click(button("Create and put on 2 nodes"));
+    await settle();
+    const sent = createProfile.mock.calls[0]![0] as { protocol: string; name: string; settingsJson: string };
+    expect(sent.protocol).toBe("mist");
+    expect(sent.name).toBe("Mist · 9443");
+    expect(JSON.parse(sent.settingsJson)).toEqual({ port: 9443, sni: "" });
+    const real = createInbound.mock.calls.map((c) => c[0] as { validateOnly?: boolean; nodeId: string; profileId: string }).filter((a) => !a.validateOnly);
+    expect(real.map((a) => a.nodeId)).toEqual(["nod_1", "nod_2"]);
+    expect(real.every((a) => a.profileId === "prf_new")).toBe(true);
+    expect(text()).toContain("Runs on 2 nodes of 2");
+    expect(document.querySelectorAll(".pw-steps li.pw-done")).toHaveLength(5);
+    expect((button("Open profile") as HTMLAnchorElement).getAttribute("href")).toBe("/profiles/$id");
+  });
+
+  it("opens on the settings for ?protocol=mist, and 'Change' goes back to its card", async () => {
+    search = { protocol: "mist" };
+    await mount();
+    expect(cards()).toHaveLength(0);
+    expect(nameBox()!.value).toBe("Mist · 9443");
+    await click(button("Change"));
+    await settle();
+    expect(card(title).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows a node whose agent lacks mist/1 as unable to carry it: not ticked, with the reason, and the others go on without it", async () => {
+    search = { protocol: "mist" };
+    createInbound.mockImplementation((r: { nodeId: string; validateOnly?: boolean }) =>
+      r.nodeId === "nod_2" && r.validateOnly ? Promise.reject(new ConnectError("agent_too_old", Code.FailedPrecondition)) : Promise.resolve({ inbound: { id: `inb_${r.nodeId}`, port: 9443 }, warnings: [], freePort: 0 }),
+    );
+    await mount();
+    await next();
+    expect(ticked("de1")).toBe("true");
+    expect(ticked("de2")).toBe("false");
+    expect(nodeRow("de2").className).toContain("need");
+    expect(nodeRow("de2").textContent).toContain("too old for this");
+    expect(nodeRow("de2").textContent).not.toContain("AmneziaWG");
+    await next();
+    await click(button("Create and put on 1 node"));
+    await settle();
+    const real = createInbound.mock.calls.map((c) => c[0] as { validateOnly?: boolean; nodeId: string }).filter((a) => !a.validateOnly);
+    expect(real.map((a) => a.nodeId)).toEqual(["nod_1"]);
+    expect(text()).toContain("Runs on 1 node of 1");
+  });
+});
+
+describe("leaving", () => {
+  it("asks before leaving with something typed, and leaves at once with nothing", async () => {
+    search = { protocol: "hysteria2" };
+    await mount();
+    await click(button("Profiles"));
+    expect(text()).not.toContain("Leave without creating the profile?");
+    await type(nameBox(), "x");
+    await click(button("Profiles"));
+    expect(text()).toContain("Leave without creating the profile?");
+  });
+});
+
+describe("the new profile's URL", () => {
+  it("keeps the node and a protocol id, and drops what is not one", () => {
+    expect(validateNewProfileSearch({ node: "nod_1", protocol: "vless" })).toEqual({ node: "nod_1", protocol: "vless" });
+    expect(validateNewProfileSearch({ protocol: "Robert'); DROP" })).toEqual({});
+    expect(validateNewProfileSearch({ protocol: "vless", task: "cdn" })).toEqual({ protocol: "vless", task: "cdn" });
+    expect(validateNewProfileSearch({ task: "cdn" })).toEqual({});
+  });
+});

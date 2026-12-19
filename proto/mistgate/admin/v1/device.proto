@@ -39,6 +39,9 @@ message CreateAwgDeviceRequest {
   string platform = 3;
   // 1..40 characters; empty = "<platform> <n>".
   string label = 4;
+  // "" = every address goes through the VPN (the default); "ru-direct" = the key leaves the networks of the big Russian services out
+  // of AllowedIPs and carries no IPv6 address (no QR code: it is too long). The owner may issue it whether or not people are offered it.
+  string route = 5;
 }
 
 message CreateAwgDeviceResponse {
@@ -96,6 +99,12 @@ message DeviceConfig {
   repeated string warnings = 11;
   // File name for "Download .conf", already safe ("de1-31.conf"); never derived from raw user input.
   string conf_filename = 12;
+  // The config goes through a relay: the entry node's country ("RU") and id. Empty: the direct config.
+  string via_country = 13;
+  // See via_country.
+  string via_node_id = 14;
+  // The config goes to the node's IPv6 entry (its own key and tunnel address); via_* are empty.
+  bool ipv6 = 15;
 }
 
 message ClientRequirement {

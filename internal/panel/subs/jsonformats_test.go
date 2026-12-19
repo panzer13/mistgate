@@ -30,6 +30,13 @@ type xrayDoc []struct {
 	DNS       any    `json:"dns"`
 	Inbounds  []struct{ Port int }
 	Outbounds []map[string]any `json:"outbounds"`
+	Routing   struct {
+		Balancers []struct {
+			Selector    []string
+			FallbackTag string
+			Strategy    struct{ Type string }
+		}
+	}
 }
 
 func parseXray(t *testing.T, b []byte) xrayDoc {
@@ -312,6 +319,26 @@ func TestJSONFormatsPlaceholders(t *testing.T) {
 	if len([]rune(none)) >= 200 {
 		t.Error("the note does not fit the announcement")
 	}
+
+	// Hiding every inbound takes the same no-server path as an unsupported protocol, instead of returning empty JSON.
+	m.st.W.Exec("UPDATE inbound SET direct_in_subscriptions = 0")
+	_, hiddenTok := m.newUser("hidden", nil)
+	for name, c := range map[string]struct{ path, ua string }{
+		"xray hidden":     {"/" + hiddenTok + "?format=xray-json", v2rayNGUA},
+		"sing-box hidden": {"/" + hiddenTok, sfaUA},
+	} {
+		rec := fetch(h, c.path, c.ua)
+		if rec.Code != 200 || unb64(t, rec.Header().Get("Announce")) != none || !strings.Contains(rec.Body.String(), none) {
+			t.Errorf("%s: %d %v\n%s", name, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+	if rec := fetch(h, "/"+hiddenTok, happUA); rec.Code != 200 || decode(t, rec.Body.String()) != "" {
+		t.Errorf("hidden URI list: %d %q", rec.Code, decode(t, rec.Body.String()))
+	}
+	if rec := fetch(h, "/"+hiddenTok, mihomoUA); rec.Code != 200 || len(parseYAML(t, rec.Body.Bytes()).Proxies) != 0 {
+		t.Errorf("hidden Mihomo profile: %d\n%s", rec.Code, rec.Body.String())
+	}
+
 	// The link list of the same person stays what it was (empty: nothing for Happ either).
 	if rec := fetch(h, "/"+tok, happUA); decode(t, rec.Body.String()) != "" || rec.Header().Get("Announce") != "" {
 		t.Errorf("list: %q %v", decode(t, rec.Body.String()), rec.Header())
@@ -388,7 +415,7 @@ func TestJSONFormatsHostileNames(t *testing.T) {
 	s := fetch(h, "/"+tok, sfaUA)
 	xd := parseXray(t, x.Body.Bytes())
 	sd := parseSingbox(t, s.Body.Bytes())
-	if len(xd) != 1 || len(xd[0].Outbounds) != 3 || len(sd.Outbounds) != 3 || len(sd.Inbounds) != 1 {
+	if len(xd) != 1 || len(xd[0].Outbounds) != 4 || len(sd.Outbounds) != 3 || len(sd.Inbounds) != 1 { // Xray: proxy, direct, dns-out and the blackhole of the default preset's Max block
 		t.Fatalf("a hostile name changed the structure:\n%s\n%s", x.Body.String(), s.Body.String())
 	}
 	for name, body := range map[string]string{"xray": x.Body.String(), "sing-box": s.Body.String()} {

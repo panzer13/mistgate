@@ -21,6 +21,7 @@ import (
 
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/gen/mistgate/admin/v1/adminv1connect"
+	_ "github.com/mistgate/mistgate/gen/mistgate/ops/v1"
 	"github.com/mistgate/mistgate/internal/panel/store"
 )
 
@@ -302,7 +303,7 @@ func TestConcurrentCeremonyFinishesConsumeOnce(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					got, err := s.vault.Open(pw.TOTPSecret, totpAAD(adminID))
+					got, err := s.vault.Open(pw.TOTPSecret, TOTPSecretAAD(adminID))
 					if err != nil || !bytes.Equal(got, newSecret) || countAuditResult(t, st, "totp_rebind", "ok") != 1 {
 						t.Fatalf("TOTP enrollment state: secret updated=%v err=%v", bytes.Equal(got, newSecret), err)
 					}
@@ -341,7 +342,7 @@ func TestConcurrentCeremonyFinishesConsumeOnce(t *testing.T) {
 	}
 }
 
-func TestCeremonyConsumeFailuresUseAuthenticationFailureResponses(t *testing.T) {
+func TestCeremonyConsumeFailuresUseProtocolSpecificResponses(t *testing.T) {
 	t.Run("login", func(t *testing.T) {
 		s, st, _ := newTestService(t)
 		_, _, _ = passkeyAdmin(t, s, st)
@@ -383,15 +384,15 @@ func TestCeremonyConsumeFailuresUseAuthenticationFailureResponses(t *testing.T) 
 			t.Fatal(err)
 		}
 		_, err = s.FinishStepUp(authed(t, s, cookie), cookieReq(&adminv1.FinishStepUpRequest{CeremonyId: begin.Msg.CeremonyId}, cookie))
-		if codeOf(err) != connect.CodeUnauthenticated {
-			t.Fatalf("failed ceremony consume returned %v; want step-up failure", err)
+		if codeOf(err) != connect.CodeInternal {
+			t.Fatalf("failed ceremony consume returned %v; want an internal error", err)
 		}
-		if countAuditResult(t, st, "stepup", "fail") != 1 {
-			t.Fatal("failed step-up consume was not audited")
+		if countAuditResult(t, st, "stepup", "fail") != 0 {
+			t.Fatal("a ceremony store error was audited as a wrong proof")
 		}
 		failure, err := st.LoginFailures(context.Background(), stepUpLockKey+admin.ID, *clock, FailureWindow)
-		if err != nil || failure.Failures != 1 {
-			t.Fatalf("step-up failures = %+v, err=%v; want one", failure, err)
+		if err != nil || failure.Failures != 0 {
+			t.Fatalf("step-up failures = %+v, err=%v; want no reserved failure", failure, err)
 		}
 	})
 }
@@ -411,15 +412,24 @@ func insertAdmin(t *testing.T, st *store.Store, role string) store.Admin {
 // otherwise be owner-only by default, and a stale entry would hide that an RPC was removed.
 func TestEveryProcedureHasAPolicy(t *testing.T) {
 	registered := map[string]bool{}
-	protoregistry.GlobalFiles.RangeFilesByPackage("mistgate.admin.v1", func(fd protoreflect.FileDescriptor) bool {
-		for i := 0; i < fd.Services().Len(); i++ {
-			svc := fd.Services().Get(i)
-			for j := 0; j < svc.Methods().Len(); j++ {
-				registered["/"+string(svc.FullName())+"/"+string(svc.Methods().Get(j).Name())] = true
+	// mistgate.probe.v1 (ProbeService), mistgate.ops.v1 (OpsService, policy_ops.go), mistgate.ownprobe.v1 (OwnProbeService,
+	// policy_ownprobe.go), mistgate.tasks.v1 (TasksService, policy_tasks.go), mistgate.trusttunnel.v1 (TrustTunnelService,
+	// policy_trusttunnel.go), mistgate.decoysite.v1 (DecoySiteService, policy_decoysite.go), mistgate.warpreach.v1
+	// (WarpReachService, policy_warpreach.go), and mistgate.subhost.v1 (SubscriptionHostService, policy_subhost.go) are
+	// VPS-only. mistgate.proposal.v1 (ProposalService, policy_proposal.go), mistgate.usernotify.v1 (UserNotifyService,
+	// policy_usernotify.go) and mistgate.firewall.v1 (FirewallService, policy_firewall.go) are plugged in by the roles serving the admin API.
+	// Their procedures need a level too.
+	for _, pkg := range []protoreflect.FullName{"mistgate.admin.v1", "mistgate.probe.v1", "mistgate.ops.v1", "mistgate.tasks.v1", "mistgate.ownprobe.v1", "mistgate.trusttunnel.v1", "mistgate.decoysite.v1", "mistgate.warpreach.v1", "mistgate.subhost.v1", "mistgate.proposal.v1", "mistgate.usernotify.v1", "mistgate.firewall.v1", "mistgate.nodecheck.v1"} {
+		protoregistry.GlobalFiles.RangeFilesByPackage(pkg, func(fd protoreflect.FileDescriptor) bool {
+			for i := 0; i < fd.Services().Len(); i++ {
+				svc := fd.Services().Get(i)
+				for j := 0; j < svc.Methods().Len(); j++ {
+					registered["/"+string(svc.FullName())+"/"+string(svc.Methods().Get(j).Name())] = true
+				}
 			}
-		}
-		return true
-	})
+			return true
+		})
+	}
 	if len(registered) < 40 {
 		t.Fatalf("found only %d procedures: the walk is broken", len(registered))
 	}
@@ -486,8 +496,10 @@ func TestRolePolicyIsEnforcedBySessionMiddleware(t *testing.T) {
 		{adminv1connect.AuthServiceMeProcedure, 200, 200, 200},
 		{adminv1connect.UserServiceCreateUserProcedure, 200, 200, 403},
 		{adminv1connect.UserServiceDeleteUsersProcedure, 200, 200, 403},
+		{adminv1connect.UserServiceSetUsersNodesProcedure, 200, 200, 403}, // the same roles as UpdateUser's node change
 		{adminv1connect.UserServiceGetSubscriptionLinkProcedure, 200, 200, 403},
 		{adminv1connect.GroupServiceUpdateGroupProcedure, 200, 200, 403},
+		{adminv1connect.GroupServiceSetNodeSharingProcedure, 200, 200, 403},
 		{adminv1connect.NodeServiceRetireNodeProcedure, 200, 403, 403},
 		{adminv1connect.NodeServiceCreateEnrollmentProcedure, 200, 403, 403},
 		{adminv1connect.ProfileServiceUpdateProfileProcedure, 200, 403, 403},

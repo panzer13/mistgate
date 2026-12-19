@@ -331,7 +331,7 @@ const (
 	DeviceKind_DEVICE_KIND_LINK DeviceKind = 1
 	// The place shared by every app that sends no HWID.
 	DeviceKind_DEVICE_KIND_LINK_SHARED DeviceKind = 2
-	// An AmneziaVPN key (DeviceService.CreateAwgDevice).
+	// An AmneziaVPN or TrustTunnel key.
 	DeviceKind_DEVICE_KIND_KEY DeviceKind = 3
 	// The person's Telegram proxy key (UserService.IssueTelegramKey): one secret for every MTProto link of the person.
 	DeviceKind_DEVICE_KIND_TELEGRAM_KEY DeviceKind = 4
@@ -380,6 +380,64 @@ func (x DeviceKind) Number() protoreflect.EnumNumber {
 // Deprecated: Use DeviceKind.Descriptor instead.
 func (DeviceKind) EnumDescriptor() ([]byte, []int) {
 	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{5}
+}
+
+// What UpdateUserRequest.page_password_action does to the page password of one person. The password is computed from the link and a
+// small number, so it is never stored or sent here: the owner reads it with GetSubscriptionLink (closed to tokens).
+type PagePasswordAction int32
+
+const (
+	PagePasswordAction_PAGE_PASSWORD_ACTION_UNSPECIFIED PagePasswordAction = 0
+	// A new password for the same link (the number it is computed with goes up by one): the cookies of the old one stop working at
+	// once, the subscription and the apps are not touched. FAILED_PRECONDITION "page_password_removed" while the password is removed.
+	PagePasswordAction_PAGE_PASSWORD_ACTION_CHANGE PagePasswordAction = 1
+	// The person's page opens on the link alone, with no question. A repeat does nothing.
+	PagePasswordAction_PAGE_PASSWORD_ACTION_REMOVE PagePasswordAction = 2
+	// The password is asked again, and it is a new one (the old one does not come back). A repeat does nothing.
+	PagePasswordAction_PAGE_PASSWORD_ACTION_RESTORE PagePasswordAction = 3
+)
+
+// Enum value maps for PagePasswordAction.
+var (
+	PagePasswordAction_name = map[int32]string{
+		0: "PAGE_PASSWORD_ACTION_UNSPECIFIED",
+		1: "PAGE_PASSWORD_ACTION_CHANGE",
+		2: "PAGE_PASSWORD_ACTION_REMOVE",
+		3: "PAGE_PASSWORD_ACTION_RESTORE",
+	}
+	PagePasswordAction_value = map[string]int32{
+		"PAGE_PASSWORD_ACTION_UNSPECIFIED": 0,
+		"PAGE_PASSWORD_ACTION_CHANGE":      1,
+		"PAGE_PASSWORD_ACTION_REMOVE":      2,
+		"PAGE_PASSWORD_ACTION_RESTORE":     3,
+	}
+)
+
+func (x PagePasswordAction) Enum() *PagePasswordAction {
+	p := new(PagePasswordAction)
+	*p = x
+	return p
+}
+
+func (x PagePasswordAction) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PagePasswordAction) Descriptor() protoreflect.EnumDescriptor {
+	return file_mistgate_admin_v1_user_proto_enumTypes[6].Descriptor()
+}
+
+func (PagePasswordAction) Type() protoreflect.EnumType {
+	return &file_mistgate_admin_v1_user_proto_enumTypes[6]
+}
+
+func (x PagePasswordAction) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PagePasswordAction.Descriptor instead.
+func (PagePasswordAction) EnumDescriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{6}
 }
 
 type GetUserConnectionRequest struct {
@@ -469,13 +527,26 @@ type DeviceConnection struct {
 	// With by_hour: the hours of the window that have a counter, oldest first.
 	Hours []*LinkHour `protobuf:"bytes,16,rep,name=hours,proto3" json:"hours,omitempty"`
 	// Hysteria2 with agents that list "links/2"; what they mean is under InboundConnections (node.proto).
-	ClientCloses  uint32 `protobuf:"varint,17,opt,name=client_closes,json=clientCloses,proto3" json:"client_closes,omitempty"`
-	Freezes       uint32 `protobuf:"varint,18,opt,name=freezes,proto3" json:"freezes,omitempty"`
-	Quiet         uint32 `protobuf:"varint,19,opt,name=quiet,proto3" json:"quiet,omitempty"`
-	RttMs         uint32 `protobuf:"varint,20,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`
-	LossPermille  uint32 `protobuf:"varint,21,opt,name=loss_permille,json=lossPermille,proto3" json:"loss_permille,omitempty"`
-	RttSamples    uint32 `protobuf:"varint,22,opt,name=rtt_samples,json=rttSamples,proto3" json:"rtt_samples,omitempty"`
-	PktsSent      uint64 `protobuf:"varint,23,opt,name=pkts_sent,json=pktsSent,proto3" json:"pkts_sent,omitempty"`
+	ClientCloses uint32 `protobuf:"varint,17,opt,name=client_closes,json=clientCloses,proto3" json:"client_closes,omitempty"`
+	Freezes      uint32 `protobuf:"varint,18,opt,name=freezes,proto3" json:"freezes,omitempty"`
+	Quiet        uint32 `protobuf:"varint,19,opt,name=quiet,proto3" json:"quiet,omitempty"`
+	RttMs        uint32 `protobuf:"varint,20,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`
+	LossPermille uint32 `protobuf:"varint,21,opt,name=loss_permille,json=lossPermille,proto3" json:"loss_permille,omitempty"`
+	RttSamples   uint32 `protobuf:"varint,22,opt,name=rtt_samples,json=rttSamples,proto3" json:"rtt_samples,omitempty"`
+	PktsSent     uint64 `protobuf:"varint,23,opt,name=pkts_sent,json=pktsSent,proto3" json:"pkts_sent,omitempty"`
+	// The per-key counters of agents that list "links/3" (InboundConnections in node.proto says what they mean): VLESS
+	// tcp_stalls and tcp_stalls_16k, AmneziaWG (userspace backend) initiations, responses and responses_unmatched.
+	TcpStalls          uint32 `protobuf:"varint,24,opt,name=tcp_stalls,json=tcpStalls,proto3" json:"tcp_stalls,omitempty"`
+	TcpStalls_16K      uint32 `protobuf:"varint,25,opt,name=tcp_stalls_16k,json=tcpStalls16k,proto3" json:"tcp_stalls_16k,omitempty"`
+	Initiations        uint32 `protobuf:"varint,26,opt,name=initiations,proto3" json:"initiations,omitempty"`
+	Responses          uint32 `protobuf:"varint,27,opt,name=responses,proto3" json:"responses,omitempty"`
+	ResponsesUnmatched uint32 `protobuf:"varint,28,opt,name=responses_unmatched,json=responsesUnmatched,proto3" json:"responses_unmatched,omitempty"`
+	// Which of these five this row's protocol, transport, AWG backend or agent does not count: their zero means nothing.
+	Unsupported []string `protobuf:"bytes,29,rep,name=unsupported,proto3" json:"unsupported,omitempty"`
+	// The connections of this row went through a relay: the entry node's country ("RU") and id. Empty: the direct path.
+	ViaCountry string `protobuf:"bytes,30,opt,name=via_country,json=viaCountry,proto3" json:"via_country,omitempty"`
+	// See via_country.
+	ViaNodeId     string `protobuf:"bytes,31,opt,name=via_node_id,json=viaNodeId,proto3" json:"via_node_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -671,6 +742,62 @@ func (x *DeviceConnection) GetPktsSent() uint64 {
 	return 0
 }
 
+func (x *DeviceConnection) GetTcpStalls() uint32 {
+	if x != nil {
+		return x.TcpStalls
+	}
+	return 0
+}
+
+func (x *DeviceConnection) GetTcpStalls_16K() uint32 {
+	if x != nil {
+		return x.TcpStalls_16K
+	}
+	return 0
+}
+
+func (x *DeviceConnection) GetInitiations() uint32 {
+	if x != nil {
+		return x.Initiations
+	}
+	return 0
+}
+
+func (x *DeviceConnection) GetResponses() uint32 {
+	if x != nil {
+		return x.Responses
+	}
+	return 0
+}
+
+func (x *DeviceConnection) GetResponsesUnmatched() uint32 {
+	if x != nil {
+		return x.ResponsesUnmatched
+	}
+	return 0
+}
+
+func (x *DeviceConnection) GetUnsupported() []string {
+	if x != nil {
+		return x.Unsupported
+	}
+	return nil
+}
+
+func (x *DeviceConnection) GetViaCountry() string {
+	if x != nil {
+		return x.ViaCountry
+	}
+	return ""
+}
+
+func (x *DeviceConnection) GetViaNodeId() string {
+	if x != nil {
+		return x.ViaNodeId
+	}
+	return ""
+}
+
 type GetUserConnectionResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SinceUnix int64                  `protobuf:"varint,1,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
@@ -679,8 +806,12 @@ type GetUserConnectionResponse struct {
 	Rows []*DeviceConnection `protobuf:"bytes,3,rep,name=rows,proto3" json:"rows,omitempty"`
 	// Nodes the person can use whose agent does not send connection counters: nothing from them is in rows.
 	NodesWithoutCounters []string `protobuf:"bytes,4,rep,name=nodes_without_counters,json=nodesWithoutCounters,proto3" json:"nodes_without_counters,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The person's devices that sent ClientHellos over VLESS REALITY in the window (agents with "vless-hello-kex/1"), counted on the
+	// nodes: how many offered the post-quantum key exchange and how many a classic one (HelloKexDevice says what each means). Each
+	// device once, however many nodes it used, by device id; a device of a node whose agent does not count is missing.
+	HelloKex      []*HelloKexDevice `protobuf:"bytes,5,rep,name=hello_kex,json=helloKex,proto3" json:"hello_kex,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetUserConnectionResponse) Reset() {
@@ -741,12 +872,27 @@ func (x *GetUserConnectionResponse) GetNodesWithoutCounters() []string {
 	return nil
 }
 
+func (x *GetUserConnectionResponse) GetHelloKex() []*HelloKexDevice {
+	if x != nil {
+		return x.HelloKex
+	}
+	return nil
+}
+
 type AppToggles struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Happ    bool                   `protobuf:"varint,1,opt,name=happ,proto3" json:"happ,omitempty"`
 	Amnezia bool                   `protobuf:"varint,2,opt,name=amnezia,proto3" json:"amnezia,omitempty"`
 	// Telegram clients receive tg://proxy links for the MTProto profiles of the user's groups.
-	Telegram      bool `protobuf:"varint,3,opt,name=telegram,proto3" json:"telegram,omitempty"`
+	Telegram bool `protobuf:"varint,3,opt,name=telegram,proto3" json:"telegram,omitempty"`
+	// The Mistgate app (the desktop client, one key per device). It rides on the subscription link, so it works only while
+	// happ is on as well. Absent in a request = leave it as it is (a new person: on); a response always carries it. Off: the
+	// person's enrolment is refused (app_disabled) and the devices they already enrolled get no servers (their keys are kept
+	// and work again when it is switched on).
+	Mistgate *bool `protobuf:"varint,4,opt,name=mistgate,proto3,oneof" json:"mistgate,omitempty"`
+	// The official TrustTunnel apps receive tt:// links for the user's TrustTunnel inbounds. This is independent of Mistgate,
+	// Happ and Amnezia; absent in an update = leave the existing value as it is.
+	TrustTunnel   *bool `protobuf:"varint,5,opt,name=trust_tunnel,json=trustTunnel,proto3,oneof" json:"trust_tunnel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -802,9 +948,23 @@ func (x *AppToggles) GetTelegram() bool {
 	return false
 }
 
+func (x *AppToggles) GetMistgate() bool {
+	if x != nil && x.Mistgate != nil {
+		return *x.Mistgate
+	}
+	return false
+}
+
+func (x *AppToggles) GetTrustTunnel() bool {
+	if x != nil && x.TrustTunnel != nil {
+		return *x.TrustTunnel
+	}
+	return false
+}
+
 type NodeSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// true: every node, including future ones ("new nodes are added automatically"). node_ids is ignored.
+	// true: every node, including future ones. node_ids is ignored on update and the saved explicit list is retained.
 	All           bool     `protobuf:"varint,1,opt,name=all,proto3" json:"all,omitempty"`
 	NodeIds       []string `protobuf:"bytes,2,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -910,8 +1070,19 @@ type User struct {
 	// A Telegram key was issued to the person: a live DEVICE_KIND_TELEGRAM_KEY device. The links need the key, the toggle and
 	// a usable MTProto inbound (access_telegram). Not called "key": a token-reachable response has no field that looks like a secret.
 	TelegramIssued bool `protobuf:"varint,32,opt,name=telegram_issued,json=telegramIssued,proto3" json:"telegram_issued,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Devices currently idle and omitted from devices_used; their rows and credentials remain.
+	DevicesIdle uint32 `protobuf:"varint,33,opt,name=devices_idle,json=devicesIdle,proto3" json:"devices_idle,omitempty"`
+	// The extra groups of the person (they only add access; group_id is the main group), ordered by name. The three lists run
+	// in step: the id, the name and the colour (Group.color, "" = none picked) of each, so a chip needs no second request.
+	ExtraGroupIds    []string `protobuf:"bytes,34,rep,name=extra_group_ids,json=extraGroupIds,proto3" json:"extra_group_ids,omitempty"`
+	ExtraGroupNames  []string `protobuf:"bytes,35,rep,name=extra_group_names,json=extraGroupNames,proto3" json:"extra_group_names,omitempty"`
+	ExtraGroupColors []string `protobuf:"bytes,36,rep,name=extra_group_colors,json=extraGroupColors,proto3" json:"extra_group_colors,omitempty"`
+	// The person's page password was removed: their page opens on the link alone (see PagePasswordAction). It says nothing about
+	// the instance-wide switch (SubscriptionSettings.user_page.require_page_password), which, when off, opens every page. Not a
+	// secret: the password itself is never part of a User.
+	PageOpen      bool `protobuf:"varint,37,opt,name=page_open,json=pageOpen,proto3" json:"page_open,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *User) Reset() {
@@ -1168,11 +1339,47 @@ func (x *User) GetTelegramIssued() bool {
 	return false
 }
 
+func (x *User) GetDevicesIdle() uint32 {
+	if x != nil {
+		return x.DevicesIdle
+	}
+	return 0
+}
+
+func (x *User) GetExtraGroupIds() []string {
+	if x != nil {
+		return x.ExtraGroupIds
+	}
+	return nil
+}
+
+func (x *User) GetExtraGroupNames() []string {
+	if x != nil {
+		return x.ExtraGroupNames
+	}
+	return nil
+}
+
+func (x *User) GetExtraGroupColors() []string {
+	if x != nil {
+		return x.ExtraGroupColors
+	}
+	return nil
+}
+
+func (x *User) GetPageOpen() bool {
+	if x != nil {
+		return x.PageOpen
+	}
+	return false
+}
+
 type ListUsersRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Filter UserFilter             `protobuf:"varint,1,opt,name=filter,proto3,enum=mistgate.admin.v1.UserFilter" json:"filter,omitempty"`
-	// Case-insensitive substring of name or group name.
-	Query   string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	// Case-insensitive substring of name or group name (the main group's).
+	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	// In the group: people that have it as their main group or as an extra one, each person once.
 	GroupId string `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	// Default 50, max 200. The selected sort value uses `descending`; ties use name ascending, then id ascending.
 	// Name order supports keyset paging with page_token. Other orders use offset paging; page_token with any other
@@ -1283,7 +1490,7 @@ type UserCounts struct {
 	Expiring  uint32                 `protobuf:"varint,3,opt,name=expiring,proto3" json:"expiring,omitempty"`
 	OverQuota uint32                 `protobuf:"varint,4,opt,name=over_quota,json=overQuota,proto3" json:"over_quota,omitempty"`
 	// Live, non-revoked devices in use for users matching query/group_id, regardless of filter or page. All apps on
-	// one implicit subscription-fetch device count once; each AmneziaWG key counts as one device.
+	// one implicit subscription-fetch device count once; each AmneziaWG or TrustTunnel key counts as one device.
 	DevicesUsed uint32 `protobuf:"varint,5,opt,name=devices_used,json=devicesUsed,proto3" json:"devices_used,omitempty"`
 	// Matching devices whose Device.online value is true, regardless of filter or page. Subscription devices are
 	// online while their user is online; AmneziaWG devices are online after a handshake within the 3-minute window.
@@ -1511,7 +1718,7 @@ type Device struct {
 	// Last handshake of the peer on any node; 0 = never connected.
 	LastHandshakeUnix int64 `protobuf:"varint,13,opt,name=last_handshake_unix,json=lastHandshakeUnix,proto3" json:"last_handshake_unix,omitempty"`
 	// What the device is: an app on the subscription link (its own HWID), the one place the apps without a HWID share, or an
-	// AmneziaVPN key.
+	// AmneziaVPN or TrustTunnel key.
 	Kind DeviceKind `protobuf:"varint,14,opt,name=kind,proto3,enum=mistgate.admin.v1.DeviceKind" json:"kind,omitempty"`
 	// The OS version and the app ("Happ/3.4.2") the device last fetched with; empty when it never said.
 	OsVersion string `protobuf:"bytes,15,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
@@ -1525,7 +1732,24 @@ type Device struct {
 	// 19 is not used: a blocked device is listed in GetUserResponse.blocked_devices, not here.
 	// The first 6 hex characters of the device's hash, to tell two phones of one model apart. Empty for the shared device
 	// and for keys.
-	Fingerprint   string `protobuf:"bytes,20,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	Fingerprint string `protobuf:"bytes,20,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// The device is connected through the Mistgate app's own API (it holds a device key): the servers arrive in the app, not by
+	// the subscription link. Never the key itself.
+	Enrolled bool `protobuf:"varint,21,opt,name=enrolled,proto3" json:"enrolled,omitempty"`
+	// With enrolled: the user's link was changed since the device connected, so it waits to reconnect on its own (the app
+	// gets link_changed and enrols again at its next sync).
+	EnrolLinkStale bool `protobuf:"varint,22,opt,name=enrol_link_stale,json=enrolLinkStale,proto3" json:"enrol_link_stale,omitempty"`
+	// The device has no connection or subscription fetch within the configured idle period; its credentials remain valid.
+	Idle bool `protobuf:"varint,23,opt,name=idle,proto3" json:"idle,omitempty"`
+	// When it crossed the idle threshold (last node connection, else last fetch/sync, else creation time); 0 when not idle.
+	IdleSinceUnix int64 `protobuf:"varint,24,opt,name=idle_since_unix,json=idleSinceUnix,proto3" json:"idle_since_unix,omitempty"`
+	// When the nodes last counted a connection of the device (a session they saw, or the newest hour with connections or online time
+	// in the connection counters); 0 = none counted. For a link device last_seen_unix is its last subscription fetch, not this.
+	LastOnlineUnix int64 `protobuf:"varint,25,opt,name=last_online_unix,json=lastOnlineUnix,proto3" json:"last_online_unix,omitempty"`
+	// AmneziaWG key: "" = all through the VPN, "ru-direct" = the Russian services go around it (CreateAwgDeviceRequest.route).
+	AwgRoute string `protobuf:"bytes,26,opt,name=awg_route,json=awgRoute,proto3" json:"awg_route,omitempty"`
+	// App notification preference: "", "on", or "off".
+	AppNotify     string `protobuf:"bytes,27,opt,name=app_notify,json=appNotify,proto3" json:"app_notify,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1689,6 +1913,55 @@ func (x *Device) GetOnlineNodeIds() []string {
 func (x *Device) GetFingerprint() string {
 	if x != nil {
 		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *Device) GetEnrolled() bool {
+	if x != nil {
+		return x.Enrolled
+	}
+	return false
+}
+
+func (x *Device) GetEnrolLinkStale() bool {
+	if x != nil {
+		return x.EnrolLinkStale
+	}
+	return false
+}
+
+func (x *Device) GetIdle() bool {
+	if x != nil {
+		return x.Idle
+	}
+	return false
+}
+
+func (x *Device) GetIdleSinceUnix() int64 {
+	if x != nil {
+		return x.IdleSinceUnix
+	}
+	return 0
+}
+
+func (x *Device) GetLastOnlineUnix() int64 {
+	if x != nil {
+		return x.LastOnlineUnix
+	}
+	return 0
+}
+
+func (x *Device) GetAwgRoute() string {
+	if x != nil {
+		return x.AwgRoute
+	}
+	return ""
+}
+
+func (x *Device) GetAppNotify() string {
+	if x != nil {
+		return x.AppNotify
 	}
 	return ""
 }
@@ -2390,8 +2663,20 @@ type UpdateUserRequest struct {
 	SubscriptionName *string `protobuf:"bytes,13,opt,name=subscription_name,json=subscriptionName,proto3,oneof" json:"subscription_name,omitempty"`
 	// The device limit (User.device_speed_limit_bps). 0 = remove the limit.
 	DeviceSpeedLimitBps *uint64 `protobuf:"varint,14,opt,name=device_speed_limit_bps,json=deviceSpeedLimitBps,proto3,oneof" json:"device_speed_limit_bps,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The extra groups change by these two lists, not by a full set, so two changes made at once do not undo each other and a
+	// repeat does nothing. Ids; each must exist (NOT_FOUND "group"). INVALID_ARGUMENT "group_in_both" for an id in both lists,
+	// "main_group" for remove_group_ids with the person's main group (as it is after this request), "too_many_groups" when the
+	// person would be in more than 16 groups in all (the main one counted). An id of add_group_ids that is the main group (after
+	// this request) is skipped. group_id = B with add_group_ids = [A] makes B the main group and keeps A as an extra group;
+	// without A there the old main group is left. The new main group leaves the extra groups. Changing the groups is one change
+	// of the person for a token's user-change limit, like a change of the main group.
+	AddGroupIds    []string `protobuf:"bytes,15,rep,name=add_group_ids,json=addGroupIds,proto3" json:"add_group_ids,omitempty"`
+	RemoveGroupIds []string `protobuf:"bytes,16,rep,name=remove_group_ids,json=removeGroupIds,proto3" json:"remove_group_ids,omitempty"`
+	// Change, remove or restore the person's page password. Counts as one change of the person for a token's user-change limit. The
+	// response never carries the password; the owner reads the new one with GetSubscriptionLink.
+	PagePasswordAction PagePasswordAction `protobuf:"varint,17,opt,name=page_password_action,json=pagePasswordAction,proto3,enum=mistgate.admin.v1.PagePasswordAction" json:"page_password_action,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateUserRequest) Reset() {
@@ -2522,11 +2807,33 @@ func (x *UpdateUserRequest) GetDeviceSpeedLimitBps() uint64 {
 	return 0
 }
 
+func (x *UpdateUserRequest) GetAddGroupIds() []string {
+	if x != nil {
+		return x.AddGroupIds
+	}
+	return nil
+}
+
+func (x *UpdateUserRequest) GetRemoveGroupIds() []string {
+	if x != nil {
+		return x.RemoveGroupIds
+	}
+	return nil
+}
+
+func (x *UpdateUserRequest) GetPagePasswordAction() PagePasswordAction {
+	if x != nil {
+		return x.PagePasswordAction
+	}
+	return PagePasswordAction_PAGE_PASSWORD_ACTION_UNSPECIFIED
+}
+
 type UpdateUserResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The user after the update; with dry_run, as it is now.
 	User *User `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	// What a new group does to the user's profiles; unset when the group stays.
+	// What the new set of groups (a new main group, added or removed extra groups) does to the person's profiles and nodes; unset
+	// when they get the same profiles on the same nodes.
 	Impact        *AccessImpact `protobuf:"bytes,2,opt,name=impact,proto3" json:"impact,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2582,8 +2889,14 @@ type AccessImpact struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Lost   []*ImpactProfile       `protobuf:"bytes,1,rep,name=lost,proto3" json:"lost,omitempty"`
 	Gained []*ImpactProfile       `protobuf:"bytes,2,rep,name=gained,proto3" json:"gained,omitempty"`
-	// People touched: the user, or the group's users.
-	Users         uint32 `protobuf:"varint,3,opt,name=users,proto3" json:"users,omitempty"`
+	// People touched: the user, or the group's users (main and extra members).
+	Users uint32 `protobuf:"varint,3,opt,name=users,proto3" json:"users,omitempty"`
+	// Nodes where the person gets something after the change and got nothing before (the node comes), and the reverse (the node
+	// goes), judged by pairs (profile, node) on the enabled inbounds within the person's own node choice, so a group with the
+	// same profiles but other nodes shows as a change too. Ordered by id. Only UpdateUser fills them; a group update leaves them
+	// empty.
+	GainedNodeIds []string `protobuf:"bytes,4,rep,name=gained_node_ids,json=gainedNodeIds,proto3" json:"gained_node_ids,omitempty"`
+	LostNodeIds   []string `protobuf:"bytes,5,rep,name=lost_node_ids,json=lostNodeIds,proto3" json:"lost_node_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2637,6 +2950,20 @@ func (x *AccessImpact) GetUsers() uint32 {
 		return x.Users
 	}
 	return 0
+}
+
+func (x *AccessImpact) GetGainedNodeIds() []string {
+	if x != nil {
+		return x.GainedNodeIds
+	}
+	return nil
+}
+
+func (x *AccessImpact) GetLostNodeIds() []string {
+	if x != nil {
+		return x.LostNodeIds
+	}
+	return nil
 }
 
 type ImpactProfile struct {
@@ -2900,6 +3227,189 @@ func (x *ExtendUsersResponse) GetUsers() []*User {
 	return nil
 }
 
+type SetUsersNodesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 1 to 500 people.
+	UserIds []string `protobuf:"bytes,1,rep,name=user_ids,json=userIds,proto3" json:"user_ids,omitempty"`
+	// Exactly one of the three: all = true, a non-empty add_node_ids or a non-empty remove_node_ids (INVALID_ARGUMENT otherwise).
+	// all: every person gets all_nodes = 1; their own list stays as it is (switching all off later gives it back). A person who
+	// already has all_nodes is skipped as "unchanged".
+	All bool `protobuf:"varint,2,opt,name=all,proto3" json:"all,omitempty"`
+	// Nodes to add to the own list of every person who does not use all nodes. NOT_FOUND for an unknown node and FAILED_PRECONDITION
+	// for a retired one.
+	AddNodeIds []string `protobuf:"bytes,3,rep,name=add_node_ids,json=addNodeIds,proto3" json:"add_node_ids,omitempty"`
+	// Nodes to take out of the own list. People who use all nodes are skipped as "all_nodes".
+	RemoveNodeIds []string `protobuf:"bytes,4,rep,name=remove_node_ids,json=removeNodeIds,proto3" json:"remove_node_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetUsersNodesRequest) Reset() {
+	*x = SetUsersNodesRequest{}
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetUsersNodesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetUsersNodesRequest) ProtoMessage() {}
+
+func (x *SetUsersNodesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetUsersNodesRequest.ProtoReflect.Descriptor instead.
+func (*SetUsersNodesRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SetUsersNodesRequest) GetUserIds() []string {
+	if x != nil {
+		return x.UserIds
+	}
+	return nil
+}
+
+func (x *SetUsersNodesRequest) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *SetUsersNodesRequest) GetAddNodeIds() []string {
+	if x != nil {
+		return x.AddNodeIds
+	}
+	return nil
+}
+
+func (x *SetUsersNodesRequest) GetRemoveNodeIds() []string {
+	if x != nil {
+		return x.RemoveNodeIds
+	}
+	return nil
+}
+
+type SetUsersNodesSkipped struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	UserId string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// "all_nodes": the person uses all nodes, so an own list is not asked for (add and remove); "unchanged": the person has what was asked;
+	// "last_node" (remove): it would leave the own list empty, and a person with no node gets nothing.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetUsersNodesSkipped) Reset() {
+	*x = SetUsersNodesSkipped{}
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetUsersNodesSkipped) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetUsersNodesSkipped) ProtoMessage() {}
+
+func (x *SetUsersNodesSkipped) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetUsersNodesSkipped.ProtoReflect.Descriptor instead.
+func (*SetUsersNodesSkipped) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SetUsersNodesSkipped) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *SetUsersNodesSkipped) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type SetUsersNodesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every person asked for, as they are now (same shape SetUsersEnabled returns).
+	Users []*User `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
+	// The people the call changed nothing for, with the reason.
+	Skipped       []*SetUsersNodesSkipped `protobuf:"bytes,2,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetUsersNodesResponse) Reset() {
+	*x = SetUsersNodesResponse{}
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetUsersNodesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetUsersNodesResponse) ProtoMessage() {}
+
+func (x *SetUsersNodesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetUsersNodesResponse.ProtoReflect.Descriptor instead.
+func (*SetUsersNodesResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SetUsersNodesResponse) GetUsers() []*User {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+func (x *SetUsersNodesResponse) GetSkipped() []*SetUsersNodesSkipped {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
 type ResetUserTrafficRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserIds       []string               `protobuf:"bytes,1,rep,name=user_ids,json=userIds,proto3" json:"user_ids,omitempty"`
@@ -2909,7 +3419,7 @@ type ResetUserTrafficRequest struct {
 
 func (x *ResetUserTrafficRequest) Reset() {
 	*x = ResetUserTrafficRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[27]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2921,7 +3431,7 @@ func (x *ResetUserTrafficRequest) String() string {
 func (*ResetUserTrafficRequest) ProtoMessage() {}
 
 func (x *ResetUserTrafficRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[27]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2934,7 +3444,7 @@ func (x *ResetUserTrafficRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetUserTrafficRequest.ProtoReflect.Descriptor instead.
 func (*ResetUserTrafficRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{27}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ResetUserTrafficRequest) GetUserIds() []string {
@@ -2953,7 +3463,7 @@ type ResetUserTrafficResponse struct {
 
 func (x *ResetUserTrafficResponse) Reset() {
 	*x = ResetUserTrafficResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[28]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2965,7 +3475,7 @@ func (x *ResetUserTrafficResponse) String() string {
 func (*ResetUserTrafficResponse) ProtoMessage() {}
 
 func (x *ResetUserTrafficResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[28]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2978,7 +3488,7 @@ func (x *ResetUserTrafficResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetUserTrafficResponse.ProtoReflect.Descriptor instead.
 func (*ResetUserTrafficResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{28}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResetUserTrafficResponse) GetUsers() []*User {
@@ -3000,7 +3510,7 @@ type RevokeDeviceRequest struct {
 
 func (x *RevokeDeviceRequest) Reset() {
 	*x = RevokeDeviceRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[29]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3522,7 @@ func (x *RevokeDeviceRequest) String() string {
 func (*RevokeDeviceRequest) ProtoMessage() {}
 
 func (x *RevokeDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[29]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3535,7 @@ func (x *RevokeDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeDeviceRequest.ProtoReflect.Descriptor instead.
 func (*RevokeDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{29}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RevokeDeviceRequest) GetDeviceId() string {
@@ -3051,7 +3561,7 @@ type RevokeDeviceResponse struct {
 
 func (x *RevokeDeviceResponse) Reset() {
 	*x = RevokeDeviceResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[30]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3063,7 +3573,7 @@ func (x *RevokeDeviceResponse) String() string {
 func (*RevokeDeviceResponse) ProtoMessage() {}
 
 func (x *RevokeDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[30]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3076,7 +3586,7 @@ func (x *RevokeDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeDeviceResponse.ProtoReflect.Descriptor instead.
 func (*RevokeDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{30}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RevokeDeviceResponse) GetUser() *User {
@@ -3096,7 +3606,7 @@ type UnblockDeviceRequest struct {
 
 func (x *UnblockDeviceRequest) Reset() {
 	*x = UnblockDeviceRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[31]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3108,7 +3618,7 @@ func (x *UnblockDeviceRequest) String() string {
 func (*UnblockDeviceRequest) ProtoMessage() {}
 
 func (x *UnblockDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[31]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3121,7 +3631,7 @@ func (x *UnblockDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnblockDeviceRequest.ProtoReflect.Descriptor instead.
 func (*UnblockDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{31}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UnblockDeviceRequest) GetDeviceId() string {
@@ -3140,7 +3650,7 @@ type UnblockDeviceResponse struct {
 
 func (x *UnblockDeviceResponse) Reset() {
 	*x = UnblockDeviceResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[32]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3152,7 +3662,7 @@ func (x *UnblockDeviceResponse) String() string {
 func (*UnblockDeviceResponse) ProtoMessage() {}
 
 func (x *UnblockDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[32]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3165,7 +3675,7 @@ func (x *UnblockDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnblockDeviceResponse.ProtoReflect.Descriptor instead.
 func (*UnblockDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{32}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UnblockDeviceResponse) GetUser() *User {
@@ -3184,7 +3694,7 @@ type DeleteUsersRequest struct {
 
 func (x *DeleteUsersRequest) Reset() {
 	*x = DeleteUsersRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[33]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3196,7 +3706,7 @@ func (x *DeleteUsersRequest) String() string {
 func (*DeleteUsersRequest) ProtoMessage() {}
 
 func (x *DeleteUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[33]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3209,7 +3719,7 @@ func (x *DeleteUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUsersRequest.ProtoReflect.Descriptor instead.
 func (*DeleteUsersRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{33}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *DeleteUsersRequest) GetUserIds() []string {
@@ -3227,7 +3737,7 @@ type DeleteUsersResponse struct {
 
 func (x *DeleteUsersResponse) Reset() {
 	*x = DeleteUsersResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[34]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3239,7 +3749,7 @@ func (x *DeleteUsersResponse) String() string {
 func (*DeleteUsersResponse) ProtoMessage() {}
 
 func (x *DeleteUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[34]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3252,7 +3762,7 @@ func (x *DeleteUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUsersResponse.ProtoReflect.Descriptor instead.
 func (*DeleteUsersResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{34}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{37}
 }
 
 type GetSubscriptionLinkRequest struct {
@@ -3265,7 +3775,7 @@ type GetSubscriptionLinkRequest struct {
 
 func (x *GetSubscriptionLinkRequest) Reset() {
 	*x = GetSubscriptionLinkRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[35]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3277,7 +3787,7 @@ func (x *GetSubscriptionLinkRequest) String() string {
 func (*GetSubscriptionLinkRequest) ProtoMessage() {}
 
 func (x *GetSubscriptionLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[35]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3290,7 +3800,7 @@ func (x *GetSubscriptionLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSubscriptionLinkRequest.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionLinkRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{35}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetSubscriptionLinkRequest) GetUserId() string {
@@ -3311,8 +3821,9 @@ type GetSubscriptionLinkResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// https://<subscription domain>/<secret prefix>/<token>. The token is shown only here and to the user.
 	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	// The password of the user's page for this link (xxxx-xxxx), derived from the token: a new link is a new password.
-	// Empty when the instance does not ask for one. Like the link, never shown to agents.
+	// The password of the user's page for this link (xxxx-xxxx), derived from the token and the password's number: a new link is a
+	// new password, and so is a change of the password (UpdateUser page_password_action). Empty when the instance does not ask for one
+	// or this person's password was removed (User.page_open). Like the link, never shown to agents.
 	PagePassword  string `protobuf:"bytes,2,opt,name=page_password,json=pagePassword,proto3" json:"page_password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3320,7 +3831,7 @@ type GetSubscriptionLinkResponse struct {
 
 func (x *GetSubscriptionLinkResponse) Reset() {
 	*x = GetSubscriptionLinkResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[36]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3332,7 +3843,7 @@ func (x *GetSubscriptionLinkResponse) String() string {
 func (*GetSubscriptionLinkResponse) ProtoMessage() {}
 
 func (x *GetSubscriptionLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[36]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3345,7 +3856,7 @@ func (x *GetSubscriptionLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSubscriptionLinkResponse.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionLinkResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{36}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetSubscriptionLinkResponse) GetUrl() string {
@@ -3371,7 +3882,7 @@ type GetTelegramLinksRequest struct {
 
 func (x *GetTelegramLinksRequest) Reset() {
 	*x = GetTelegramLinksRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[37]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3383,7 +3894,7 @@ func (x *GetTelegramLinksRequest) String() string {
 func (*GetTelegramLinksRequest) ProtoMessage() {}
 
 func (x *GetTelegramLinksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[37]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3396,7 +3907,7 @@ func (x *GetTelegramLinksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTelegramLinksRequest.ProtoReflect.Descriptor instead.
 func (*GetTelegramLinksRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{37}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetTelegramLinksRequest) GetUserId() string {
@@ -3425,7 +3936,7 @@ type TelegramProxyLink struct {
 
 func (x *TelegramProxyLink) Reset() {
 	*x = TelegramProxyLink{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[38]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3437,7 +3948,7 @@ func (x *TelegramProxyLink) String() string {
 func (*TelegramProxyLink) ProtoMessage() {}
 
 func (x *TelegramProxyLink) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[38]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3450,7 +3961,7 @@ func (x *TelegramProxyLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelegramProxyLink.ProtoReflect.Descriptor instead.
 func (*TelegramProxyLink) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{38}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *TelegramProxyLink) GetNodeId() string {
@@ -3524,7 +4035,7 @@ type GetTelegramLinksResponse struct {
 
 func (x *GetTelegramLinksResponse) Reset() {
 	*x = GetTelegramLinksResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[39]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3536,7 +4047,7 @@ func (x *GetTelegramLinksResponse) String() string {
 func (*GetTelegramLinksResponse) ProtoMessage() {}
 
 func (x *GetTelegramLinksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[39]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3549,7 +4060,7 @@ func (x *GetTelegramLinksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTelegramLinksResponse.ProtoReflect.Descriptor instead.
 func (*GetTelegramLinksResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{39}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetTelegramLinksResponse) GetLinks() []*TelegramProxyLink {
@@ -3589,7 +4100,7 @@ type IssueTelegramKeyRequest struct {
 
 func (x *IssueTelegramKeyRequest) Reset() {
 	*x = IssueTelegramKeyRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[40]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3601,7 +4112,7 @@ func (x *IssueTelegramKeyRequest) String() string {
 func (*IssueTelegramKeyRequest) ProtoMessage() {}
 
 func (x *IssueTelegramKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[40]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3614,7 +4125,7 @@ func (x *IssueTelegramKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueTelegramKeyRequest.ProtoReflect.Descriptor instead.
 func (*IssueTelegramKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{40}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *IssueTelegramKeyRequest) GetUserId() string {
@@ -3633,7 +4144,7 @@ type IssueTelegramKeyResponse struct {
 
 func (x *IssueTelegramKeyResponse) Reset() {
 	*x = IssueTelegramKeyResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[41]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3645,7 +4156,7 @@ func (x *IssueTelegramKeyResponse) String() string {
 func (*IssueTelegramKeyResponse) ProtoMessage() {}
 
 func (x *IssueTelegramKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[41]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3658,7 +4169,7 @@ func (x *IssueTelegramKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueTelegramKeyResponse.ProtoReflect.Descriptor instead.
 func (*IssueTelegramKeyResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{41}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *IssueTelegramKeyResponse) GetProxy() *GetTelegramLinksResponse {
@@ -3677,7 +4188,7 @@ type RotateTelegramKeyRequest struct {
 
 func (x *RotateTelegramKeyRequest) Reset() {
 	*x = RotateTelegramKeyRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[42]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3689,7 +4200,7 @@ func (x *RotateTelegramKeyRequest) String() string {
 func (*RotateTelegramKeyRequest) ProtoMessage() {}
 
 func (x *RotateTelegramKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[42]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3702,7 +4213,7 @@ func (x *RotateTelegramKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateTelegramKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateTelegramKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{42}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RotateTelegramKeyRequest) GetUserId() string {
@@ -3721,7 +4232,7 @@ type RotateTelegramKeyResponse struct {
 
 func (x *RotateTelegramKeyResponse) Reset() {
 	*x = RotateTelegramKeyResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[43]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3733,7 +4244,7 @@ func (x *RotateTelegramKeyResponse) String() string {
 func (*RotateTelegramKeyResponse) ProtoMessage() {}
 
 func (x *RotateTelegramKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[43]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3746,7 +4257,7 @@ func (x *RotateTelegramKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateTelegramKeyResponse.ProtoReflect.Descriptor instead.
 func (*RotateTelegramKeyResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{43}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *RotateTelegramKeyResponse) GetProxy() *GetTelegramLinksResponse {
@@ -3765,7 +4276,7 @@ type RevokeTelegramKeyRequest struct {
 
 func (x *RevokeTelegramKeyRequest) Reset() {
 	*x = RevokeTelegramKeyRequest{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[44]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3777,7 +4288,7 @@ func (x *RevokeTelegramKeyRequest) String() string {
 func (*RevokeTelegramKeyRequest) ProtoMessage() {}
 
 func (x *RevokeTelegramKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[44]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3790,7 +4301,7 @@ func (x *RevokeTelegramKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeTelegramKeyRequest.ProtoReflect.Descriptor instead.
 func (*RevokeTelegramKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{44}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RevokeTelegramKeyRequest) GetUserId() string {
@@ -3809,7 +4320,7 @@ type RevokeTelegramKeyResponse struct {
 
 func (x *RevokeTelegramKeyResponse) Reset() {
 	*x = RevokeTelegramKeyResponse{}
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[45]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3821,7 +4332,7 @@ func (x *RevokeTelegramKeyResponse) String() string {
 func (*RevokeTelegramKeyResponse) ProtoMessage() {}
 
 func (x *RevokeTelegramKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_user_proto_msgTypes[45]
+	mi := &file_mistgate_admin_v1_user_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3834,7 +4345,7 @@ func (x *RevokeTelegramKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeTelegramKeyResponse.ProtoReflect.Descriptor instead.
 func (*RevokeTelegramKeyResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{45}
+	return file_mistgate_admin_v1_user_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RevokeTelegramKeyResponse) GetProxy() *GetTelegramLinksResponse {
@@ -3852,7 +4363,7 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\x18GetUserConnectionRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05hours\x18\x02 \x01(\rR\x05hours\x12\x17\n" +
-	"\aby_hour\x18\x03 \x01(\bR\x06byHour\"\xbe\x05\n" +
+	"\aby_hour\x18\x03 \x01(\bR\x06byHour\"\xd7\a\n" +
 	"\x10DeviceConnection\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x1b\n" +
@@ -3879,22 +4390,36 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\rloss_permille\x18\x15 \x01(\rR\flossPermille\x12\x1f\n" +
 	"\vrtt_samples\x18\x16 \x01(\rR\n" +
 	"rttSamples\x12\x1f\n" +
-	"\tpkts_sent\x18\x17 \x01(\x04B\x020\x02R\bpktsSent\"\xcc\x01\n" +
+	"\tpkts_sent\x18\x17 \x01(\x04B\x020\x02R\bpktsSent\x12\x1d\n" +
+	"\n" +
+	"tcp_stalls\x18\x18 \x01(\rR\ttcpStalls\x12$\n" +
+	"\x0etcp_stalls_16k\x18\x19 \x01(\rR\ftcpStalls16k\x12 \n" +
+	"\vinitiations\x18\x1a \x01(\rR\vinitiations\x12\x1c\n" +
+	"\tresponses\x18\x1b \x01(\rR\tresponses\x12/\n" +
+	"\x13responses_unmatched\x18\x1c \x01(\rR\x12responsesUnmatched\x12 \n" +
+	"\vunsupported\x18\x1d \x03(\tR\vunsupported\x12\x1f\n" +
+	"\vvia_country\x18\x1e \x01(\tR\n" +
+	"viaCountry\x12\x1e\n" +
+	"\vvia_node_id\x18\x1f \x01(\tR\tviaNodeId\"\x8c\x02\n" +
 	"\x19GetUserConnectionResponse\x12!\n" +
 	"\n" +
 	"since_unix\x18\x01 \x01(\x03B\x020\x02R\tsinceUnix\x12\x1d\n" +
 	"\bnow_unix\x18\x02 \x01(\x03B\x020\x02R\anowUnix\x127\n" +
 	"\x04rows\x18\x03 \x03(\v2#.mistgate.admin.v1.DeviceConnectionR\x04rows\x124\n" +
-	"\x16nodes_without_counters\x18\x04 \x03(\tR\x14nodesWithoutCounters\"V\n" +
+	"\x16nodes_without_counters\x18\x04 \x03(\tR\x14nodesWithoutCounters\x12>\n" +
+	"\thello_kex\x18\x05 \x03(\v2!.mistgate.admin.v1.HelloKexDeviceR\bhelloKex\"\xbd\x01\n" +
 	"\n" +
 	"AppToggles\x12\x12\n" +
 	"\x04happ\x18\x01 \x01(\bR\x04happ\x12\x18\n" +
 	"\aamnezia\x18\x02 \x01(\bR\aamnezia\x12\x1a\n" +
-	"\btelegram\x18\x03 \x01(\bR\btelegram\"<\n" +
+	"\btelegram\x18\x03 \x01(\bR\btelegram\x12\x1f\n" +
+	"\bmistgate\x18\x04 \x01(\bH\x00R\bmistgate\x88\x01\x01\x12&\n" +
+	"\ftrust_tunnel\x18\x05 \x01(\bH\x01R\vtrustTunnel\x88\x01\x01B\v\n" +
+	"\t_mistgateB\x0f\n" +
+	"\r_trust_tunnel\"<\n" +
 	"\rNodeSelection\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12\x19\n" +
-	"\bnode_ids\x18\x02 \x03(\tR\anodeIds\"\xae\n" +
-	"\n" +
+	"\bnode_ids\x18\x02 \x03(\tR\anodeIds\"\xf0\v\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
@@ -3935,7 +4460,12 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"groupColor\x127\n" +
 	"\x16device_speed_limit_bps\x18\x1e \x01(\x04B\x020\x02R\x13deviceSpeedLimitBps\x12'\n" +
 	"\x0faccess_telegram\x18\x1f \x01(\bR\x0eaccessTelegram\x12'\n" +
-	"\x0ftelegram_issued\x18  \x01(\bR\x0etelegramIssued\"\x9f\x02\n" +
+	"\x0ftelegram_issued\x18  \x01(\bR\x0etelegramIssued\x12!\n" +
+	"\fdevices_idle\x18! \x01(\rR\vdevicesIdle\x12&\n" +
+	"\x0fextra_group_ids\x18\" \x03(\tR\rextraGroupIds\x12*\n" +
+	"\x11extra_group_names\x18# \x03(\tR\x0fextraGroupNames\x12,\n" +
+	"\x12extra_group_colors\x18$ \x03(\tR\x10extraGroupColors\x12\x1b\n" +
+	"\tpage_open\x18% \x01(\bR\bpageOpen\"\x9f\x02\n" +
 	"\x10ListUsersRequest\x125\n" +
 	"\x06filter\x18\x01 \x01(\x0e2\x1d.mistgate.admin.v1.UserFilterR\x06filter\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x19\n" +
@@ -3964,7 +4494,7 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x125\n" +
 	"\x06counts\x18\x03 \x01(\v2\x1d.mistgate.admin.v1.UserCountsR\x06counts\")\n" +
 	"\x0eGetUserRequest\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\"\x82\x05\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\"\xf2\x06\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bplatform\x18\x02 \x01(\tR\bplatform\x12\x14\n" +
@@ -3988,7 +4518,15 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\n" +
 	"used_bytes\x18\x11 \x01(\x04B\x020\x02R\tusedBytes\x12&\n" +
 	"\x0fonline_node_ids\x18\x12 \x03(\tR\ronlineNodeIds\x12 \n" +
-	"\vfingerprint\x18\x14 \x01(\tR\vfingerprint\"E\n" +
+	"\vfingerprint\x18\x14 \x01(\tR\vfingerprint\x12\x1a\n" +
+	"\benrolled\x18\x15 \x01(\bR\benrolled\x12(\n" +
+	"\x10enrol_link_stale\x18\x16 \x01(\bR\x0eenrolLinkStale\x12\x12\n" +
+	"\x04idle\x18\x17 \x01(\bR\x04idle\x12*\n" +
+	"\x0fidle_since_unix\x18\x18 \x01(\x03B\x020\x02R\ridleSinceUnix\x12,\n" +
+	"\x10last_online_unix\x18\x19 \x01(\x03B\x020\x02R\x0elastOnlineUnix\x12\x1b\n" +
+	"\tawg_route\x18\x1a \x01(\tR\bawgRoute\x12\x1d\n" +
+	"\n" +
+	"app_notify\x18\x1b \x01(\tR\tappNotify\"E\n" +
 	"\n" +
 	"DayTraffic\x12\x1d\n" +
 	"\bday_unix\x18\x01 \x01(\x03B\x020\x02R\adayUnix\x12\x18\n" +
@@ -4048,7 +4586,7 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\x12CreateUserResponse\x12+\n" +
 	"\x04user\x18\x01 \x01(\v2\x17.mistgate.admin.v1.UserR\x04user\x12)\n" +
 	"\x10subscription_url\x18\x02 \x01(\tR\x0fsubscriptionUrl\x12#\n" +
-	"\rpage_password\x18\x03 \x01(\tR\fpagePassword\"\xc2\x06\n" +
+	"\rpage_password\x18\x03 \x01(\tR\fpagePassword\"\xe9\a\n" +
 	"\x11UpdateUserRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1e\n" +
@@ -4067,7 +4605,10 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\adry_run\x18\f \x01(\bR\x06dryRun\x120\n" +
 	"\x11subscription_name\x18\r \x01(\tH\n" +
 	"R\x10subscriptionName\x88\x01\x01\x12<\n" +
-	"\x16device_speed_limit_bps\x18\x0e \x01(\x04B\x020\x02H\vR\x13deviceSpeedLimitBps\x88\x01\x01B\a\n" +
+	"\x16device_speed_limit_bps\x18\x0e \x01(\x04B\x020\x02H\vR\x13deviceSpeedLimitBps\x88\x01\x01\x12\"\n" +
+	"\radd_group_ids\x18\x0f \x03(\tR\vaddGroupIds\x12(\n" +
+	"\x10remove_group_ids\x18\x10 \x03(\tR\x0eremoveGroupIds\x12W\n" +
+	"\x14page_password_action\x18\x11 \x01(\x0e2%.mistgate.admin.v1.PagePasswordActionR\x12pagePasswordActionB\a\n" +
 	"\x05_nameB\v\n" +
 	"\t_group_idB\x0e\n" +
 	"\f_quota_bytesB\x0e\n" +
@@ -4082,11 +4623,13 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\x17_device_speed_limit_bps\"z\n" +
 	"\x12UpdateUserResponse\x12+\n" +
 	"\x04user\x18\x01 \x01(\v2\x17.mistgate.admin.v1.UserR\x04user\x127\n" +
-	"\x06impact\x18\x02 \x01(\v2\x1f.mistgate.admin.v1.AccessImpactR\x06impact\"\x94\x01\n" +
+	"\x06impact\x18\x02 \x01(\v2\x1f.mistgate.admin.v1.AccessImpactR\x06impact\"\xe0\x01\n" +
 	"\fAccessImpact\x124\n" +
 	"\x04lost\x18\x01 \x03(\v2 .mistgate.admin.v1.ImpactProfileR\x04lost\x128\n" +
 	"\x06gained\x18\x02 \x03(\v2 .mistgate.admin.v1.ImpactProfileR\x06gained\x12\x14\n" +
-	"\x05users\x18\x03 \x01(\rR\x05users\"p\n" +
+	"\x05users\x18\x03 \x01(\rR\x05users\x12&\n" +
+	"\x0fgained_node_ids\x18\x04 \x03(\tR\rgainedNodeIds\x12\"\n" +
+	"\rlost_node_ids\x18\x05 \x03(\tR\vlostNodeIds\"p\n" +
 	"\rImpactProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -4102,7 +4645,19 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\buser_ids\x18\x01 \x03(\tR\auserIds\x12\x12\n" +
 	"\x04days\x18\x02 \x01(\rR\x04days\"D\n" +
 	"\x13ExtendUsersResponse\x12-\n" +
-	"\x05users\x18\x01 \x03(\v2\x17.mistgate.admin.v1.UserR\x05users\"4\n" +
+	"\x05users\x18\x01 \x03(\v2\x17.mistgate.admin.v1.UserR\x05users\"\x8d\x01\n" +
+	"\x14SetUsersNodesRequest\x12\x19\n" +
+	"\buser_ids\x18\x01 \x03(\tR\auserIds\x12\x10\n" +
+	"\x03all\x18\x02 \x01(\bR\x03all\x12 \n" +
+	"\fadd_node_ids\x18\x03 \x03(\tR\n" +
+	"addNodeIds\x12&\n" +
+	"\x0fremove_node_ids\x18\x04 \x03(\tR\rremoveNodeIds\"G\n" +
+	"\x14SetUsersNodesSkipped\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x89\x01\n" +
+	"\x15SetUsersNodesResponse\x12-\n" +
+	"\x05users\x18\x01 \x03(\v2\x17.mistgate.admin.v1.UserR\x05users\x12A\n" +
+	"\askipped\x18\x02 \x03(\v2'.mistgate.admin.v1.SetUsersNodesSkippedR\askipped\"4\n" +
 	"\x17ResetUserTrafficRequest\x12\x19\n" +
 	"\buser_ids\x18\x01 \x03(\tR\auserIds\"I\n" +
 	"\x18ResetUserTrafficResponse\x12-\n" +
@@ -4197,7 +4752,12 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\x10DEVICE_KIND_LINK\x10\x01\x12\x1b\n" +
 	"\x17DEVICE_KIND_LINK_SHARED\x10\x02\x12\x13\n" +
 	"\x0fDEVICE_KIND_KEY\x10\x03\x12\x1c\n" +
-	"\x18DEVICE_KIND_TELEGRAM_KEY\x10\x042\xe5\f\n" +
+	"\x18DEVICE_KIND_TELEGRAM_KEY\x10\x04*\x9e\x01\n" +
+	"\x12PagePasswordAction\x12$\n" +
+	" PAGE_PASSWORD_ACTION_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bPAGE_PASSWORD_ACTION_CHANGE\x10\x01\x12\x1f\n" +
+	"\x1bPAGE_PASSWORD_ACTION_REMOVE\x10\x02\x12 \n" +
+	"\x1cPAGE_PASSWORD_ACTION_RESTORE\x10\x032\xc9\r\n" +
 	"\vUserService\x12V\n" +
 	"\tListUsers\x12#.mistgate.admin.v1.ListUsersRequest\x1a$.mistgate.admin.v1.ListUsersResponse\x12P\n" +
 	"\aGetUser\x12!.mistgate.admin.v1.GetUserRequest\x1a\".mistgate.admin.v1.GetUserResponse\x12Y\n" +
@@ -4206,7 +4766,8 @@ const file_mistgate_admin_v1_user_proto_rawDesc = "" +
 	"\n" +
 	"UpdateUser\x12$.mistgate.admin.v1.UpdateUserRequest\x1a%.mistgate.admin.v1.UpdateUserResponse\x12h\n" +
 	"\x0fSetUsersEnabled\x12).mistgate.admin.v1.SetUsersEnabledRequest\x1a*.mistgate.admin.v1.SetUsersEnabledResponse\x12\\\n" +
-	"\vExtendUsers\x12%.mistgate.admin.v1.ExtendUsersRequest\x1a&.mistgate.admin.v1.ExtendUsersResponse\x12k\n" +
+	"\vExtendUsers\x12%.mistgate.admin.v1.ExtendUsersRequest\x1a&.mistgate.admin.v1.ExtendUsersResponse\x12b\n" +
+	"\rSetUsersNodes\x12'.mistgate.admin.v1.SetUsersNodesRequest\x1a(.mistgate.admin.v1.SetUsersNodesResponse\x12k\n" +
 	"\x10ResetUserTraffic\x12*.mistgate.admin.v1.ResetUserTrafficRequest\x1a+.mistgate.admin.v1.ResetUserTrafficResponse\x12_\n" +
 	"\fRevokeDevice\x12&.mistgate.admin.v1.RevokeDeviceRequest\x1a'.mistgate.admin.v1.RevokeDeviceResponse\x12b\n" +
 	"\rUnblockDevice\x12'.mistgate.admin.v1.UnblockDeviceRequest\x1a(.mistgate.admin.v1.UnblockDeviceResponse\x12\\\n" +
@@ -4231,8 +4792,8 @@ func file_mistgate_admin_v1_user_proto_rawDescGZIP() []byte {
 	return file_mistgate_admin_v1_user_proto_rawDescData
 }
 
-var file_mistgate_admin_v1_user_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_mistgate_admin_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_mistgate_admin_v1_user_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_mistgate_admin_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
 var file_mistgate_admin_v1_user_proto_goTypes = []any{
 	(UserStatus)(0),                     // 0: mistgate.admin.v1.UserStatus
 	(QuotaReset)(0),                     // 1: mistgate.admin.v1.QuotaReset
@@ -4240,135 +4801,146 @@ var file_mistgate_admin_v1_user_proto_goTypes = []any{
 	(UserSort)(0),                       // 3: mistgate.admin.v1.UserSort
 	(DnsSource)(0),                      // 4: mistgate.admin.v1.DnsSource
 	(DeviceKind)(0),                     // 5: mistgate.admin.v1.DeviceKind
-	(*GetUserConnectionRequest)(nil),    // 6: mistgate.admin.v1.GetUserConnectionRequest
-	(*DeviceConnection)(nil),            // 7: mistgate.admin.v1.DeviceConnection
-	(*GetUserConnectionResponse)(nil),   // 8: mistgate.admin.v1.GetUserConnectionResponse
-	(*AppToggles)(nil),                  // 9: mistgate.admin.v1.AppToggles
-	(*NodeSelection)(nil),               // 10: mistgate.admin.v1.NodeSelection
-	(*User)(nil),                        // 11: mistgate.admin.v1.User
-	(*ListUsersRequest)(nil),            // 12: mistgate.admin.v1.ListUsersRequest
-	(*UserCounts)(nil),                  // 13: mistgate.admin.v1.UserCounts
-	(*ListUsersResponse)(nil),           // 14: mistgate.admin.v1.ListUsersResponse
-	(*GetUserRequest)(nil),              // 15: mistgate.admin.v1.GetUserRequest
-	(*Device)(nil),                      // 16: mistgate.admin.v1.Device
-	(*DayTraffic)(nil),                  // 17: mistgate.admin.v1.DayTraffic
-	(*NodeTraffic)(nil),                 // 18: mistgate.admin.v1.NodeTraffic
-	(*NodeAccess)(nil),                  // 19: mistgate.admin.v1.NodeAccess
-	(*ProfileRef)(nil),                  // 20: mistgate.admin.v1.ProfileRef
-	(*GetUserResponse)(nil),             // 21: mistgate.admin.v1.GetUserResponse
-	(*BlockedDevice)(nil),               // 22: mistgate.admin.v1.BlockedDevice
-	(*CreateUserRequest)(nil),           // 23: mistgate.admin.v1.CreateUserRequest
-	(*CreateUserResponse)(nil),          // 24: mistgate.admin.v1.CreateUserResponse
-	(*UpdateUserRequest)(nil),           // 25: mistgate.admin.v1.UpdateUserRequest
-	(*UpdateUserResponse)(nil),          // 26: mistgate.admin.v1.UpdateUserResponse
-	(*AccessImpact)(nil),                // 27: mistgate.admin.v1.AccessImpact
-	(*ImpactProfile)(nil),               // 28: mistgate.admin.v1.ImpactProfile
-	(*SetUsersEnabledRequest)(nil),      // 29: mistgate.admin.v1.SetUsersEnabledRequest
-	(*SetUsersEnabledResponse)(nil),     // 30: mistgate.admin.v1.SetUsersEnabledResponse
-	(*ExtendUsersRequest)(nil),          // 31: mistgate.admin.v1.ExtendUsersRequest
-	(*ExtendUsersResponse)(nil),         // 32: mistgate.admin.v1.ExtendUsersResponse
-	(*ResetUserTrafficRequest)(nil),     // 33: mistgate.admin.v1.ResetUserTrafficRequest
-	(*ResetUserTrafficResponse)(nil),    // 34: mistgate.admin.v1.ResetUserTrafficResponse
-	(*RevokeDeviceRequest)(nil),         // 35: mistgate.admin.v1.RevokeDeviceRequest
-	(*RevokeDeviceResponse)(nil),        // 36: mistgate.admin.v1.RevokeDeviceResponse
-	(*UnblockDeviceRequest)(nil),        // 37: mistgate.admin.v1.UnblockDeviceRequest
-	(*UnblockDeviceResponse)(nil),       // 38: mistgate.admin.v1.UnblockDeviceResponse
-	(*DeleteUsersRequest)(nil),          // 39: mistgate.admin.v1.DeleteUsersRequest
-	(*DeleteUsersResponse)(nil),         // 40: mistgate.admin.v1.DeleteUsersResponse
-	(*GetSubscriptionLinkRequest)(nil),  // 41: mistgate.admin.v1.GetSubscriptionLinkRequest
-	(*GetSubscriptionLinkResponse)(nil), // 42: mistgate.admin.v1.GetSubscriptionLinkResponse
-	(*GetTelegramLinksRequest)(nil),     // 43: mistgate.admin.v1.GetTelegramLinksRequest
-	(*TelegramProxyLink)(nil),           // 44: mistgate.admin.v1.TelegramProxyLink
-	(*GetTelegramLinksResponse)(nil),    // 45: mistgate.admin.v1.GetTelegramLinksResponse
-	(*IssueTelegramKeyRequest)(nil),     // 46: mistgate.admin.v1.IssueTelegramKeyRequest
-	(*IssueTelegramKeyResponse)(nil),    // 47: mistgate.admin.v1.IssueTelegramKeyResponse
-	(*RotateTelegramKeyRequest)(nil),    // 48: mistgate.admin.v1.RotateTelegramKeyRequest
-	(*RotateTelegramKeyResponse)(nil),   // 49: mistgate.admin.v1.RotateTelegramKeyResponse
-	(*RevokeTelegramKeyRequest)(nil),    // 50: mistgate.admin.v1.RevokeTelegramKeyRequest
-	(*RevokeTelegramKeyResponse)(nil),   // 51: mistgate.admin.v1.RevokeTelegramKeyResponse
-	(*LinkHour)(nil),                    // 52: mistgate.admin.v1.LinkHour
-	(App)(0),                            // 53: mistgate.admin.v1.App
-	(*ProfileFormat)(nil),               // 54: mistgate.admin.v1.ProfileFormat
+	(PagePasswordAction)(0),             // 6: mistgate.admin.v1.PagePasswordAction
+	(*GetUserConnectionRequest)(nil),    // 7: mistgate.admin.v1.GetUserConnectionRequest
+	(*DeviceConnection)(nil),            // 8: mistgate.admin.v1.DeviceConnection
+	(*GetUserConnectionResponse)(nil),   // 9: mistgate.admin.v1.GetUserConnectionResponse
+	(*AppToggles)(nil),                  // 10: mistgate.admin.v1.AppToggles
+	(*NodeSelection)(nil),               // 11: mistgate.admin.v1.NodeSelection
+	(*User)(nil),                        // 12: mistgate.admin.v1.User
+	(*ListUsersRequest)(nil),            // 13: mistgate.admin.v1.ListUsersRequest
+	(*UserCounts)(nil),                  // 14: mistgate.admin.v1.UserCounts
+	(*ListUsersResponse)(nil),           // 15: mistgate.admin.v1.ListUsersResponse
+	(*GetUserRequest)(nil),              // 16: mistgate.admin.v1.GetUserRequest
+	(*Device)(nil),                      // 17: mistgate.admin.v1.Device
+	(*DayTraffic)(nil),                  // 18: mistgate.admin.v1.DayTraffic
+	(*NodeTraffic)(nil),                 // 19: mistgate.admin.v1.NodeTraffic
+	(*NodeAccess)(nil),                  // 20: mistgate.admin.v1.NodeAccess
+	(*ProfileRef)(nil),                  // 21: mistgate.admin.v1.ProfileRef
+	(*GetUserResponse)(nil),             // 22: mistgate.admin.v1.GetUserResponse
+	(*BlockedDevice)(nil),               // 23: mistgate.admin.v1.BlockedDevice
+	(*CreateUserRequest)(nil),           // 24: mistgate.admin.v1.CreateUserRequest
+	(*CreateUserResponse)(nil),          // 25: mistgate.admin.v1.CreateUserResponse
+	(*UpdateUserRequest)(nil),           // 26: mistgate.admin.v1.UpdateUserRequest
+	(*UpdateUserResponse)(nil),          // 27: mistgate.admin.v1.UpdateUserResponse
+	(*AccessImpact)(nil),                // 28: mistgate.admin.v1.AccessImpact
+	(*ImpactProfile)(nil),               // 29: mistgate.admin.v1.ImpactProfile
+	(*SetUsersEnabledRequest)(nil),      // 30: mistgate.admin.v1.SetUsersEnabledRequest
+	(*SetUsersEnabledResponse)(nil),     // 31: mistgate.admin.v1.SetUsersEnabledResponse
+	(*ExtendUsersRequest)(nil),          // 32: mistgate.admin.v1.ExtendUsersRequest
+	(*ExtendUsersResponse)(nil),         // 33: mistgate.admin.v1.ExtendUsersResponse
+	(*SetUsersNodesRequest)(nil),        // 34: mistgate.admin.v1.SetUsersNodesRequest
+	(*SetUsersNodesSkipped)(nil),        // 35: mistgate.admin.v1.SetUsersNodesSkipped
+	(*SetUsersNodesResponse)(nil),       // 36: mistgate.admin.v1.SetUsersNodesResponse
+	(*ResetUserTrafficRequest)(nil),     // 37: mistgate.admin.v1.ResetUserTrafficRequest
+	(*ResetUserTrafficResponse)(nil),    // 38: mistgate.admin.v1.ResetUserTrafficResponse
+	(*RevokeDeviceRequest)(nil),         // 39: mistgate.admin.v1.RevokeDeviceRequest
+	(*RevokeDeviceResponse)(nil),        // 40: mistgate.admin.v1.RevokeDeviceResponse
+	(*UnblockDeviceRequest)(nil),        // 41: mistgate.admin.v1.UnblockDeviceRequest
+	(*UnblockDeviceResponse)(nil),       // 42: mistgate.admin.v1.UnblockDeviceResponse
+	(*DeleteUsersRequest)(nil),          // 43: mistgate.admin.v1.DeleteUsersRequest
+	(*DeleteUsersResponse)(nil),         // 44: mistgate.admin.v1.DeleteUsersResponse
+	(*GetSubscriptionLinkRequest)(nil),  // 45: mistgate.admin.v1.GetSubscriptionLinkRequest
+	(*GetSubscriptionLinkResponse)(nil), // 46: mistgate.admin.v1.GetSubscriptionLinkResponse
+	(*GetTelegramLinksRequest)(nil),     // 47: mistgate.admin.v1.GetTelegramLinksRequest
+	(*TelegramProxyLink)(nil),           // 48: mistgate.admin.v1.TelegramProxyLink
+	(*GetTelegramLinksResponse)(nil),    // 49: mistgate.admin.v1.GetTelegramLinksResponse
+	(*IssueTelegramKeyRequest)(nil),     // 50: mistgate.admin.v1.IssueTelegramKeyRequest
+	(*IssueTelegramKeyResponse)(nil),    // 51: mistgate.admin.v1.IssueTelegramKeyResponse
+	(*RotateTelegramKeyRequest)(nil),    // 52: mistgate.admin.v1.RotateTelegramKeyRequest
+	(*RotateTelegramKeyResponse)(nil),   // 53: mistgate.admin.v1.RotateTelegramKeyResponse
+	(*RevokeTelegramKeyRequest)(nil),    // 54: mistgate.admin.v1.RevokeTelegramKeyRequest
+	(*RevokeTelegramKeyResponse)(nil),   // 55: mistgate.admin.v1.RevokeTelegramKeyResponse
+	(*LinkHour)(nil),                    // 56: mistgate.admin.v1.LinkHour
+	(*HelloKexDevice)(nil),              // 57: mistgate.admin.v1.HelloKexDevice
+	(App)(0),                            // 58: mistgate.admin.v1.App
+	(*ProfileFormat)(nil),               // 59: mistgate.admin.v1.ProfileFormat
 }
 var file_mistgate_admin_v1_user_proto_depIdxs = []int32{
-	52, // 0: mistgate.admin.v1.DeviceConnection.hours:type_name -> mistgate.admin.v1.LinkHour
-	7,  // 1: mistgate.admin.v1.GetUserConnectionResponse.rows:type_name -> mistgate.admin.v1.DeviceConnection
-	0,  // 2: mistgate.admin.v1.User.status:type_name -> mistgate.admin.v1.UserStatus
-	9,  // 3: mistgate.admin.v1.User.apps:type_name -> mistgate.admin.v1.AppToggles
-	53, // 4: mistgate.admin.v1.User.via:type_name -> mistgate.admin.v1.App
-	1,  // 5: mistgate.admin.v1.User.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
-	10, // 6: mistgate.admin.v1.User.nodes:type_name -> mistgate.admin.v1.NodeSelection
-	4,  // 7: mistgate.admin.v1.User.dns_source:type_name -> mistgate.admin.v1.DnsSource
-	2,  // 8: mistgate.admin.v1.ListUsersRequest.filter:type_name -> mistgate.admin.v1.UserFilter
-	3,  // 9: mistgate.admin.v1.ListUsersRequest.sort:type_name -> mistgate.admin.v1.UserSort
-	11, // 10: mistgate.admin.v1.ListUsersResponse.users:type_name -> mistgate.admin.v1.User
-	13, // 11: mistgate.admin.v1.ListUsersResponse.counts:type_name -> mistgate.admin.v1.UserCounts
-	5,  // 12: mistgate.admin.v1.Device.kind:type_name -> mistgate.admin.v1.DeviceKind
-	54, // 13: mistgate.admin.v1.ProfileRef.formats:type_name -> mistgate.admin.v1.ProfileFormat
-	11, // 14: mistgate.admin.v1.GetUserResponse.user:type_name -> mistgate.admin.v1.User
-	16, // 15: mistgate.admin.v1.GetUserResponse.devices:type_name -> mistgate.admin.v1.Device
-	17, // 16: mistgate.admin.v1.GetUserResponse.daily_traffic:type_name -> mistgate.admin.v1.DayTraffic
-	18, // 17: mistgate.admin.v1.GetUserResponse.node_traffic:type_name -> mistgate.admin.v1.NodeTraffic
-	20, // 18: mistgate.admin.v1.GetUserResponse.profiles:type_name -> mistgate.admin.v1.ProfileRef
-	19, // 19: mistgate.admin.v1.GetUserResponse.node_access:type_name -> mistgate.admin.v1.NodeAccess
-	22, // 20: mistgate.admin.v1.GetUserResponse.blocked_devices:type_name -> mistgate.admin.v1.BlockedDevice
-	1,  // 21: mistgate.admin.v1.CreateUserRequest.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
-	9,  // 22: mistgate.admin.v1.CreateUserRequest.apps:type_name -> mistgate.admin.v1.AppToggles
-	10, // 23: mistgate.admin.v1.CreateUserRequest.nodes:type_name -> mistgate.admin.v1.NodeSelection
-	11, // 24: mistgate.admin.v1.CreateUserResponse.user:type_name -> mistgate.admin.v1.User
-	1,  // 25: mistgate.admin.v1.UpdateUserRequest.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
-	9,  // 26: mistgate.admin.v1.UpdateUserRequest.apps:type_name -> mistgate.admin.v1.AppToggles
-	10, // 27: mistgate.admin.v1.UpdateUserRequest.nodes:type_name -> mistgate.admin.v1.NodeSelection
-	11, // 28: mistgate.admin.v1.UpdateUserResponse.user:type_name -> mistgate.admin.v1.User
-	27, // 29: mistgate.admin.v1.UpdateUserResponse.impact:type_name -> mistgate.admin.v1.AccessImpact
-	28, // 30: mistgate.admin.v1.AccessImpact.lost:type_name -> mistgate.admin.v1.ImpactProfile
-	28, // 31: mistgate.admin.v1.AccessImpact.gained:type_name -> mistgate.admin.v1.ImpactProfile
-	11, // 32: mistgate.admin.v1.SetUsersEnabledResponse.users:type_name -> mistgate.admin.v1.User
-	11, // 33: mistgate.admin.v1.ExtendUsersResponse.users:type_name -> mistgate.admin.v1.User
-	11, // 34: mistgate.admin.v1.ResetUserTrafficResponse.users:type_name -> mistgate.admin.v1.User
-	11, // 35: mistgate.admin.v1.RevokeDeviceResponse.user:type_name -> mistgate.admin.v1.User
-	11, // 36: mistgate.admin.v1.UnblockDeviceResponse.user:type_name -> mistgate.admin.v1.User
-	44, // 37: mistgate.admin.v1.GetTelegramLinksResponse.links:type_name -> mistgate.admin.v1.TelegramProxyLink
-	45, // 38: mistgate.admin.v1.IssueTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
-	45, // 39: mistgate.admin.v1.RotateTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
-	45, // 40: mistgate.admin.v1.RevokeTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
-	12, // 41: mistgate.admin.v1.UserService.ListUsers:input_type -> mistgate.admin.v1.ListUsersRequest
-	15, // 42: mistgate.admin.v1.UserService.GetUser:input_type -> mistgate.admin.v1.GetUserRequest
-	23, // 43: mistgate.admin.v1.UserService.CreateUser:input_type -> mistgate.admin.v1.CreateUserRequest
-	25, // 44: mistgate.admin.v1.UserService.UpdateUser:input_type -> mistgate.admin.v1.UpdateUserRequest
-	29, // 45: mistgate.admin.v1.UserService.SetUsersEnabled:input_type -> mistgate.admin.v1.SetUsersEnabledRequest
-	31, // 46: mistgate.admin.v1.UserService.ExtendUsers:input_type -> mistgate.admin.v1.ExtendUsersRequest
-	33, // 47: mistgate.admin.v1.UserService.ResetUserTraffic:input_type -> mistgate.admin.v1.ResetUserTrafficRequest
-	35, // 48: mistgate.admin.v1.UserService.RevokeDevice:input_type -> mistgate.admin.v1.RevokeDeviceRequest
-	37, // 49: mistgate.admin.v1.UserService.UnblockDevice:input_type -> mistgate.admin.v1.UnblockDeviceRequest
-	39, // 50: mistgate.admin.v1.UserService.DeleteUsers:input_type -> mistgate.admin.v1.DeleteUsersRequest
-	41, // 51: mistgate.admin.v1.UserService.GetSubscriptionLink:input_type -> mistgate.admin.v1.GetSubscriptionLinkRequest
-	43, // 52: mistgate.admin.v1.UserService.GetTelegramLinks:input_type -> mistgate.admin.v1.GetTelegramLinksRequest
-	46, // 53: mistgate.admin.v1.UserService.IssueTelegramKey:input_type -> mistgate.admin.v1.IssueTelegramKeyRequest
-	48, // 54: mistgate.admin.v1.UserService.RotateTelegramKey:input_type -> mistgate.admin.v1.RotateTelegramKeyRequest
-	50, // 55: mistgate.admin.v1.UserService.RevokeTelegramKey:input_type -> mistgate.admin.v1.RevokeTelegramKeyRequest
-	6,  // 56: mistgate.admin.v1.UserService.GetUserConnection:input_type -> mistgate.admin.v1.GetUserConnectionRequest
-	14, // 57: mistgate.admin.v1.UserService.ListUsers:output_type -> mistgate.admin.v1.ListUsersResponse
-	21, // 58: mistgate.admin.v1.UserService.GetUser:output_type -> mistgate.admin.v1.GetUserResponse
-	24, // 59: mistgate.admin.v1.UserService.CreateUser:output_type -> mistgate.admin.v1.CreateUserResponse
-	26, // 60: mistgate.admin.v1.UserService.UpdateUser:output_type -> mistgate.admin.v1.UpdateUserResponse
-	30, // 61: mistgate.admin.v1.UserService.SetUsersEnabled:output_type -> mistgate.admin.v1.SetUsersEnabledResponse
-	32, // 62: mistgate.admin.v1.UserService.ExtendUsers:output_type -> mistgate.admin.v1.ExtendUsersResponse
-	34, // 63: mistgate.admin.v1.UserService.ResetUserTraffic:output_type -> mistgate.admin.v1.ResetUserTrafficResponse
-	36, // 64: mistgate.admin.v1.UserService.RevokeDevice:output_type -> mistgate.admin.v1.RevokeDeviceResponse
-	38, // 65: mistgate.admin.v1.UserService.UnblockDevice:output_type -> mistgate.admin.v1.UnblockDeviceResponse
-	40, // 66: mistgate.admin.v1.UserService.DeleteUsers:output_type -> mistgate.admin.v1.DeleteUsersResponse
-	42, // 67: mistgate.admin.v1.UserService.GetSubscriptionLink:output_type -> mistgate.admin.v1.GetSubscriptionLinkResponse
-	45, // 68: mistgate.admin.v1.UserService.GetTelegramLinks:output_type -> mistgate.admin.v1.GetTelegramLinksResponse
-	47, // 69: mistgate.admin.v1.UserService.IssueTelegramKey:output_type -> mistgate.admin.v1.IssueTelegramKeyResponse
-	49, // 70: mistgate.admin.v1.UserService.RotateTelegramKey:output_type -> mistgate.admin.v1.RotateTelegramKeyResponse
-	51, // 71: mistgate.admin.v1.UserService.RevokeTelegramKey:output_type -> mistgate.admin.v1.RevokeTelegramKeyResponse
-	8,  // 72: mistgate.admin.v1.UserService.GetUserConnection:output_type -> mistgate.admin.v1.GetUserConnectionResponse
-	57, // [57:73] is the sub-list for method output_type
-	41, // [41:57] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	56, // 0: mistgate.admin.v1.DeviceConnection.hours:type_name -> mistgate.admin.v1.LinkHour
+	8,  // 1: mistgate.admin.v1.GetUserConnectionResponse.rows:type_name -> mistgate.admin.v1.DeviceConnection
+	57, // 2: mistgate.admin.v1.GetUserConnectionResponse.hello_kex:type_name -> mistgate.admin.v1.HelloKexDevice
+	0,  // 3: mistgate.admin.v1.User.status:type_name -> mistgate.admin.v1.UserStatus
+	10, // 4: mistgate.admin.v1.User.apps:type_name -> mistgate.admin.v1.AppToggles
+	58, // 5: mistgate.admin.v1.User.via:type_name -> mistgate.admin.v1.App
+	1,  // 6: mistgate.admin.v1.User.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
+	11, // 7: mistgate.admin.v1.User.nodes:type_name -> mistgate.admin.v1.NodeSelection
+	4,  // 8: mistgate.admin.v1.User.dns_source:type_name -> mistgate.admin.v1.DnsSource
+	2,  // 9: mistgate.admin.v1.ListUsersRequest.filter:type_name -> mistgate.admin.v1.UserFilter
+	3,  // 10: mistgate.admin.v1.ListUsersRequest.sort:type_name -> mistgate.admin.v1.UserSort
+	12, // 11: mistgate.admin.v1.ListUsersResponse.users:type_name -> mistgate.admin.v1.User
+	14, // 12: mistgate.admin.v1.ListUsersResponse.counts:type_name -> mistgate.admin.v1.UserCounts
+	5,  // 13: mistgate.admin.v1.Device.kind:type_name -> mistgate.admin.v1.DeviceKind
+	59, // 14: mistgate.admin.v1.ProfileRef.formats:type_name -> mistgate.admin.v1.ProfileFormat
+	12, // 15: mistgate.admin.v1.GetUserResponse.user:type_name -> mistgate.admin.v1.User
+	17, // 16: mistgate.admin.v1.GetUserResponse.devices:type_name -> mistgate.admin.v1.Device
+	18, // 17: mistgate.admin.v1.GetUserResponse.daily_traffic:type_name -> mistgate.admin.v1.DayTraffic
+	19, // 18: mistgate.admin.v1.GetUserResponse.node_traffic:type_name -> mistgate.admin.v1.NodeTraffic
+	21, // 19: mistgate.admin.v1.GetUserResponse.profiles:type_name -> mistgate.admin.v1.ProfileRef
+	20, // 20: mistgate.admin.v1.GetUserResponse.node_access:type_name -> mistgate.admin.v1.NodeAccess
+	23, // 21: mistgate.admin.v1.GetUserResponse.blocked_devices:type_name -> mistgate.admin.v1.BlockedDevice
+	1,  // 22: mistgate.admin.v1.CreateUserRequest.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
+	10, // 23: mistgate.admin.v1.CreateUserRequest.apps:type_name -> mistgate.admin.v1.AppToggles
+	11, // 24: mistgate.admin.v1.CreateUserRequest.nodes:type_name -> mistgate.admin.v1.NodeSelection
+	12, // 25: mistgate.admin.v1.CreateUserResponse.user:type_name -> mistgate.admin.v1.User
+	1,  // 26: mistgate.admin.v1.UpdateUserRequest.quota_reset:type_name -> mistgate.admin.v1.QuotaReset
+	10, // 27: mistgate.admin.v1.UpdateUserRequest.apps:type_name -> mistgate.admin.v1.AppToggles
+	11, // 28: mistgate.admin.v1.UpdateUserRequest.nodes:type_name -> mistgate.admin.v1.NodeSelection
+	6,  // 29: mistgate.admin.v1.UpdateUserRequest.page_password_action:type_name -> mistgate.admin.v1.PagePasswordAction
+	12, // 30: mistgate.admin.v1.UpdateUserResponse.user:type_name -> mistgate.admin.v1.User
+	28, // 31: mistgate.admin.v1.UpdateUserResponse.impact:type_name -> mistgate.admin.v1.AccessImpact
+	29, // 32: mistgate.admin.v1.AccessImpact.lost:type_name -> mistgate.admin.v1.ImpactProfile
+	29, // 33: mistgate.admin.v1.AccessImpact.gained:type_name -> mistgate.admin.v1.ImpactProfile
+	12, // 34: mistgate.admin.v1.SetUsersEnabledResponse.users:type_name -> mistgate.admin.v1.User
+	12, // 35: mistgate.admin.v1.ExtendUsersResponse.users:type_name -> mistgate.admin.v1.User
+	12, // 36: mistgate.admin.v1.SetUsersNodesResponse.users:type_name -> mistgate.admin.v1.User
+	35, // 37: mistgate.admin.v1.SetUsersNodesResponse.skipped:type_name -> mistgate.admin.v1.SetUsersNodesSkipped
+	12, // 38: mistgate.admin.v1.ResetUserTrafficResponse.users:type_name -> mistgate.admin.v1.User
+	12, // 39: mistgate.admin.v1.RevokeDeviceResponse.user:type_name -> mistgate.admin.v1.User
+	12, // 40: mistgate.admin.v1.UnblockDeviceResponse.user:type_name -> mistgate.admin.v1.User
+	48, // 41: mistgate.admin.v1.GetTelegramLinksResponse.links:type_name -> mistgate.admin.v1.TelegramProxyLink
+	49, // 42: mistgate.admin.v1.IssueTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
+	49, // 43: mistgate.admin.v1.RotateTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
+	49, // 44: mistgate.admin.v1.RevokeTelegramKeyResponse.proxy:type_name -> mistgate.admin.v1.GetTelegramLinksResponse
+	13, // 45: mistgate.admin.v1.UserService.ListUsers:input_type -> mistgate.admin.v1.ListUsersRequest
+	16, // 46: mistgate.admin.v1.UserService.GetUser:input_type -> mistgate.admin.v1.GetUserRequest
+	24, // 47: mistgate.admin.v1.UserService.CreateUser:input_type -> mistgate.admin.v1.CreateUserRequest
+	26, // 48: mistgate.admin.v1.UserService.UpdateUser:input_type -> mistgate.admin.v1.UpdateUserRequest
+	30, // 49: mistgate.admin.v1.UserService.SetUsersEnabled:input_type -> mistgate.admin.v1.SetUsersEnabledRequest
+	32, // 50: mistgate.admin.v1.UserService.ExtendUsers:input_type -> mistgate.admin.v1.ExtendUsersRequest
+	34, // 51: mistgate.admin.v1.UserService.SetUsersNodes:input_type -> mistgate.admin.v1.SetUsersNodesRequest
+	37, // 52: mistgate.admin.v1.UserService.ResetUserTraffic:input_type -> mistgate.admin.v1.ResetUserTrafficRequest
+	39, // 53: mistgate.admin.v1.UserService.RevokeDevice:input_type -> mistgate.admin.v1.RevokeDeviceRequest
+	41, // 54: mistgate.admin.v1.UserService.UnblockDevice:input_type -> mistgate.admin.v1.UnblockDeviceRequest
+	43, // 55: mistgate.admin.v1.UserService.DeleteUsers:input_type -> mistgate.admin.v1.DeleteUsersRequest
+	45, // 56: mistgate.admin.v1.UserService.GetSubscriptionLink:input_type -> mistgate.admin.v1.GetSubscriptionLinkRequest
+	47, // 57: mistgate.admin.v1.UserService.GetTelegramLinks:input_type -> mistgate.admin.v1.GetTelegramLinksRequest
+	50, // 58: mistgate.admin.v1.UserService.IssueTelegramKey:input_type -> mistgate.admin.v1.IssueTelegramKeyRequest
+	52, // 59: mistgate.admin.v1.UserService.RotateTelegramKey:input_type -> mistgate.admin.v1.RotateTelegramKeyRequest
+	54, // 60: mistgate.admin.v1.UserService.RevokeTelegramKey:input_type -> mistgate.admin.v1.RevokeTelegramKeyRequest
+	7,  // 61: mistgate.admin.v1.UserService.GetUserConnection:input_type -> mistgate.admin.v1.GetUserConnectionRequest
+	15, // 62: mistgate.admin.v1.UserService.ListUsers:output_type -> mistgate.admin.v1.ListUsersResponse
+	22, // 63: mistgate.admin.v1.UserService.GetUser:output_type -> mistgate.admin.v1.GetUserResponse
+	25, // 64: mistgate.admin.v1.UserService.CreateUser:output_type -> mistgate.admin.v1.CreateUserResponse
+	27, // 65: mistgate.admin.v1.UserService.UpdateUser:output_type -> mistgate.admin.v1.UpdateUserResponse
+	31, // 66: mistgate.admin.v1.UserService.SetUsersEnabled:output_type -> mistgate.admin.v1.SetUsersEnabledResponse
+	33, // 67: mistgate.admin.v1.UserService.ExtendUsers:output_type -> mistgate.admin.v1.ExtendUsersResponse
+	36, // 68: mistgate.admin.v1.UserService.SetUsersNodes:output_type -> mistgate.admin.v1.SetUsersNodesResponse
+	38, // 69: mistgate.admin.v1.UserService.ResetUserTraffic:output_type -> mistgate.admin.v1.ResetUserTrafficResponse
+	40, // 70: mistgate.admin.v1.UserService.RevokeDevice:output_type -> mistgate.admin.v1.RevokeDeviceResponse
+	42, // 71: mistgate.admin.v1.UserService.UnblockDevice:output_type -> mistgate.admin.v1.UnblockDeviceResponse
+	44, // 72: mistgate.admin.v1.UserService.DeleteUsers:output_type -> mistgate.admin.v1.DeleteUsersResponse
+	46, // 73: mistgate.admin.v1.UserService.GetSubscriptionLink:output_type -> mistgate.admin.v1.GetSubscriptionLinkResponse
+	49, // 74: mistgate.admin.v1.UserService.GetTelegramLinks:output_type -> mistgate.admin.v1.GetTelegramLinksResponse
+	51, // 75: mistgate.admin.v1.UserService.IssueTelegramKey:output_type -> mistgate.admin.v1.IssueTelegramKeyResponse
+	53, // 76: mistgate.admin.v1.UserService.RotateTelegramKey:output_type -> mistgate.admin.v1.RotateTelegramKeyResponse
+	55, // 77: mistgate.admin.v1.UserService.RevokeTelegramKey:output_type -> mistgate.admin.v1.RevokeTelegramKeyResponse
+	9,  // 78: mistgate.admin.v1.UserService.GetUserConnection:output_type -> mistgate.admin.v1.GetUserConnectionResponse
+	62, // [62:79] is the sub-list for method output_type
+	45, // [45:62] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_mistgate_admin_v1_user_proto_init() }
@@ -4378,14 +4950,15 @@ func file_mistgate_admin_v1_user_proto_init() {
 	}
 	file_mistgate_admin_v1_common_proto_init()
 	file_mistgate_admin_v1_profile_proto_init()
+	file_mistgate_admin_v1_user_proto_msgTypes[3].OneofWrappers = []any{}
 	file_mistgate_admin_v1_user_proto_msgTypes[19].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mistgate_admin_v1_user_proto_rawDesc), len(file_mistgate_admin_v1_user_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   46,
+			NumEnums:      7,
+			NumMessages:   49,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -4,13 +4,50 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { NodeSharing } from "./common_pb";
+import { file_mistgate_admin_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file mistgate/admin/v1/provisioning.proto.
  */
 export const file_mistgate_admin_v1_provisioning: GenFile = /*@__PURE__*/
-  fileDesc("CiRtaXN0Z2F0ZS9hZG1pbi92MS9wcm92aXNpb25pbmcucHJvdG8SEW1pc3RnYXRlLmFkbWluLnYxIjYKGEdldFNTSEZpbmdlcnByaW50UmVxdWVzdBIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKA0iXwoZR2V0U1NIRmluZ2VycHJpbnRSZXNwb25zZRIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZmluZ2VycHJpbnQYAyABKAkSEQoJYWxnb3JpdGhtGAQgASgJImYKD0NoZWNrU1NIUmVxdWVzdBIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZmluZ2VycHJpbnQYAyABKAkSEAoIcGFzc3dvcmQYBCABKAkSEAoIdXNlcm5hbWUYBSABKAki7wEKDU5vZGVQcmVmbGlnaHQSFAoMZGlzdHJpYnV0aW9uGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDgoGa2VybmVsGAMgASgJEhQKDGFyY2hpdGVjdHVyZRgEIAEoCRIRCgljcHVfY291bnQYBSABKA0SGAoMbWVtb3J5X2J5dGVzGAYgASgEQgIwAhIgChRkaXNrX2F2YWlsYWJsZV9ieXRlcxgHIAEoBEICMAISDwoHc3lzdGVtZBgIIAEoCBIYChBhbHJlYWR5X2Vucm9sbGVkGAkgASgIEhcKD3BhbmVsX3JlYWNoYWJsZRgKIAEoCCJHChBDaGVja1NTSFJlc3BvbnNlEjMKCXByZWZsaWdodBgBIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcmVmbGlnaHQi/wEKGVN0YXJ0Tm9kZVByb3Zpc2lvblJlcXVlc3QSFwoPY29uZmlybV9pbnN0YWxsGAEgASgIEgwKBG5hbWUYAiABKAkSDwoHYWRkcmVzcxgDIAEoCRIUCgxjb3VudHJ5X2NvZGUYBCABKAkSEAoIbG9jYXRpb24YBSABKAkSEAoIcHJvdmlkZXIYBiABKAkSEAoIc3NoX2hvc3QYByABKAkSEAoIc3NoX3BvcnQYCCABKA0SEwoLZmluZ2VycHJpbnQYCSABKAkSEAoIcGFzc3dvcmQYCiABKAkSFAoMc3NoX3VzZXJuYW1lGAsgASgJEg8KB3BsYW5faWQYDCABKAkibAoZUmV0cnlOb2RlUHJvdmlzaW9uUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFwoPY29uZmlybV9pbnN0YWxsGAIgASgIEhAKCHBhc3N3b3JkGAMgASgJEhQKDHNzaF91c2VybmFtZRgEIAEoCSJOChpTdGFydE5vZGVQcm92aXNpb25SZXNwb25zZRIwCgNqb2IYASABKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlUHJvdmlzaW9uSm9iIk4KGlJldHJ5Tm9kZVByb3Zpc2lvblJlc3BvbnNlEjAKA2pvYhgBIAEoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcm92aXNpb25Kb2IiKQoXR2V0Tm9kZVByb3Zpc2lvblJlcXVlc3QSDgoGam9iX2lkGAEgASgJIkwKGEdldE5vZGVQcm92aXNpb25SZXNwb25zZRIwCgNqb2IYASABKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlUHJvdmlzaW9uSm9iIhsKGUxpc3ROb2RlUHJvdmlzaW9uc1JlcXVlc3QiTwoaTGlzdE5vZGVQcm92aXNpb25zUmVzcG9uc2USMQoEam9icxgBIAMoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcm92aXNpb25Kb2IixwEKEE5vZGVQcm92aXNpb25Kb2ISCgoCaWQYASABKAkSDwoHbm9kZV9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhAKCHNzaF9ob3N0GAQgASgJEhAKCHNzaF9wb3J0GAUgASgNEg0KBXN0YXRlGAYgASgJEg0KBXBoYXNlGAcgASgJEhIKCmVycm9yX2NvZGUYCCABKAkSGAoMY3JlYXRlZF91bml4GAkgASgDQgIwAhIYCgx1cGRhdGVkX3VuaXgYCiABKANCAjACIlUKHkxpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFAoIYWZ0ZXJfaWQYAiABKARCAjACEg0KBWxpbWl0GAMgASgNIlsKEk5vZGVQcm92aXNpb25FdmVudBIOCgJpZBgBIAEoBEICMAISDQoFcGhhc2UYAiABKAkSDAoEY29kZRgDIAEoCRIYCgxjcmVhdGVkX3VuaXgYBCABKANCAjACInMKH0xpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVzcG9uc2USNQoGZXZlbnRzGAEgAygLMiUubWlzdGdhdGUuYWRtaW4udjEuTm9kZVByb3Zpc2lvbkV2ZW50EhkKDW5leHRfYWZ0ZXJfaWQYAiABKARCAjACIuIBChBOb2RlU2VydmVyQWNjZXNzEg8KB25vZGVfaWQYASABKAkSEQoJbm9kZV9uYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDRIQCgh1c2VybmFtZRgFIAEoCRITCgtmaW5nZXJwcmludBgGIAEoCRIbCg9jb25maWd1cmVkX3VuaXgYByABKANCAjACEhgKEHJvdGF0aW9uX3BlbmRpbmcYCCABKAgSGgoScGFzc3dvcmRfZ2VuZXJhdGVkGAkgASgIEhQKDG5vZGVfcmV0aXJlZBgKIAEoCCIdChtMaXN0Tm9kZVNlcnZlckFjY2Vzc1JlcXVlc3QiUwocTGlzdE5vZGVTZXJ2ZXJBY2Nlc3NSZXNwb25zZRIzCgZhY2Nlc3MYASADKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlU2VydmVyQWNjZXNzImsKH1JvdGF0ZU5vZGVTZXJ2ZXJQYXNzd29yZFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIUCgxuZXdfcGFzc3dvcmQYAiABKAkSDwoHY29uZmlybRgDIAEoCBIQCghnZW5lcmF0ZRgEIAEoCCIzCiBSb3RhdGVOb2RlU2VydmVyUGFzc3dvcmRSZXNwb25zZRIPCgdyb3RhdGVkGAEgASgIIjIKH1JldmVhbE5vZGVTZXJ2ZXJQYXNzd29yZFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSJiCiBSZXZlYWxOb2RlU2VydmVyUGFzc3dvcmRSZXNwb25zZRIQCghwYXNzd29yZBgBIAEoCRIYChBwZW5kaW5nX3Bhc3N3b3JkGAIgASgJEhIKCnVudmVyaWZpZWQYAyABKAgiMAodRm9yZ2V0Tm9kZVNlcnZlckFjY2Vzc1JlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSIgCh5Gb3JnZXROb2RlU2VydmVyQWNjZXNzUmVzcG9uc2UypwoKE1Byb3Zpc2lvbmluZ1NlcnZpY2USbgoRR2V0U1NIRmluZ2VycHJpbnQSKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTU0hGaW5nZXJwcmludFJlcXVlc3QaLC5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTU0hGaW5nZXJwcmludFJlc3BvbnNlElMKCENoZWNrU1NIEiIubWlzdGdhdGUuYWRtaW4udjEuQ2hlY2tTU0hSZXF1ZXN0GiMubWlzdGdhdGUuYWRtaW4udjEuQ2hlY2tTU0hSZXNwb25zZRJxChJTdGFydE5vZGVQcm92aXNpb24SLC5taXN0Z2F0ZS5hZG1pbi52MS5TdGFydE5vZGVQcm92aXNpb25SZXF1ZXN0Gi0ubWlzdGdhdGUuYWRtaW4udjEuU3RhcnROb2RlUHJvdmlzaW9uUmVzcG9uc2UScQoSUmV0cnlOb2RlUHJvdmlzaW9uEiwubWlzdGdhdGUuYWRtaW4udjEuUmV0cnlOb2RlUHJvdmlzaW9uUmVxdWVzdBotLm1pc3RnYXRlLmFkbWluLnYxLlJldHJ5Tm9kZVByb3Zpc2lvblJlc3BvbnNlEmsKEEdldE5vZGVQcm92aXNpb24SKi5taXN0Z2F0ZS5hZG1pbi52MS5HZXROb2RlUHJvdmlzaW9uUmVxdWVzdBorLm1pc3RnYXRlLmFkbWluLnYxLkdldE5vZGVQcm92aXNpb25SZXNwb25zZRJxChJMaXN0Tm9kZVByb3Zpc2lvbnMSLC5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0Tm9kZVByb3Zpc2lvbnNSZXF1ZXN0Gi0ubWlzdGdhdGUuYWRtaW4udjEuTGlzdE5vZGVQcm92aXNpb25zUmVzcG9uc2USgAEKF0xpc3ROb2RlUHJvdmlzaW9uRXZlbnRzEjEubWlzdGdhdGUuYWRtaW4udjEuTGlzdE5vZGVQcm92aXNpb25FdmVudHNSZXF1ZXN0GjIubWlzdGdhdGUuYWRtaW4udjEuTGlzdE5vZGVQcm92aXNpb25FdmVudHNSZXNwb25zZRJ3ChRMaXN0Tm9kZVNlcnZlckFjY2VzcxIuLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlU2VydmVyQWNjZXNzUmVxdWVzdBovLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlU2VydmVyQWNjZXNzUmVzcG9uc2USgwEKGFJvdGF0ZU5vZGVTZXJ2ZXJQYXNzd29yZBIyLm1pc3RnYXRlLmFkbWluLnYxLlJvdGF0ZU5vZGVTZXJ2ZXJQYXNzd29yZFJlcXVlc3QaMy5taXN0Z2F0ZS5hZG1pbi52MS5Sb3RhdGVOb2RlU2VydmVyUGFzc3dvcmRSZXNwb25zZRKDAQoYUmV2ZWFsTm9kZVNlcnZlclBhc3N3b3JkEjIubWlzdGdhdGUuYWRtaW4udjEuUmV2ZWFsTm9kZVNlcnZlclBhc3N3b3JkUmVxdWVzdBozLm1pc3RnYXRlLmFkbWluLnYxLlJldmVhbE5vZGVTZXJ2ZXJQYXNzd29yZFJlc3BvbnNlEn0KFkZvcmdldE5vZGVTZXJ2ZXJBY2Nlc3MSMC5taXN0Z2F0ZS5hZG1pbi52MS5Gb3JnZXROb2RlU2VydmVyQWNjZXNzUmVxdWVzdBoxLm1pc3RnYXRlLmFkbWluLnYxLkZvcmdldE5vZGVTZXJ2ZXJBY2Nlc3NSZXNwb25zZULMAQoVY29tLm1pc3RnYXRlLmFkbWluLnYxQhFQcm92aXNpb25pbmdQcm90b1ABWjpnaXRodWIuY29tL21pc3RnYXRlL21pc3RnYXRlL2dlbi9taXN0Z2F0ZS9hZG1pbi92MTthZG1pbnYxogIDTUFYqgIRTWlzdGdhdGUuQWRtaW4uVjHKAhFNaXN0Z2F0ZVxBZG1pblxWMeICHU1pc3RnYXRlXEFkbWluXFYxXEdQQk1ldGFkYXRh6gITTWlzdGdhdGU6OkFkbWluOjpWMWIGcHJvdG8z");
+  fileDesc("CiRtaXN0Z2F0ZS9hZG1pbi92MS9wcm92aXNpb25pbmcucHJvdG8SEW1pc3RnYXRlLmFkbWluLnYxIhcKFUdldFBhbmVsU1NIS2V5UmVxdWVzdCJBChZHZXRQYW5lbFNTSEtleVJlc3BvbnNlEhIKCnB1YmxpY19rZXkYASABKAkSEwoLZmluZ2VycHJpbnQYAiABKAkiNgoYR2V0U1NIRmluZ2VycHJpbnRSZXF1ZXN0EgwKBGhvc3QYASABKAkSDAoEcG9ydBgCIAEoDSKPAQoZR2V0U1NIRmluZ2VycHJpbnRSZXNwb25zZRIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKA0SEwoLZmluZ2VycHJpbnQYAyABKAkSEQoJYWxnb3JpdGhtGAQgASgJEhUKDWtub3duX25vZGVfaWQYBSABKAkSFwoPa25vd25fbm9kZV9uYW1lGAYgASgJItQBCg9DaGVja1NTSFJlcXVlc3QSDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgNEhMKC2ZpbmdlcnByaW50GAMgASgJEhAKCHBhc3N3b3JkGAQgASgJEhAKCHVzZXJuYW1lGAUgASgJEhUKDXVzZV9wYW5lbF9rZXkYBiABKAgSEwoLcHJpdmF0ZV9rZXkYByABKAkSHgoWcHJpdmF0ZV9rZXlfcGFzc3BocmFzZRgIIAEoCRIgChhzdWJzY3JpcHRpb25faG9zdF9kb21haW4YCSABKAkigQIKDU5vZGVQcmVmbGlnaHQSFAoMZGlzdHJpYnV0aW9uGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDgoGa2VybmVsGAMgASgJEhQKDGFyY2hpdGVjdHVyZRgEIAEoCRIRCgljcHVfY291bnQYBSABKA0SGAoMbWVtb3J5X2J5dGVzGAYgASgEQgIwAhIgChRkaXNrX2F2YWlsYWJsZV9ieXRlcxgHIAEoBEICMAISDwoHc3lzdGVtZBgIIAEoCBIYChBhbHJlYWR5X2Vucm9sbGVkGAkgASgIEhcKD3BhbmVsX3JlYWNoYWJsZRgKIAEoCBIQCghuZnRhYmxlcxgLIAEoCCJHChBDaGVja1NTSFJlc3BvbnNlEjMKCXByZWZsaWdodBgBIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcmVmbGlnaHQi9gMKGVN0YXJ0Tm9kZVByb3Zpc2lvblJlcXVlc3QSFwoPY29uZmlybV9pbnN0YWxsGAEgASgIEgwKBG5hbWUYAiABKAkSDwoHYWRkcmVzcxgDIAEoCRIUCgxjb3VudHJ5X2NvZGUYBCABKAkSEAoIbG9jYXRpb24YBSABKAkSEAoIcHJvdmlkZXIYBiABKAkSEAoIc3NoX2hvc3QYByABKAkSEAoIc3NoX3BvcnQYCCABKA0SEwoLZmluZ2VycHJpbnQYCSABKAkSEAoIcGFzc3dvcmQYCiABKAkSFAoMc3NoX3VzZXJuYW1lGAsgASgJEg8KB3BsYW5faWQYDCABKAkSFQoNdXNlX3BhbmVsX2tleRgNIAEoCBIZChFpbnN0YWxsX3BhbmVsX2tleRgOIAEoCBITCgtwcml2YXRlX2tleRgPIAEoCRIeChZwcml2YXRlX2tleV9wYXNzcGhyYXNlGBAgASgJEi8KB3NoYXJpbmcYESABKAsyHi5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlU2hhcmluZxIgChhzdWJzY3JpcHRpb25faG9zdF9kb21haW4YEiABKAkSIwobc3Vic2NyaXB0aW9uX2hvc3Rfc2l0ZV9uYW1lGBMgASgJEhYKDnNraXBfZG5zX2NoZWNrGBQgASgIItMBChlSZXRyeU5vZGVQcm92aXNpb25SZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCRIXCg9jb25maXJtX2luc3RhbGwYAiABKAgSEAoIcGFzc3dvcmQYAyABKAkSFAoMc3NoX3VzZXJuYW1lGAQgASgJEhUKDXVzZV9wYW5lbF9rZXkYBSABKAgSEwoLcHJpdmF0ZV9rZXkYBiABKAkSHgoWcHJpdmF0ZV9rZXlfcGFzc3BocmFzZRgHIAEoCRIZChFpbnN0YWxsX3BhbmVsX2tleRgIIAEoCCJOChpTdGFydE5vZGVQcm92aXNpb25SZXNwb25zZRIwCgNqb2IYASABKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlUHJvdmlzaW9uSm9iIk4KGlJldHJ5Tm9kZVByb3Zpc2lvblJlc3BvbnNlEjAKA2pvYhgBIAEoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcm92aXNpb25Kb2IiKQoXR2V0Tm9kZVByb3Zpc2lvblJlcXVlc3QSDgoGam9iX2lkGAEgASgJIkwKGEdldE5vZGVQcm92aXNpb25SZXNwb25zZRIwCgNqb2IYASABKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlUHJvdmlzaW9uSm9iIhsKGUxpc3ROb2RlUHJvdmlzaW9uc1JlcXVlc3QiTwoaTGlzdE5vZGVQcm92aXNpb25zUmVzcG9uc2USMQoEam9icxgBIAMoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVQcm92aXNpb25Kb2IixwEKEE5vZGVQcm92aXNpb25Kb2ISCgoCaWQYASABKAkSDwoHbm9kZV9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhAKCHNzaF9ob3N0GAQgASgJEhAKCHNzaF9wb3J0GAUgASgNEg0KBXN0YXRlGAYgASgJEg0KBXBoYXNlGAcgASgJEhIKCmVycm9yX2NvZGUYCCABKAkSGAoMY3JlYXRlZF91bml4GAkgASgDQgIwAhIYCgx1cGRhdGVkX3VuaXgYCiABKANCAjACIlUKHkxpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFAoIYWZ0ZXJfaWQYAiABKARCAjACEg0KBWxpbWl0GAMgASgNIlsKEk5vZGVQcm92aXNpb25FdmVudBIOCgJpZBgBIAEoBEICMAISDQoFcGhhc2UYAiABKAkSDAoEY29kZRgDIAEoCRIYCgxjcmVhdGVkX3VuaXgYBCABKANCAjACInMKH0xpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVzcG9uc2USNQoGZXZlbnRzGAEgAygLMiUubWlzdGdhdGUuYWRtaW4udjEuTm9kZVByb3Zpc2lvbkV2ZW50EhkKDW5leHRfYWZ0ZXJfaWQYAiABKARCAjACIrECChBOb2RlU2VydmVyQWNjZXNzEg8KB25vZGVfaWQYASABKAkSEQoJbm9kZV9uYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDRIQCgh1c2VybmFtZRgFIAEoCRITCgtmaW5nZXJwcmludBgGIAEoCRIbCg9jb25maWd1cmVkX3VuaXgYByABKANCAjACEhgKEHJvdGF0aW9uX3BlbmRpbmcYCCABKAgSGgoScGFzc3dvcmRfZ2VuZXJhdGVkGAkgASgIEhQKDG5vZGVfcmV0aXJlZBgKIAEoCBIWCg5wYXNzd29yZF9zYXZlZBgLIAEoCBIWCg5wYXNzd29yZF9sb2dpbhgMIAEoCBIdChVwYW5lbF9rZXlfZmluZ2VycHJpbnQYDSABKAkiHQobTGlzdE5vZGVTZXJ2ZXJBY2Nlc3NSZXF1ZXN0IlMKHExpc3ROb2RlU2VydmVyQWNjZXNzUmVzcG9uc2USMwoGYWNjZXNzGAEgAygLMiMubWlzdGdhdGUuYWRtaW4udjEuTm9kZVNlcnZlckFjY2VzcyKHAQoNTm9kZVNlcnZlcktleRIMCgR0eXBlGAEgASgJEgwKBGJpdHMYAiABKA0SEwoLZmluZ2VycHJpbnQYAyABKAkSDwoHY29tbWVudBgEIAEoCRIRCglwYW5lbF9rZXkYBSABKAgSEgoKcmVzdHJpY3RlZBgGIAEoCBINCgVsaW5lcxgHIAEoDSIsChlMaXN0Tm9kZVNlcnZlcktleXNSZXF1ZXN0Eg8KB25vZGVfaWQYASABKAkiYQoaTGlzdE5vZGVTZXJ2ZXJLZXlzUmVzcG9uc2USLgoEa2V5cxgBIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVTZXJ2ZXJLZXkSEwoLb3RoZXJfbGluZXMYAiABKA0iYgoXQWRkTm9kZVNlcnZlcktleVJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhEKCXBhbmVsX2tleRgDIAEoCBIPCgdjb25maXJtGAQgASgIIkkKGEFkZE5vZGVTZXJ2ZXJLZXlSZXNwb25zZRItCgNrZXkYASABKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlU2VydmVyS2V5Im4KGlJlbW92ZU5vZGVTZXJ2ZXJLZXlSZXF1ZXN0Eg8KB25vZGVfaWQYASABKAkSEwoLZmluZ2VycHJpbnQYAiABKAkSDwoHY29uZmlybRgDIAEoCBIZChFjb25maXJtX3BhbmVsX2tleRgEIAEoCCIdChtSZW1vdmVOb2RlU2VydmVyS2V5UmVzcG9uc2UihQIKHUF0dGFjaE5vZGVTZXJ2ZXJBY2Nlc3NSZXF1ZXN0Eg8KB25vZGVfaWQYASABKAkSEAoIc3NoX2hvc3QYAiABKAkSEAoIc3NoX3BvcnQYAyABKA0SEwoLZmluZ2VycHJpbnQYBCABKAkSEAoIdXNlcm5hbWUYBSABKAkSEAoIcGFzc3dvcmQYBiABKAkSFQoNdXNlX3BhbmVsX2tleRgHIAEoCBITCgtwcml2YXRlX2tleRgIIAEoCRIeChZwcml2YXRlX2tleV9wYXNzcGhyYXNlGAkgASgJEhkKEWluc3RhbGxfcGFuZWxfa2V5GAogASgIEg8KB2NvbmZpcm0YCyABKAgibgoeQXR0YWNoTm9kZVNlcnZlckFjY2Vzc1Jlc3BvbnNlEjMKBmFjY2VzcxgBIAEoCzIjLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVTZXJ2ZXJBY2Nlc3MSFwoPcGFuZWxfa2V5X2Vycm9yGAIgASgJImsKH1JvdGF0ZU5vZGVTZXJ2ZXJQYXNzd29yZFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIUCgxuZXdfcGFzc3dvcmQYAiABKAkSDwoHY29uZmlybRgDIAEoCBIQCghnZW5lcmF0ZRgEIAEoCCIzCiBSb3RhdGVOb2RlU2VydmVyUGFzc3dvcmRSZXNwb25zZRIPCgdyb3RhdGVkGAEgASgIIjIKH1JldmVhbE5vZGVTZXJ2ZXJQYXNzd29yZFJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSJiCiBSZXZlYWxOb2RlU2VydmVyUGFzc3dvcmRSZXNwb25zZRIQCghwYXNzd29yZBgBIAEoCRIYChBwZW5kaW5nX3Bhc3N3b3JkGAIgASgJEhIKCnVudmVyaWZpZWQYAyABKAgiMAodRm9yZ2V0Tm9kZVNlcnZlckFjY2Vzc1JlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSIgCh5Gb3JnZXROb2RlU2VydmVyQWNjZXNzUmVzcG9uc2Uy4w4KE1Byb3Zpc2lvbmluZ1NlcnZpY2USbgoRR2V0U1NIRmluZ2VycHJpbnQSKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTU0hGaW5nZXJwcmludFJlcXVlc3QaLC5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTU0hGaW5nZXJwcmludFJlc3BvbnNlEmUKDkdldFBhbmVsU1NIS2V5EigubWlzdGdhdGUuYWRtaW4udjEuR2V0UGFuZWxTU0hLZXlSZXF1ZXN0GikubWlzdGdhdGUuYWRtaW4udjEuR2V0UGFuZWxTU0hLZXlSZXNwb25zZRJTCghDaGVja1NTSBIiLm1pc3RnYXRlLmFkbWluLnYxLkNoZWNrU1NIUmVxdWVzdBojLm1pc3RnYXRlLmFkbWluLnYxLkNoZWNrU1NIUmVzcG9uc2UScQoSU3RhcnROb2RlUHJvdmlzaW9uEiwubWlzdGdhdGUuYWRtaW4udjEuU3RhcnROb2RlUHJvdmlzaW9uUmVxdWVzdBotLm1pc3RnYXRlLmFkbWluLnYxLlN0YXJ0Tm9kZVByb3Zpc2lvblJlc3BvbnNlEnEKElJldHJ5Tm9kZVByb3Zpc2lvbhIsLm1pc3RnYXRlLmFkbWluLnYxLlJldHJ5Tm9kZVByb3Zpc2lvblJlcXVlc3QaLS5taXN0Z2F0ZS5hZG1pbi52MS5SZXRyeU5vZGVQcm92aXNpb25SZXNwb25zZRJrChBHZXROb2RlUHJvdmlzaW9uEioubWlzdGdhdGUuYWRtaW4udjEuR2V0Tm9kZVByb3Zpc2lvblJlcXVlc3QaKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXROb2RlUHJvdmlzaW9uUmVzcG9uc2UScQoSTGlzdE5vZGVQcm92aXNpb25zEiwubWlzdGdhdGUuYWRtaW4udjEuTGlzdE5vZGVQcm92aXNpb25zUmVxdWVzdBotLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlUHJvdmlzaW9uc1Jlc3BvbnNlEoABChdMaXN0Tm9kZVByb3Zpc2lvbkV2ZW50cxIxLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVxdWVzdBoyLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlUHJvdmlzaW9uRXZlbnRzUmVzcG9uc2USdwoUTGlzdE5vZGVTZXJ2ZXJBY2Nlc3MSLi5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0Tm9kZVNlcnZlckFjY2Vzc1JlcXVlc3QaLy5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0Tm9kZVNlcnZlckFjY2Vzc1Jlc3BvbnNlEnEKEkxpc3ROb2RlU2VydmVyS2V5cxIsLm1pc3RnYXRlLmFkbWluLnYxLkxpc3ROb2RlU2VydmVyS2V5c1JlcXVlc3QaLS5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0Tm9kZVNlcnZlcktleXNSZXNwb25zZRJrChBBZGROb2RlU2VydmVyS2V5EioubWlzdGdhdGUuYWRtaW4udjEuQWRkTm9kZVNlcnZlcktleVJlcXVlc3QaKy5taXN0Z2F0ZS5hZG1pbi52MS5BZGROb2RlU2VydmVyS2V5UmVzcG9uc2USdAoTUmVtb3ZlTm9kZVNlcnZlcktleRItLm1pc3RnYXRlLmFkbWluLnYxLlJlbW92ZU5vZGVTZXJ2ZXJLZXlSZXF1ZXN0Gi4ubWlzdGdhdGUuYWRtaW4udjEuUmVtb3ZlTm9kZVNlcnZlcktleVJlc3BvbnNlEn0KFkF0dGFjaE5vZGVTZXJ2ZXJBY2Nlc3MSMC5taXN0Z2F0ZS5hZG1pbi52MS5BdHRhY2hOb2RlU2VydmVyQWNjZXNzUmVxdWVzdBoxLm1pc3RnYXRlLmFkbWluLnYxLkF0dGFjaE5vZGVTZXJ2ZXJBY2Nlc3NSZXNwb25zZRKDAQoYUm90YXRlTm9kZVNlcnZlclBhc3N3b3JkEjIubWlzdGdhdGUuYWRtaW4udjEuUm90YXRlTm9kZVNlcnZlclBhc3N3b3JkUmVxdWVzdBozLm1pc3RnYXRlLmFkbWluLnYxLlJvdGF0ZU5vZGVTZXJ2ZXJQYXNzd29yZFJlc3BvbnNlEoMBChhSZXZlYWxOb2RlU2VydmVyUGFzc3dvcmQSMi5taXN0Z2F0ZS5hZG1pbi52MS5SZXZlYWxOb2RlU2VydmVyUGFzc3dvcmRSZXF1ZXN0GjMubWlzdGdhdGUuYWRtaW4udjEuUmV2ZWFsTm9kZVNlcnZlclBhc3N3b3JkUmVzcG9uc2USfQoWRm9yZ2V0Tm9kZVNlcnZlckFjY2VzcxIwLm1pc3RnYXRlLmFkbWluLnYxLkZvcmdldE5vZGVTZXJ2ZXJBY2Nlc3NSZXF1ZXN0GjEubWlzdGdhdGUuYWRtaW4udjEuRm9yZ2V0Tm9kZVNlcnZlckFjY2Vzc1Jlc3BvbnNlQswBChVjb20ubWlzdGdhdGUuYWRtaW4udjFCEVByb3Zpc2lvbmluZ1Byb3RvUAFaOmdpdGh1Yi5jb20vbWlzdGdhdGUvbWlzdGdhdGUvZ2VuL21pc3RnYXRlL2FkbWluL3YxO2FkbWludjGiAgNNQViqAhFNaXN0Z2F0ZS5BZG1pbi5WMcoCEU1pc3RnYXRlXEFkbWluXFYx4gIdTWlzdGdhdGVcQWRtaW5cVjFcR1BCTWV0YWRhdGHqAhNNaXN0Z2F0ZTo6QWRtaW46OlYxYgZwcm90bzM", [file_mistgate_admin_v1_common]);
+
+/**
+ * @generated from message mistgate.admin.v1.GetPanelSSHKeyRequest
+ */
+export type GetPanelSSHKeyRequest = Message<"mistgate.admin.v1.GetPanelSSHKeyRequest"> & {
+};
+
+/**
+ * Describes the message mistgate.admin.v1.GetPanelSSHKeyRequest.
+ * Use `create(GetPanelSSHKeyRequestSchema)` to create a new message.
+ */
+export const GetPanelSSHKeyRequestSchema: GenMessage<GetPanelSSHKeyRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 0);
+
+/**
+ * @generated from message mistgate.admin.v1.GetPanelSSHKeyResponse
+ */
+export type GetPanelSSHKeyResponse = Message<"mistgate.admin.v1.GetPanelSSHKeyResponse"> & {
+  /**
+   * @generated from field: string public_key = 1;
+   */
+  publicKey: string;
+
+  /**
+   * @generated from field: string fingerprint = 2;
+   */
+  fingerprint: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.GetPanelSSHKeyResponse.
+ * Use `create(GetPanelSSHKeyResponseSchema)` to create a new message.
+ */
+export const GetPanelSSHKeyResponseSchema: GenMessage<GetPanelSSHKeyResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 1);
 
 /**
  * @generated from message mistgate.admin.v1.GetSSHFingerprintRequest
@@ -32,7 +69,7 @@ export type GetSSHFingerprintRequest = Message<"mistgate.admin.v1.GetSSHFingerpr
  * Use `create(GetSSHFingerprintRequestSchema)` to create a new message.
  */
 export const GetSSHFingerprintRequestSchema: GenMessage<GetSSHFingerprintRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 0);
+  messageDesc(file_mistgate_admin_v1_provisioning, 2);
 
 /**
  * @generated from message mistgate.admin.v1.GetSSHFingerprintResponse
@@ -60,6 +97,20 @@ export type GetSSHFingerprintResponse = Message<"mistgate.admin.v1.GetSSHFingerp
    * @generated from field: string algorithm = 4;
    */
   algorithm: string;
+
+  /**
+   * A node of this panel that is not retired and already runs on this server: its saved SSH access has this host and
+   * port, or this host key (a server may answer to several names). Both empty when the panel knows no such node. The
+   * wizard and node_install_plan stop on it; StartNodeProvision refuses it too.
+   *
+   * @generated from field: string known_node_id = 5;
+   */
+  knownNodeId: string;
+
+  /**
+   * @generated from field: string known_node_name = 6;
+   */
+  knownNodeName: string;
 };
 
 /**
@@ -67,7 +118,7 @@ export type GetSSHFingerprintResponse = Message<"mistgate.admin.v1.GetSSHFingerp
  * Use `create(GetSSHFingerprintResponseSchema)` to create a new message.
  */
 export const GetSSHFingerprintResponseSchema: GenMessage<GetSSHFingerprintResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 1);
+  messageDesc(file_mistgate_admin_v1_provisioning, 3);
 
 /**
  * @generated from message mistgate.admin.v1.CheckSSHRequest
@@ -97,6 +148,33 @@ export type CheckSSHRequest = Message<"mistgate.admin.v1.CheckSSHRequest"> & {
    * @generated from field: string username = 5;
    */
   username: string;
+
+  /**
+   * When true, password must be empty and the panel uses its public key's private half.
+   *
+   * @generated from field: bool use_panel_key = 6;
+   */
+  usePanelKey: boolean;
+
+  /**
+   * An owner's private key is used only for this check. It is never retained.
+   *
+   * @generated from field: string private_key = 7;
+   */
+  privateKey: string;
+
+  /**
+   * @generated from field: string private_key_passphrase = 8;
+   */
+  privateKeyPassphrase: string;
+
+  /**
+   * The first subscription host (design/adr/0018-panel-behind-nat.md): the server need not reach the panel, and the preflight
+   * probes this domain on 443 instead (informational). Empty = an ordinary node. Not offered by the Cloudflare edition.
+   *
+   * @generated from field: string subscription_host_domain = 9;
+   */
+  subscriptionHostDomain: string;
 };
 
 /**
@@ -104,7 +182,7 @@ export type CheckSSHRequest = Message<"mistgate.admin.v1.CheckSSHRequest"> & {
  * Use `create(CheckSSHRequestSchema)` to create a new message.
  */
 export const CheckSSHRequestSchema: GenMessage<CheckSSHRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 2);
+  messageDesc(file_mistgate_admin_v1_provisioning, 4);
 
 /**
  * @generated from message mistgate.admin.v1.NodePreflight
@@ -159,6 +237,14 @@ export type NodePreflight = Message<"mistgate.admin.v1.NodePreflight"> & {
    * @generated from field: bool panel_reachable = 10;
    */
   panelReachable: boolean;
+
+  /**
+   * The nft command is on the server. When it is not, the install adds a step of its own and installs the nftables package
+   * (a cloud image of Debian 13 has none); a server where that fails stops with nftables_install_failed.
+   *
+   * @generated from field: bool nftables = 11;
+   */
+  nftables: boolean;
 };
 
 /**
@@ -166,7 +252,7 @@ export type NodePreflight = Message<"mistgate.admin.v1.NodePreflight"> & {
  * Use `create(NodePreflightSchema)` to create a new message.
  */
 export const NodePreflightSchema: GenMessage<NodePreflight> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 3);
+  messageDesc(file_mistgate_admin_v1_provisioning, 5);
 
 /**
  * @generated from message mistgate.admin.v1.CheckSSHResponse
@@ -183,7 +269,7 @@ export type CheckSSHResponse = Message<"mistgate.admin.v1.CheckSSHResponse"> & {
  * Use `create(CheckSSHResponseSchema)` to create a new message.
  */
 export const CheckSSHResponseSchema: GenMessage<CheckSSHResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 4);
+  messageDesc(file_mistgate_admin_v1_provisioning, 6);
 
 /**
  * @generated from message mistgate.admin.v1.StartNodeProvisionRequest
@@ -246,11 +332,63 @@ export type StartNodeProvisionRequest = Message<"mistgate.admin.v1.StartNodeProv
 
   /**
    * MCP only: the approved node_install plan being applied. password stays empty: the panel uses the password the owner
-   * entered on that plan's approval screen, and only with the fingerprint the owner confirmed there.
+   * chose on that plan's approval screen, and only with the fingerprint the owner confirmed there.
    *
    * @generated from field: string plan_id = 12;
    */
   planId: string;
+
+  /**
+   * Direct installs: when true, password must be empty and the panel key is used.
+   *
+   * @generated from field: bool use_panel_key = 13;
+   */
+  usePanelKey: boolean;
+
+  /**
+   * For wizard requests, the UI sends true by default and false only when the owner opts out.
+   *
+   * @generated from field: bool install_panel_key = 14;
+   */
+  installPanelKey: boolean;
+
+  /**
+   * An owner's private key is used for this install only; the worker replaces it with the panel key for saved access.
+   *
+   * @generated from field: string private_key = 15;
+   */
+  privateKey: string;
+
+  /**
+   * @generated from field: string private_key_passphrase = 16;
+   */
+  privateKeyPassphrase: string;
+
+  /**
+   * Who the new node is handed out to once installed (see CreateEnrollmentRequest.sharing); unset = the panel decides.
+   *
+   * @generated from field: mistgate.admin.v1.NodeSharing sharing = 17;
+   */
+  sharing?: NodeSharing | undefined;
+
+  /**
+   * The first subscription host: its subdomain (A/AAAA records pointing at the server), the name of the node's own site on 443
+   * (a second name pointing at it, ACME), and whether to skip the DNS check of both. The node enrols inside the SSH session.
+   * Empty domain = an ordinary node. Not offered by the Cloudflare edition.
+   *
+   * @generated from field: string subscription_host_domain = 18;
+   */
+  subscriptionHostDomain: string;
+
+  /**
+   * @generated from field: string subscription_host_site_name = 19;
+   */
+  subscriptionHostSiteName: string;
+
+  /**
+   * @generated from field: bool skip_dns_check = 20;
+   */
+  skipDnsCheck: boolean;
 };
 
 /**
@@ -258,7 +396,7 @@ export type StartNodeProvisionRequest = Message<"mistgate.admin.v1.StartNodeProv
  * Use `create(StartNodeProvisionRequestSchema)` to create a new message.
  */
 export const StartNodeProvisionRequestSchema: GenMessage<StartNodeProvisionRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 5);
+  messageDesc(file_mistgate_admin_v1_provisioning, 7);
 
 /**
  * @generated from message mistgate.admin.v1.RetryNodeProvisionRequest
@@ -283,6 +421,30 @@ export type RetryNodeProvisionRequest = Message<"mistgate.admin.v1.RetryNodeProv
    * @generated from field: string ssh_username = 4;
    */
   sshUsername: string;
+
+  /**
+   * When true, password must be empty and the panel key is used.
+   *
+   * @generated from field: bool use_panel_key = 5;
+   */
+  usePanelKey: boolean;
+
+  /**
+   * @generated from field: string private_key = 6;
+   */
+  privateKey: string;
+
+  /**
+   * @generated from field: string private_key_passphrase = 7;
+   */
+  privateKeyPassphrase: string;
+
+  /**
+   * When true, the panel key is added and verified before access is saved.
+   *
+   * @generated from field: bool install_panel_key = 8;
+   */
+  installPanelKey: boolean;
 };
 
 /**
@@ -290,7 +452,7 @@ export type RetryNodeProvisionRequest = Message<"mistgate.admin.v1.RetryNodeProv
  * Use `create(RetryNodeProvisionRequestSchema)` to create a new message.
  */
 export const RetryNodeProvisionRequestSchema: GenMessage<RetryNodeProvisionRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 6);
+  messageDesc(file_mistgate_admin_v1_provisioning, 8);
 
 /**
  * @generated from message mistgate.admin.v1.StartNodeProvisionResponse
@@ -307,7 +469,7 @@ export type StartNodeProvisionResponse = Message<"mistgate.admin.v1.StartNodePro
  * Use `create(StartNodeProvisionResponseSchema)` to create a new message.
  */
 export const StartNodeProvisionResponseSchema: GenMessage<StartNodeProvisionResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 7);
+  messageDesc(file_mistgate_admin_v1_provisioning, 9);
 
 /**
  * @generated from message mistgate.admin.v1.RetryNodeProvisionResponse
@@ -324,7 +486,7 @@ export type RetryNodeProvisionResponse = Message<"mistgate.admin.v1.RetryNodePro
  * Use `create(RetryNodeProvisionResponseSchema)` to create a new message.
  */
 export const RetryNodeProvisionResponseSchema: GenMessage<RetryNodeProvisionResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 8);
+  messageDesc(file_mistgate_admin_v1_provisioning, 10);
 
 /**
  * @generated from message mistgate.admin.v1.GetNodeProvisionRequest
@@ -341,7 +503,7 @@ export type GetNodeProvisionRequest = Message<"mistgate.admin.v1.GetNodeProvisio
  * Use `create(GetNodeProvisionRequestSchema)` to create a new message.
  */
 export const GetNodeProvisionRequestSchema: GenMessage<GetNodeProvisionRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 9);
+  messageDesc(file_mistgate_admin_v1_provisioning, 11);
 
 /**
  * @generated from message mistgate.admin.v1.GetNodeProvisionResponse
@@ -358,7 +520,7 @@ export type GetNodeProvisionResponse = Message<"mistgate.admin.v1.GetNodeProvisi
  * Use `create(GetNodeProvisionResponseSchema)` to create a new message.
  */
 export const GetNodeProvisionResponseSchema: GenMessage<GetNodeProvisionResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 10);
+  messageDesc(file_mistgate_admin_v1_provisioning, 12);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeProvisionsRequest
@@ -371,7 +533,7 @@ export type ListNodeProvisionsRequest = Message<"mistgate.admin.v1.ListNodeProvi
  * Use `create(ListNodeProvisionsRequestSchema)` to create a new message.
  */
 export const ListNodeProvisionsRequestSchema: GenMessage<ListNodeProvisionsRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 11);
+  messageDesc(file_mistgate_admin_v1_provisioning, 13);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeProvisionsResponse
@@ -388,7 +550,7 @@ export type ListNodeProvisionsResponse = Message<"mistgate.admin.v1.ListNodeProv
  * Use `create(ListNodeProvisionsResponseSchema)` to create a new message.
  */
 export const ListNodeProvisionsResponseSchema: GenMessage<ListNodeProvisionsResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 12);
+  messageDesc(file_mistgate_admin_v1_provisioning, 14);
 
 /**
  * @generated from message mistgate.admin.v1.NodeProvisionJob
@@ -450,7 +612,7 @@ export type NodeProvisionJob = Message<"mistgate.admin.v1.NodeProvisionJob"> & {
  * Use `create(NodeProvisionJobSchema)` to create a new message.
  */
 export const NodeProvisionJobSchema: GenMessage<NodeProvisionJob> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 13);
+  messageDesc(file_mistgate_admin_v1_provisioning, 15);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeProvisionEventsRequest
@@ -477,7 +639,7 @@ export type ListNodeProvisionEventsRequest = Message<"mistgate.admin.v1.ListNode
  * Use `create(ListNodeProvisionEventsRequestSchema)` to create a new message.
  */
 export const ListNodeProvisionEventsRequestSchema: GenMessage<ListNodeProvisionEventsRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 14);
+  messageDesc(file_mistgate_admin_v1_provisioning, 16);
 
 /**
  * @generated from message mistgate.admin.v1.NodeProvisionEvent
@@ -509,7 +671,7 @@ export type NodeProvisionEvent = Message<"mistgate.admin.v1.NodeProvisionEvent">
  * Use `create(NodeProvisionEventSchema)` to create a new message.
  */
 export const NodeProvisionEventSchema: GenMessage<NodeProvisionEvent> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 15);
+  messageDesc(file_mistgate_admin_v1_provisioning, 17);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeProvisionEventsResponse
@@ -531,7 +693,7 @@ export type ListNodeProvisionEventsResponse = Message<"mistgate.admin.v1.ListNod
  * Use `create(ListNodeProvisionEventsResponseSchema)` to create a new message.
  */
 export const ListNodeProvisionEventsResponseSchema: GenMessage<ListNodeProvisionEventsResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 16);
+  messageDesc(file_mistgate_admin_v1_provisioning, 18);
 
 /**
  * Public SSH access metadata. Passwords and their ciphertext never leave the panel.
@@ -594,6 +756,27 @@ export type NodeServerAccess = Message<"mistgate.admin.v1.NodeServerAccess"> & {
    * @generated from field: bool node_retired = 10;
    */
   nodeRetired: boolean;
+
+  /**
+   * False when this node has no saved SSH password (for example, a panel-key install).
+   *
+   * @generated from field: bool password_saved = 11;
+   */
+  passwordSaved: boolean;
+
+  /**
+   * Whether the saved password last authenticated over SSH; false also for key-only installs not yet checked.
+   *
+   * @generated from field: bool password_login = 12;
+   */
+  passwordLogin: boolean;
+
+  /**
+   * SHA256 fingerprint of the panel key, empty when this node uses another login method.
+   *
+   * @generated from field: string panel_key_fingerprint = 13;
+   */
+  panelKeyFingerprint: string;
 };
 
 /**
@@ -601,7 +784,7 @@ export type NodeServerAccess = Message<"mistgate.admin.v1.NodeServerAccess"> & {
  * Use `create(NodeServerAccessSchema)` to create a new message.
  */
 export const NodeServerAccessSchema: GenMessage<NodeServerAccess> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 17);
+  messageDesc(file_mistgate_admin_v1_provisioning, 19);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeServerAccessRequest
@@ -614,7 +797,7 @@ export type ListNodeServerAccessRequest = Message<"mistgate.admin.v1.ListNodeSer
  * Use `create(ListNodeServerAccessRequestSchema)` to create a new message.
  */
 export const ListNodeServerAccessRequestSchema: GenMessage<ListNodeServerAccessRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 18);
+  messageDesc(file_mistgate_admin_v1_provisioning, 20);
 
 /**
  * @generated from message mistgate.admin.v1.ListNodeServerAccessResponse
@@ -631,7 +814,282 @@ export type ListNodeServerAccessResponse = Message<"mistgate.admin.v1.ListNodeSe
  * Use `create(ListNodeServerAccessResponseSchema)` to create a new message.
  */
 export const ListNodeServerAccessResponseSchema: GenMessage<ListNodeServerAccessResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 19);
+  messageDesc(file_mistgate_admin_v1_provisioning, 21);
+
+/**
+ * A public authorized_keys entry. Comments are untrusted server text and are cleaned before they are returned.
+ *
+ * @generated from message mistgate.admin.v1.NodeServerKey
+ */
+export type NodeServerKey = Message<"mistgate.admin.v1.NodeServerKey"> & {
+  /**
+   * @generated from field: string type = 1;
+   */
+  type: string;
+
+  /**
+   * @generated from field: uint32 bits = 2;
+   */
+  bits: number;
+
+  /**
+   * @generated from field: string fingerprint = 3;
+   */
+  fingerprint: string;
+
+  /**
+   * @generated from field: string comment = 4;
+   */
+  comment: string;
+
+  /**
+   * @generated from field: bool panel_key = 5;
+   */
+  panelKey: boolean;
+
+  /**
+   * @generated from field: bool restricted = 6;
+   */
+  restricted: boolean;
+
+  /**
+   * @generated from field: uint32 lines = 7;
+   */
+  lines: number;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.NodeServerKey.
+ * Use `create(NodeServerKeySchema)` to create a new message.
+ */
+export const NodeServerKeySchema: GenMessage<NodeServerKey> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 22);
+
+/**
+ * @generated from message mistgate.admin.v1.ListNodeServerKeysRequest
+ */
+export type ListNodeServerKeysRequest = Message<"mistgate.admin.v1.ListNodeServerKeysRequest"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.ListNodeServerKeysRequest.
+ * Use `create(ListNodeServerKeysRequestSchema)` to create a new message.
+ */
+export const ListNodeServerKeysRequestSchema: GenMessage<ListNodeServerKeysRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 23);
+
+/**
+ * @generated from message mistgate.admin.v1.ListNodeServerKeysResponse
+ */
+export type ListNodeServerKeysResponse = Message<"mistgate.admin.v1.ListNodeServerKeysResponse"> & {
+  /**
+   * @generated from field: repeated mistgate.admin.v1.NodeServerKey keys = 1;
+   */
+  keys: NodeServerKey[];
+
+  /**
+   * @generated from field: uint32 other_lines = 2;
+   */
+  otherLines: number;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.ListNodeServerKeysResponse.
+ * Use `create(ListNodeServerKeysResponseSchema)` to create a new message.
+ */
+export const ListNodeServerKeysResponseSchema: GenMessage<ListNodeServerKeysResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 24);
+
+/**
+ * @generated from message mistgate.admin.v1.AddNodeServerKeyRequest
+ */
+export type AddNodeServerKeyRequest = Message<"mistgate.admin.v1.AddNodeServerKeyRequest"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * @generated from field: string public_key = 2;
+   */
+  publicKey: string;
+
+  /**
+   * @generated from field: bool panel_key = 3;
+   */
+  panelKey: boolean;
+
+  /**
+   * @generated from field: bool confirm = 4;
+   */
+  confirm: boolean;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.AddNodeServerKeyRequest.
+ * Use `create(AddNodeServerKeyRequestSchema)` to create a new message.
+ */
+export const AddNodeServerKeyRequestSchema: GenMessage<AddNodeServerKeyRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 25);
+
+/**
+ * @generated from message mistgate.admin.v1.AddNodeServerKeyResponse
+ */
+export type AddNodeServerKeyResponse = Message<"mistgate.admin.v1.AddNodeServerKeyResponse"> & {
+  /**
+   * @generated from field: mistgate.admin.v1.NodeServerKey key = 1;
+   */
+  key?: NodeServerKey | undefined;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.AddNodeServerKeyResponse.
+ * Use `create(AddNodeServerKeyResponseSchema)` to create a new message.
+ */
+export const AddNodeServerKeyResponseSchema: GenMessage<AddNodeServerKeyResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 26);
+
+/**
+ * @generated from message mistgate.admin.v1.RemoveNodeServerKeyRequest
+ */
+export type RemoveNodeServerKeyRequest = Message<"mistgate.admin.v1.RemoveNodeServerKeyRequest"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * @generated from field: string fingerprint = 2;
+   */
+  fingerprint: string;
+
+  /**
+   * @generated from field: bool confirm = 3;
+   */
+  confirm: boolean;
+
+  /**
+   * @generated from field: bool confirm_panel_key = 4;
+   */
+  confirmPanelKey: boolean;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.RemoveNodeServerKeyRequest.
+ * Use `create(RemoveNodeServerKeyRequestSchema)` to create a new message.
+ */
+export const RemoveNodeServerKeyRequestSchema: GenMessage<RemoveNodeServerKeyRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 27);
+
+/**
+ * @generated from message mistgate.admin.v1.RemoveNodeServerKeyResponse
+ */
+export type RemoveNodeServerKeyResponse = Message<"mistgate.admin.v1.RemoveNodeServerKeyResponse"> & {
+};
+
+/**
+ * Describes the message mistgate.admin.v1.RemoveNodeServerKeyResponse.
+ * Use `create(RemoveNodeServerKeyResponseSchema)` to create a new message.
+ */
+export const RemoveNodeServerKeyResponseSchema: GenMessage<RemoveNodeServerKeyResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 28);
+
+/**
+ * Attach access to a node that was enrolled outside the SSH installer.
+ *
+ * @generated from message mistgate.admin.v1.AttachNodeServerAccessRequest
+ */
+export type AttachNodeServerAccessRequest = Message<"mistgate.admin.v1.AttachNodeServerAccessRequest"> & {
+  /**
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * @generated from field: string ssh_host = 2;
+   */
+  sshHost: string;
+
+  /**
+   * @generated from field: uint32 ssh_port = 3;
+   */
+  sshPort: number;
+
+  /**
+   * @generated from field: string fingerprint = 4;
+   */
+  fingerprint: string;
+
+  /**
+   * @generated from field: string username = 5;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string password = 6;
+   */
+  password: string;
+
+  /**
+   * @generated from field: bool use_panel_key = 7;
+   */
+  usePanelKey: boolean;
+
+  /**
+   * @generated from field: string private_key = 8;
+   */
+  privateKey: string;
+
+  /**
+   * @generated from field: string private_key_passphrase = 9;
+   */
+  privateKeyPassphrase: string;
+
+  /**
+   * @generated from field: bool install_panel_key = 10;
+   */
+  installPanelKey: boolean;
+
+  /**
+   * @generated from field: bool confirm = 11;
+   */
+  confirm: boolean;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.AttachNodeServerAccessRequest.
+ * Use `create(AttachNodeServerAccessRequestSchema)` to create a new message.
+ */
+export const AttachNodeServerAccessRequestSchema: GenMessage<AttachNodeServerAccessRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 29);
+
+/**
+ * @generated from message mistgate.admin.v1.AttachNodeServerAccessResponse
+ */
+export type AttachNodeServerAccessResponse = Message<"mistgate.admin.v1.AttachNodeServerAccessResponse"> & {
+  /**
+   * @generated from field: mistgate.admin.v1.NodeServerAccess access = 1;
+   */
+  access?: NodeServerAccess | undefined;
+
+  /**
+   * Non-empty when password access was attached but the optional panel key could not be installed.
+   *
+   * @generated from field: string panel_key_error = 2;
+   */
+  panelKeyError: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.AttachNodeServerAccessResponse.
+ * Use `create(AttachNodeServerAccessResponseSchema)` to create a new message.
+ */
+export const AttachNodeServerAccessResponseSchema: GenMessage<AttachNodeServerAccessResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_provisioning, 30);
 
 /**
  * @generated from message mistgate.admin.v1.RotateNodeServerPasswordRequest
@@ -667,7 +1125,7 @@ export type RotateNodeServerPasswordRequest = Message<"mistgate.admin.v1.RotateN
  * Use `create(RotateNodeServerPasswordRequestSchema)` to create a new message.
  */
 export const RotateNodeServerPasswordRequestSchema: GenMessage<RotateNodeServerPasswordRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 20);
+  messageDesc(file_mistgate_admin_v1_provisioning, 31);
 
 /**
  * @generated from message mistgate.admin.v1.RotateNodeServerPasswordResponse
@@ -684,7 +1142,7 @@ export type RotateNodeServerPasswordResponse = Message<"mistgate.admin.v1.Rotate
  * Use `create(RotateNodeServerPasswordResponseSchema)` to create a new message.
  */
 export const RotateNodeServerPasswordResponseSchema: GenMessage<RotateNodeServerPasswordResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 21);
+  messageDesc(file_mistgate_admin_v1_provisioning, 32);
 
 /**
  * Owner-only, step-up protected retrieval. This procedure is deliberately not exposed as an MCP tool.
@@ -703,7 +1161,7 @@ export type RevealNodeServerPasswordRequest = Message<"mistgate.admin.v1.RevealN
  * Use `create(RevealNodeServerPasswordRequestSchema)` to create a new message.
  */
 export const RevealNodeServerPasswordRequestSchema: GenMessage<RevealNodeServerPasswordRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 22);
+  messageDesc(file_mistgate_admin_v1_provisioning, 33);
 
 /**
  * @generated from message mistgate.admin.v1.RevealNodeServerPasswordResponse
@@ -734,7 +1192,7 @@ export type RevealNodeServerPasswordResponse = Message<"mistgate.admin.v1.Reveal
  * Use `create(RevealNodeServerPasswordResponseSchema)` to create a new message.
  */
 export const RevealNodeServerPasswordResponseSchema: GenMessage<RevealNodeServerPasswordResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 23);
+  messageDesc(file_mistgate_admin_v1_provisioning, 34);
 
 /**
  * @generated from message mistgate.admin.v1.ForgetNodeServerAccessRequest
@@ -751,7 +1209,7 @@ export type ForgetNodeServerAccessRequest = Message<"mistgate.admin.v1.ForgetNod
  * Use `create(ForgetNodeServerAccessRequestSchema)` to create a new message.
  */
 export const ForgetNodeServerAccessRequestSchema: GenMessage<ForgetNodeServerAccessRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 24);
+  messageDesc(file_mistgate_admin_v1_provisioning, 35);
 
 /**
  * @generated from message mistgate.admin.v1.ForgetNodeServerAccessResponse
@@ -764,7 +1222,7 @@ export type ForgetNodeServerAccessResponse = Message<"mistgate.admin.v1.ForgetNo
  * Use `create(ForgetNodeServerAccessResponseSchema)` to create a new message.
  */
 export const ForgetNodeServerAccessResponseSchema: GenMessage<ForgetNodeServerAccessResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_provisioning, 25);
+  messageDesc(file_mistgate_admin_v1_provisioning, 36);
 
 /**
  * Owner-only SSH installation of a Mistgate node. Credentials are accepted only after the
@@ -780,6 +1238,14 @@ export const ProvisioningService: GenService<{
     methodKind: "unary";
     input: typeof GetSSHFingerprintRequestSchema;
     output: typeof GetSSHFingerprintResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProvisioningService.GetPanelSSHKey
+   */
+  getPanelSSHKey: {
+    methodKind: "unary";
+    input: typeof GetPanelSSHKeyRequestSchema;
+    output: typeof GetPanelSSHKeyResponseSchema;
   },
   /**
    * @generated from rpc mistgate.admin.v1.ProvisioningService.CheckSSH
@@ -836,6 +1302,38 @@ export const ProvisioningService: GenService<{
     methodKind: "unary";
     input: typeof ListNodeServerAccessRequestSchema;
     output: typeof ListNodeServerAccessResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProvisioningService.ListNodeServerKeys
+   */
+  listNodeServerKeys: {
+    methodKind: "unary";
+    input: typeof ListNodeServerKeysRequestSchema;
+    output: typeof ListNodeServerKeysResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProvisioningService.AddNodeServerKey
+   */
+  addNodeServerKey: {
+    methodKind: "unary";
+    input: typeof AddNodeServerKeyRequestSchema;
+    output: typeof AddNodeServerKeyResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProvisioningService.RemoveNodeServerKey
+   */
+  removeNodeServerKey: {
+    methodKind: "unary";
+    input: typeof RemoveNodeServerKeyRequestSchema;
+    output: typeof RemoveNodeServerKeyResponseSchema;
+  },
+  /**
+   * @generated from rpc mistgate.admin.v1.ProvisioningService.AttachNodeServerAccess
+   */
+  attachNodeServerAccess: {
+    methodKind: "unary";
+    input: typeof AttachNodeServerAccessRequestSchema;
+    output: typeof AttachNodeServerAccessResponseSchema;
   },
   /**
    * @generated from rpc mistgate.admin.v1.ProvisioningService.RotateNodeServerPassword

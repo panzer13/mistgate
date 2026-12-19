@@ -7,7 +7,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { T, PAGE_SECTION } from "../src/layout.mjs";
 import { NAV } from "../src/icons.mjs";
-import { LANDING } from "../src/landing.mjs";
 import { LANGS, COMPLETE } from "../src/urls.mjs";
 
 const root = join(dirname(dirname(fileURLToPath(import.meta.url))), "..");
@@ -23,24 +22,24 @@ test("the docs use the panel's colour tokens in both themes", () => {
   }
 });
 
-test("the accent is the panel's lavender", () => {
-  assert.equal(value(block(panelCss, ":root"), "accent-lavender"), "#b8acf2");
-  assert.equal(value(docsCss, "accent"), "#b8acf2");
+// the panel keeps some strings in split files; ai.ts holds one block per language
+const aiFile = readFileSync(join(root, "web/src/i18n/ai.ts"), "utf8");
+const panelStrings = (lang) => {
+  const at = aiFile.indexOf(`export const ${lang}`);
+  return readFileSync(join(root, `web/src/i18n/${lang}.ts`), "utf8") + aiFile.slice(at, aiFile.indexOf("\n};", at));
+};
+
+// the docs wear the landing's accent, not the panel's lavender: mint, and a darker green on a light page (owner, 2026-12-08)
+test("the accent is the landing's mint in both themes", () => {
+  assert.equal(value(docsCss, "accent"), "light-dark(#1c7a4c, #7dd3a0)");
+  assert.equal(value(block(panelCss, ":root"), "accent-mint"), "#7dd3a0", "the same mint as the panel's");
+  assert.ok(!/#b8acf2/i.test(docsCss.replace(/--tone-lavender[^;]*;/g, "")), "lavender is left only as a section tone");
 });
 
 test("section names match the panel's sidebar in both languages", () => {
   for (const lang of LANGS.filter((l) => COMPLETE[l])) { // zh joins when COMPLETE.zh is true: until then its wording is a placeholder
-    const i18n = readFileSync(join(root, `web/src/i18n/${lang}.ts`), "utf8");
+    const i18n = panelStrings(lang);
     for (const [id, label] of Object.entries(T[lang].sections)) assert.match(i18n, new RegExp(`"nav\\.${id}": "${label}"`), `${lang} nav.${id}`);
-  }
-});
-
-test("the home page describes each admin section in the panel's own words", () => {
-  for (const lang of LANGS.filter((l) => COMPLETE[l])) { // zh joins when COMPLETE.zh is true: until then its wording is a placeholder
-    const i18n = readFileSync(join(root, `web/src/i18n/${lang}.ts`), "utf8");
-    for (const [id, desc] of Object.entries(LANDING[lang].desc)) {
-      assert.equal(new RegExp(`"section\\.${id}\\.desc": "([^"]+)"`).exec(i18n)?.[1], desc, `${lang} section.${id}.desc`);
-    }
   }
 });
 

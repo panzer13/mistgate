@@ -5,15 +5,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { App } from "@/gen/mistgate/admin/v1/common_pb";
 import { DeviceKind } from "@/gen/mistgate/admin/v1/user_pb";
-import { WaysOfGroup } from "./groups";
 import type { DeviceN, UserN } from "./model";
 import { TelegramSection } from "./telegram-proxy";
-import { DevicesPanel } from "./user-detail";
+import { DevicesPanel } from "./user-devices";
 
 const getTelegramLinks = vi.fn();
 const issueTelegramKey = vi.fn();
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
+  instance: { encodeQr: async () => ({ qr: (await import("@/lib/qr-demo")).demoQr }) },
   users: {
     getTelegramLinks: (...a: unknown[]) => getTelegramLinks(...a),
     issueTelegramKey: (...a: unknown[]) => issueTelegramKey(...a),
@@ -69,6 +69,7 @@ const proxy = {
   links: [link({}), link({ ipv6: true, url: "tg://proxy?server=[2001:db8::7]&port=443&secret=ee00" }), link({ relay: true, via: "RU", url: "tg://proxy?server=198.51.100.20&port=8443&secret=ee00" })],
 };
 const rows = () => [...document.querySelectorAll("section li")];
+const linkRows = () => [...document.querySelectorAll(".up-tg > div")];
 
 describe("the Telegram proxy of a person", () => {
   it("off: one line and the switch, which turns it on", async () => {
@@ -85,14 +86,16 @@ describe("the Telegram proxy of a person", () => {
     await mount(<TelegramSection user={user(true)} countryOf={() => "DE"} onTurnOn={vi.fn()} onChanged={vi.fn()} />);
     expect(rows()[0]!.textContent).toContain("Telegram key");
     expect(rows()[0]!.textContent).toContain("not counted in the device limit");
-    const links = rows().slice(1);
-    expect(links.map((r) => r.querySelector("b")!.parentElement!.textContent)).toEqual(["de1", "de1IPv6", "de1via RU"]);
+    const links = linkRows();
+    expect(links.map((r) => r.querySelector("b")!.textContent)).toEqual(["de1", "de1", "de1"]);
+    expect(links.map((r) => r.querySelector("b")!.nextElementSibling!.textContent)).toEqual(["Telegram · 443", "Telegram · 443 · IPv6", "Telegram · 443 · via RU"]);
     // the link holds the key: opened, copied or scanned, never printed
     expect(links[0]!.querySelector("a")!.getAttribute("href")).toBe(proxy.links[0]!.url);
     expect(text()).not.toContain("secret=");
-    expect(links[0]!.querySelector("svg[role=img]")).toBeNull();
+    expect(document.querySelector("svg[role=img]")).toBeNull();
     await click(links[0]!.querySelector('button[aria-label="QR code"]'));
-    expect(rows()[1]!.querySelector("svg[role=img]")?.getAttribute("aria-label")).toBe("QR code of the tg:// link to de1");
+    await settle();
+    expect(document.querySelector("[role=dialog] svg[role=img]")?.getAttribute("aria-label")).toBe("QR code of the tg:// link to de1");
   });
 
   it("on without a key: issues one and shows its links", async () => {
@@ -105,7 +108,8 @@ describe("the Telegram proxy of a person", () => {
     await settle();
     expect(issueTelegramKey).toHaveBeenCalledWith({ userId: "usr_alice" });
     expect(onChanged).toHaveBeenCalled();
-    expect(rows()).toHaveLength(4);
+    expect(rows()).toHaveLength(1); // the key
+    expect(linkRows()).toHaveLength(3);
   });
 });
 
@@ -118,18 +122,5 @@ describe("the devices of a person with a Telegram key", () => {
     expect(text()).toContain("2 of 3");
     expect(text()).not.toContain("Apps without a device ID");
     expect(text()).toContain("Telegram key");
-  });
-});
-
-describe("the ways a person's group gives", () => {
-  it("lists MTProto in a Telegram row of its own, not in the subscription, which reads plainly with no app on the page", async () => {
-    const profiles = [
-      { id: "p_hy", name: "Main · 443", protocol: "hysteria2" },
-      { id: "p_tg", name: "Telegram · 443", protocol: "mtproto" },
-    ];
-    await mount(<WaysOfGroup profiles={profiles} compact />);
-    const rows = [...document.querySelectorAll(".items-start")].map((r) => r.textContent);
-    expect(rows[0]).toBe("SubscriptionMain · 443");
-    expect(rows.at(-1)).toBe("Telegram ProxyTelegram · 443");
   });
 });

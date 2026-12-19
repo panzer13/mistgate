@@ -1,9 +1,19 @@
 ---
 title: Security
 description: Who can do what in the admin, how sign-in, step-up and sessions work, how the panel hides behind a decoy site, what the data directory holds and how to get back in.
+meta:
+  About: "protection of the admin"
+  From outside: "the decoy site"
+  Vulnerabilities: "how to report, at the end of the page"
 ---
 
+- **Roles and sign-in.** Who may do what in the admin, and how sign-in, step-up and sessions work.
+- **The decoy site.** The panel hides behind a decoy site in front of everything else.
+- **Getting access back.** Access is recovered from the panel server.
+
 This page covers the protection of the admin: roles, sign-in, step-up re-authentication, sessions, the captcha, the audit log, the decoy site in front of everything, saved SSH access, the data directory, and how to recover access from the panel server. To report a vulnerability, see the end of this page.
+
+*Rights*
 
 ## Admin roles
 
@@ -16,6 +26,8 @@ The admin knows three roles. Every request is checked against the role per proce
 | Read-only | Reads: the overview, nodes, profiles (secrets masked), groups, DNS presets, subscription settings, users, events, alerts, checks, doctor reports, the Updates page. And their own account: passkeys, password, sessions. |
 
 > **Note:** Today the panel has one admin, the owner created at setup: adding a helper or a read-only admin is not possible yet. The roles already matter for [API tokens](../reference/api.md), whose profiles act as these roles.
+
+*Authentication*
 
 ## Signing in
 
@@ -38,6 +50,8 @@ In **Settings → Security** an admin manages their own sign-in:
 - Passkeys: add one (needs step-up) or remove one (needs step-up; the last way to sign in cannot be removed).
 - **Password and code**: add it as a spare way in next to the passkeys, **Change password** (needs step-up and the current password; ends the other sessions), **Re-bind the app** for a new phone (needs step-up; ends the other sessions).
 
+*Dangerous actions*
+
 ## Step-up re-authentication
 
 A stolen session cookie must not be enough to plant a passkey, remove the owner's, or change what runs on the nodes. These actions need a sign-in proof from the last 5 minutes:
@@ -51,16 +65,22 @@ A stolen session cookie must not be enough to plant a passkey, remove the owner'
 - changing, revealing or forgetting a node's saved SSH password;
 - registering, importing or deleting a WARP account;
 - saving the backup settings, testing the backup storage, creating a backup now;
-- creating or revoking an API token, approving an agent's change.
+- creating or revoking an API token, approving an agent's change;
+- deleting users.
 
 Signing in counts as a proof, so "sign in, then add a passkey" asks nothing more. Otherwise the admin shows **Confirm it is you**: use the passkey or type an authenticator code. A code for step-up must be newer than the one used to sign in (wait for the next 30-second step). Five wrong proofs lock step-up for 15 minutes. An API token never passes step-up; see [API](../reference/api.md).
 
+*Devices*
+
 ## Sessions
 
-- The session cookie is `__Host-sid`: HTTPS only, not readable by scripts, sent only to the panel itself (SameSite=Strict).
+- The separate plain HTTP listener uses `sid` without Secure; it keeps HttpOnly, SameSite=Strict and Path=/.
+- The HTTPS session cookie is `__Host-sid`: not readable by scripts, sent only to the panel itself (SameSite=Strict).
 - A session ends after 12 hours without activity, and after 30 days at most.
 - **Settings → Sessions** lists the admin's own sessions with the address and browser. **End** ends one (ending another than the current one needs step-up); **End all others** ends the rest (needs step-up).
 - Changing the password, re-binding the app and `mistgate auth reset-login` end other sessions too.
+
+*Captcha*
 
 ## Cloudflare Turnstile
 
@@ -78,6 +98,8 @@ If the check keeps everyone out (Cloudflare unreachable, wrong keys), switch it 
 mistgate auth turnstile off
 ```
 
+*Traces*
+
 ## The audit log
 
 **Settings → Audit** (owner only) lists who did what and from where, newest first.
@@ -89,6 +111,8 @@ mistgate auth turnstile off
 - Actions from the command line (`mistgate auth ...`) appear as "command line", work of the panel itself (a sign-in lockout, an automatic WARP re-registration) as "the panel itself", and a person working on their own user page as "a user on their page". Among the DNS rows: `node_dns_options` (the owner changes the presets a node offers), `link_dns_options` (the presets offered for the apps on the link change), `page_dns_choice` (a person picks a DNS for a server on their page: the person's name, the node's name and the preset, no link or address), `page_link_dns_choice` (a person picks the DNS of their apps on the link: the person's name and the preset) and `user_dns_choices_reset` (an admin resets a person's choices). See [DNS](../guide/dns.md).
 
 The panel does not prune the audit log.
+
+*From outside*
 
 ## The decoy site and the hidden admin
 
@@ -108,6 +132,8 @@ Everything on the public listener that is not the admin, a subscription or the a
 
 **Settings → Domains** shows the owner the admin address and the base of the subscription links. Both carry a secret part: do not publish them. Behind a reverse proxy, list it with `serve --trusted-proxy` so the panel sees the real client addresses (rate limits, sessions and the audit log depend on them). See [Configuration](../reference/configuration.md) for every flag.
 
+*Channel*
+
 ## How nodes reach the panel
 
 A node on a VPS connects over mutual TLS: it trusts only the panel's own CA, whose fingerprint is in the install command, and the panel trusts only the certificates it issued. A node on the link (the edge edition, or `--link-url`) talks over ordinary public TLS instead, which any certificate authority the server trusts can vouch for. Two things keep out a party in the middle that holds such a certificate:
@@ -116,6 +142,8 @@ A node on a VPS connects over mutual TLS: it trusts only the panel's own CA, who
 - Once both ends have proven their keys, every message of the session is encrypted and authenticated with keys that only the node and the panel can derive. A changed, replayed or reordered message ends the session.
 
 Both need a current agent and a current panel. An older agent with a current panel, or the reverse, works as before without them. One limit remains: a party in the middle can still present itself to a current panel as an older agent and open a plain session in the node's name. It can then read the node's settings, but it cannot change what the node runs.
+
+*Keys*
 
 ## Saved SSH access
 
@@ -126,6 +154,8 @@ A node installed over SSH keeps its SSH login in the panel: the address, the por
 - An AI agent never sees the password. For an installation through MCP the owner types it on the approval screen. An agent can ask to change it, as a plan the owner approves; the panel then generates the new password, and only the panel knows it until the owner reveals it.
 - A password change (by the owner in the install manager, or the generated one) is checked with a fresh SSH login before the panel stores the new password.
 - Retiring a node keeps its saved access, because the password may be one only the panel knows. **Forget saved access** then deletes it for good; it needs step-up.
+
+*On disk*
 
 ## The data directory
 
@@ -141,7 +171,7 @@ Everything the panel knows is in its data directory, `/var/lib/mistgate` by defa
 
 The node agent does not send VPN client IP addresses in session reports, and the panel does not store them in its live session view.
 
-The stored secrets include profile secrets and device keys, the authenticator secrets, the Turnstile secret key, WARP keys, saved SSH passwords and the R2 secret access key of the backups. The users' page passwords are not stored: they are derived from the master key. A new master key therefore changes every page password and makes every stored secret unreadable. Losing the data directory means enrolling every node again (the nodes trust the panel's CA) and giving users new links.
+The stored secrets include profile secrets and device keys, the authenticator secrets, the Turnstile secret key, WARP keys, saved SSH passwords and the R2 secret access key of the backups. The users' page passwords are not stored: they are derived from the master key, the person's link and a small number kept per person (the generation of the password), and the database holds only that number and a flag that the password was removed. A new master key therefore changes every page password and makes every stored secret unreadable. Losing the data directory means enrolling every node again (the nodes trust the panel's CA) and giving users new links.
 
 > **Danger:** A lost `master.key` cannot be replaced by a new one: put it back from a backup. `mistgate serve` and `mistgate setup` refuse to make a new key next to an existing database.
 
@@ -160,6 +190,8 @@ systemctl start mistgate
 > **Warning:** The copy holds `master.key`: whoever has it can read every secret of the panel. Keep it encrypted and off the panel server. If systemd gives the panel its key as a credential, the key is not in the directory: keep that credential with the copy, or the copy cannot be read.
 
 To restore, stop the panel, put the directory back in place (owned by the user that runs the panel, mode 0700) and start it.
+
+*From the server*
 
 ## Recovering access
 
@@ -186,6 +218,8 @@ Then sign in with the password and remove the lost passkey in **Settings → Sec
 
 **The admin address is lost:** run `mistgate setup` again. It keeps the existing settings and prints the admin URL.
 
+*Boundaries*
+
 ## What API tokens and MCP can never see
 
 API tokens and the MCP server reach the panel through the same procedures as the admin, but a token is allowed only a fixed list of them, and none of those returns a credential:
@@ -198,6 +232,14 @@ API tokens and the MCP server reach the panel through the same procedures as the
 
 A token never passes step-up, so procedures that need it are closed to tokens, except through an MCP plan the owner approved. Every token call is in the audit log. Give each script or agent the narrowest profile that works. Details: [API](../reference/api.md), [MCP](../reference/mcp.md).
 
+*Contact*
+
 ## Reporting a vulnerability
 
 Report it privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue for it. `SECURITY.md` in the repository lists what counts and what is out of scope.
+
+Where to go next:
+
+- [Your own decoy site](../guide/decoy-site.md): Replace the built-in page.
+- [Encrypted backups](backups.md): A copy of the data directory.
+- [MCP](../reference/mcp.md): What agents can reach.

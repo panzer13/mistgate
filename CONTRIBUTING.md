@@ -42,7 +42,7 @@ make gen                              # buf lint + buf generate after editing pr
 
 End-to-end tests:
 
-- `scripts/e2e-wsl.sh [--keep] [--m3 | --awg | --warp | --mihomo | --m3-only | --old-node <path>]`: the panel, a node,
+- `scripts/e2e-wsl.sh [--keep | --hold] [--m3 | --awg | --warp | --mihomo | --m3-only | --old-node <path>]`: the panel, a node,
   a real Hysteria2 client and self-update, optionally AmneziaWG clients, a fake WARP peer and a real mihomo. Runs as
   root in WSL in its own network namespace (`wsl -d Ubuntu -u root -- bash scripts/e2e-wsl.sh` from the repo root);
   needs go, curl, jq, python3 (with yaml for the tunnel steps), openssl, nft, ip, and internet access. 3 to 10 minutes.
@@ -55,6 +55,19 @@ End-to-end tests:
   reloaded in the middle of an upload; `--ssh-only` skips the traffic steps.
 - `scripts/e2e-mcp.sh [-mode listener|prefix|both] [-keep]`: API tokens and MCP against a real panel on loopback, any
   OS, no internet, about a minute.
+- `scripts/e2e-wsl.sh --censor`: the isolated private-address TSPU lab; real node probes and client measurements assert
+  `block_diagnosis` for IP/port/UDP blocks, TCP throttling, whitelist and operator-specific behavior, and a failed inbound.
+  Run before a release that changes block diagnosis or its probe evidence.
+- `scripts/e2e-wsl.sh --mcp-fleet`: starts the throwaway dev fleet, runs the full MCP read-tool sweep and no-secrets scan, then
+  tears it down. Run before each release that changes MCP tools or their read contracts.
+- `scripts/dev-fleet.sh [--netem "delay 25ms loss 0.5%"] | --down`: a throwaway panel and three node agents (de1, nl1, fi1) in
+  network namespaces on one Linux host (WSL as root), for a coding agent to run `path_probe`, `node_trace`, `path_speed` and
+  `checks_run_now` against real agents; prints the admin URL and an MCP token. See
+  [AI agents](docs/en/getting-started/ai-agents.md).
+- `scripts/bench.sh [--engines ...] [--variants ...] [--repeat 3] [--update]`: the engine benchmark suite (Hysteria2, VLESS,
+  AmneziaWG; throughput, CPU per GB, latency under load, memory, handshakes; netem variants) against
+  `internal/node/bench/baseline.json`, as root in WSL. Not run on pull requests; see
+  [Benchmarks](docs/en/reference/benchmarks/method.md#engine-benchmark-suite).
 
 Every stable tag builds a draft release in GitHub Actions; a maintainer rebuilds it from the tag on a machine with the
 offline release key and signs only binaries that rebuild byte for byte. The whole procedure:
@@ -91,6 +104,28 @@ Edit `proto/**/*.proto` first, then run `make gen` (`go tool buf lint` and `go t
 remote, so it needs internet) and commit the regenerated `gen/` and `web/src/gen/` with your change. Never edit
 generated files by hand. Changes to the agent protocol are additive: old agents must keep working.
 
+## Patched cores
+
+Four protocol cores and the RPC library are built with a patch, each through a `replace` in `go.mod` whose comment says what and why:
+
+- `third_party/connect` is Connect (`connectrpc.com/connect`) with `NewUnaryHandler` cut to what has to know the message types: upstream
+  compiled the whole handler again for every request and response struct, 15 KB of wasm for each of the panel's procedures (3.4 MB
+  in the admin Worker). The copy holds the root package only, and its `MISTGATE.md` says what is patched and how to check it.
+- `third_party/reality` and `third_party/hysteria-core` are copies of the upstream module in the repository (small trees), each
+  with a `MISTGATE.md`: the version it copies, the changes, how to move it to a new upstream version. They are also published as
+  branches `mistgate` of `github.com/Mistgate/REALITY` and `github.com/Mistgate/hysteria`; Mistgate builds from the copy.
+- Xray-core is not copied: it is 8 MB in about 1200 files, which would bury every diff and every search. Mistgate builds from
+  the public fork `github.com/Mistgate/Xray-core` (branch `mistgate`: upstream plus one commit), pinned by commit in the
+  `replace`. The fork's README says what changed and how to move it to a new upstream version.
+- MasterDnsVPN (the DNS tunnel of the node's `dnstunnel` engine, experimental) is not copied either: Mistgate builds from the public
+  fork `github.com/Mistgate/MasterDnsVPN` (branch `mistgate`: upstream plus our commits; its `MISTGATE.md` says what changed and how to
+  merge upstream), pinned by commit in the `replace`. The module is called `masterdnsvpn-go`, without a dot, as upstream names it. It
+  is imported by `internal/node/dnstunnel` (and the vendorcheck test) only, so it stays out of the panel and the Workers.
+
+`internal/vendorcheck` fails when a copy no longer matches the version `go.mod` requires, or when the Xray-core or MasterDnsVPN `replace`
+names a base other than the required version. After any bump of one of these cores, run `go test ./internal/vendorcheck/` and, for Xray,
+`go test -race ./internal/node/vless/` (the Vision race the fork fixes is what kept that package out of CI's race job).
+
 ## Conventions
 
 - Code comments and identifiers are in English.
@@ -106,5 +141,46 @@ generated files by hand. Changes to the agent protocol are additive: old agents 
 
 ## License
 
-By contributing you agree that your contribution is licensed under the [GNU AGPL v3.0 only](LICENSE), like the rest
-of the project.
+Mistgate is published under the [GNU AGPL v3.0 only](LICENSE). Before your first pull request is merged, sign the
+[Contributor License Agreement](CLA.md): you keep the copyright in your work and give the project a licence to use it,
+including under other licences later. A bot comments on your pull request with the link; you sign by replying with the
+sentence it gives, once for all your contributions.
+
+How the check works, for contributors and for maintainers:
+
+- The required status is `cla`. It covers whoever opened the pull request, the author of every commit and its committer
+  (GitHub's own web-flow account as committer is not counted). The opener is included because the author of a commit is
+  only an email anyone can write: posing as somebody who signed takes signing yourself. A commit whose author or committer
+  email is not linked to a GitHub account cannot be signed for: add the email to your account or commit with a linked
+  one, then push again.
+- To sign, reply on the pull request with exactly `I have read the CLA Document and I hereby sign the CLA` and nothing
+  else (white space around it and a closing full stop do not matter). Only the comment of a person who wrote or committed
+  one of the commits, or opened the pull request, counts; it is recorded by GitHub account id in `signatures/cla.json`
+  on the `cla-signatures` branch.
+- Reply `recheck` to run the check again, for example after you have fixed an email. A first-time contributor's check
+  waits for a maintainer to approve the workflow run; `recheck` starts it without that.
+- The maintainers and bots who need not sign are the logins in the repository variable `CLA_ALLOWLIST` (comma-separated,
+  exact names, no wildcards). A bot that is not listed is blocked: a bot cannot sign.
+- The code is `tools/cla` (Go, standard library only); the workflows are `cla-request.yml` and `cla.yml`. The check runs
+  from the default branch on `workflow_run` and `issue_comment`, never checks out the pull request and does not use
+  `pull_request_target`.
+
+## CI runner budget
+
+The hourly runner-budget workflow counts completed jobs across both repositories and routes `race` and `go` using
+`RUNNER_RACE` and `RUNNER_GO`, and the client's `service-macos` job using `RUNNER_MACOS` (Avrea, then GitHub's `macos-latest`;
+Blacksmith bills a macOS minute as 20, so it is left out of that order). Add a fine-grained PAT as the `RUNNER_BUDGET_TOKEN` secret in this repository with
+Actions read and Variables read/write on both repositories. Until then the budget workflow skips. `go` never uses
+Avrea because its kernel lacks modules required by the tests. GitHub-hosted runners are the fallback.
+
+The settings are repository variables on this repository: `RUNNER_BUDGET_REPOS` (comma-separated owner/repo list),
+`RUNNER_LIMIT_AVREA`, `RUNNER_LIMIT_BLACKSMITH` (both default 3000), `RUNNER_THRESHOLD` (default 0.9),
+`RUNNER_MULTIPLIER_AVREA` (default 1), `RUNNER_ORDER_RACE` (default `avrea,blacksmith,github`) and
+`RUNNER_ORDER_GO` (default `blacksmith,github`). `RUNNER_LABEL_<JOB>_<PROVIDER>` overrides a label. Monthly state
+is stored in `RUNNER_BUDGET_STATE`; do not edit it unless intentionally resetting accounting. Blacksmith uses
+whole minutes per job multiplied by vCPUs / 2. The calculation is an estimate, not the provider billing statement:
+runs are listed by creation time from 48 hours before the last check, so a re-run of an older run is not counted (the
+90% threshold leaves room for that).
+
+To force a runner temporarily, set `RUNNER_RACE` or `RUNNER_GO` in each repository's Actions variables. The next
+hourly run replaces it; to make the choice persist, change the corresponding `RUNNER_ORDER_*` (and label if needed).

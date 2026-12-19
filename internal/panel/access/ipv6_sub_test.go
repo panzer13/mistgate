@@ -227,9 +227,9 @@ func TestNoIPv6TwinWithoutAUsableEntry(t *testing.T) {
 	}
 }
 
-// The static AmneziaWG keys keep the address they were issued with, whatever the entry says; only the Mihomo proxy of AmneziaWG,
-// which refreshes with the subscription, goes to the IPv6 address too.
-func TestIPv6EntryLeavesAmneziaWGKeysAlone(t *testing.T) {
+// A link device that gets an AmneziaWG IPv6 twin uses a separate key and tunnel address; a static device's direct config keeps its
+// direct endpoint and its IPv6 config is a separate one.
+func TestIPv6EntryUsesSeparateAmneziaWGKeyForMihomo(t *testing.T) {
 	f := newRelayFix(t)
 	f.entry("nod_de1", entryAddr)
 	awg := must(f.s.CreateProfile(f.ctx, req(&adminv1.CreateProfileRequest{Protocol: "awg", Name: "awg31"}))).Msg.Profile
@@ -239,24 +239,28 @@ func TestIPv6EntryLeavesAmneziaWGKeysAlone(t *testing.T) {
 
 	// the Mihomo subscription: the proxy and its IPv6 twin, in the same order as the servers
 	m := must(f.s.SubscriptionWith(f.ctx, token, SubOptions{Format: plugin.FormatMihomo, NoPageData: true}))
-	if len(m.Lines) != 2 || !strings.Contains(m.Lines[0], "de1.example.com") || strings.Contains(m.Lines[0], entryAddr) ||
+	if len(m.Lines) != 2 || len(m.Servers) != 2 || !strings.Contains(m.Lines[0], "de1.example.com") || strings.Contains(m.Lines[0], entryAddr) ||
 		!strings.Contains(m.Lines[1], `server: "`+entryAddr+`"`) || m.Servers[1].Mark != MarkIPv6 {
 		t.Fatalf("Mihomo AmneziaWG proxies:\n%s", strings.Join(m.Lines, "\n"))
 	}
-	// the key (.conf and vpn://) of the device: the node's own address
-	d := must(f.s.CreateAwgDevice(f.ctx, req(&adminv1.CreateAwgDeviceRequest{UserId: u.Id, ProfileId: awg.Id, Platform: "ios", Label: "phone"}))).Msg
-	if len(d.Configs) == 0 {
-		t.Fatal("no key was made")
+	if m.Servers[0].PathKey != "direct" || m.Servers[1].PathKey != "ipv6" ||
+		awgPrivateKey(t, m.Lines[0]) == awgPrivateKey(t, m.Lines[1]) || awgTunnelAddress(t, m.Lines[0]) == awgTunnelAddress(t, m.Lines[1]) {
+		t.Fatalf("Mihomo direct and IPv6 paths must have different private keys and tunnel addresses:\n%s", strings.Join(m.Lines, "\n"))
 	}
-	for _, c := range d.Configs {
-		for _, text := range []string{c.Conf, c.VpnKey} {
-			if strings.Contains(text, entryAddr) || strings.Contains(text, "2001:db8") {
-				t.Errorf("a static key carries the IPv6 entry: %s", text)
-			}
+	// the key (.conf and vpn://) of the device: the direct config goes to the node's own address, the IPv6 one (a key of its own,
+	// see awg_static_ipv6_test.go) to the entry
+	d := must(f.s.CreateAwgDevice(f.ctx, req(&adminv1.CreateAwgDeviceRequest{UserId: u.Id, ProfileId: awg.Id, Platform: "ios", Label: "phone"}))).Msg
+	if len(d.Configs) != 2 || d.Configs[0].Ipv6 || !d.Configs[1].Ipv6 {
+		t.Fatalf("configs = %+v; want the direct one, then the IPv6 one", d.Configs)
+	}
+	direct, v6 := d.Configs[0], d.Configs[1]
+	for _, text := range []string{direct.Conf, direct.VpnKey} {
+		if strings.Contains(text, entryAddr) || strings.Contains(text, "2001:db8") {
+			t.Errorf("the direct static key carries the IPv6 entry: %s", text)
 		}
-		if !strings.Contains(c.Conf, "Endpoint = de1.example.com:") {
-			t.Errorf(".conf endpoint: %s", c.Conf)
-		}
+	}
+	if !strings.Contains(direct.Conf, "Endpoint = de1.example.com:") || !strings.Contains(v6.Conf, "Endpoint = "+entryBracket+":") {
+		t.Errorf(".conf endpoints: direct %s, IPv6 %s", direct.Conf, v6.Conf)
 	}
 }
 
@@ -292,5 +296,59 @@ func TestIPv6TwinAndRelayTwinOfOneServer(t *testing.T) {
 		if len(m.Lines) != 3 || !strings.Contains(m.Lines[1], entryAddr) || !strings.Contains(m.Lines[2], "fi1.example.com") || strings.Contains(m.Lines[2], "2001:db8") {
 			t.Errorf("%s:\n%s", format, strings.Join(m.Lines, "\n"))
 		}
+	}
+}
+
+func TestHiddenDirectServerKeepsIPv6AndRelayTwinsInEveryFormat(t *testing.T) {
+	f := newTwinFix(t)
+	f.entry("nod_de1", entryAddr)
+	in := f.inbound(f.vlessWith("vless", "{\"transport\":\"tcp\",\"reality\":{\"target\":\"www.example.org:443\"}}").Id, "nod_de1")
+	r := must(f.create(in.Id, "nod_fi1", 8443))
+	f.switchOn(r.Id)
+	group := f.group("g", in.ProfileId)
+	userID := f.user("alice", group, nil).User.Id
+	token := f.tokenOf(userID)
+	must(f.s.UpdateInbound(f.ctx, req(&adminv1.UpdateInboundRequest{InboundId: in.Id, DirectInSubscriptions: new(false)})))
+
+	for _, format := range linkFormats {
+		v := f.twinView(token, format)
+		if len(v.Servers) != 2 || len(v.Lines) != 2 || v.Servers[0].Mark != MarkIPv6 || v.Servers[1].Mark != "via:FI" {
+			t.Errorf("%s: servers=%+v lines=%q", format, v.Servers, v.Lines)
+			continue
+		}
+		if strings.Contains(strings.Join(v.Lines, "\n"), "de1.example.com") ||
+			!strings.Contains(v.Lines[0], entryAddr) || !strings.Contains(v.Lines[1], "fi1.example.com") {
+			t.Errorf("%s leaked the direct server or lost a twin:\n%s", format, strings.Join(v.Lines, "\n"))
+		}
+	}
+
+	page := must(f.s.SubscriptionWith(f.ctx, token, SubOptions{Format: plugin.FormatURIList, NoTouch: true}))
+	if len(page.Nodes) != 1 || len(page.Nodes[0].Conns) != 2 ||
+		!page.Nodes[0].Conns[0].IPv6 || page.Nodes[0].Conns[0].Relay ||
+		!page.Nodes[0].Conns[1].Relay || page.Nodes[0].Conns[1].Server != 1 {
+		t.Errorf("the page did not keep only the IPv6 and relay ways in matching order: %+v", page.Nodes)
+	}
+	preview, _, err := f.s.PreviewSubscription(f.ctx, userID)
+	if err != nil || len(preview.Servers) != 2 || preview.Servers[0].Mark != MarkIPv6 || preview.Servers[1].Mark != "via:FI" {
+		t.Errorf("admin subscription preview: servers=%+v err=%v", preview.Servers, err)
+	}
+}
+
+func TestHiddenCDNServerHasNoPlainEntryInAnyFormat(t *testing.T) {
+	f := newRelayFix(t)
+	p := f.vlessWith("cdn", "{\"security\":\"tls\",\"transport\":\"ws\",\"tls_mode\":\"acme_domain\",\"sni\":\"origin.example.com\",\"cdn\":{\"host\":\"cdn.example.org\",\"port\":443},\"ws\":{\"path\":\"/ws\",\"host\":\"\"}}")
+	in := f.inbound(p.Id, "nod_de1")
+	token := f.tokenOf(f.user("alice", f.group("g", p.Id), nil).User.Id)
+	must(f.s.UpdateInbound(f.ctx, req(&adminv1.UpdateInboundRequest{InboundId: in.Id, DirectInSubscriptions: new(false)})))
+
+	for _, format := range linkFormats {
+		v := f.twinView(token, format)
+		if len(v.Servers) != 0 || len(v.Lines) != 0 {
+			t.Errorf("%s rendered a hidden CDN server: servers=%+v lines=%q", format, v.Servers, v.Lines)
+		}
+	}
+	page := must(f.s.SubscriptionWith(f.ctx, token, SubOptions{Format: plugin.FormatURIList, NoTouch: true}))
+	if len(page.Nodes) != 0 {
+		t.Errorf("the page kept a hidden CDN connection: %+v", page.Nodes)
 	}
 }

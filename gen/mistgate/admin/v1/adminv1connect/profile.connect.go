@@ -39,6 +39,9 @@ const (
 	// ProfileServiceListProfilesProcedure is the fully-qualified name of the ProfileService's
 	// ListProfiles RPC.
 	ProfileServiceListProfilesProcedure = "/mistgate.admin.v1.ProfileService/ListProfiles"
+	// ProfileServiceSetProfileOrderProcedure is the fully-qualified name of the ProfileService's
+	// SetProfileOrder RPC.
+	ProfileServiceSetProfileOrderProcedure = "/mistgate.admin.v1.ProfileService/SetProfileOrder"
 	// ProfileServiceGetProfileProcedure is the fully-qualified name of the ProfileService's GetProfile
 	// RPC.
 	ProfileServiceGetProfileProcedure = "/mistgate.admin.v1.ProfileService/GetProfile"
@@ -63,9 +66,15 @@ const (
 	// ProfileServiceDeleteInboundProcedure is the fully-qualified name of the ProfileService's
 	// DeleteInbound RPC.
 	ProfileServiceDeleteInboundProcedure = "/mistgate.admin.v1.ProfileService/DeleteInbound"
+	// ProfileServiceRemoveProfileFromNodesProcedure is the fully-qualified name of the ProfileService's
+	// RemoveProfileFromNodes RPC.
+	ProfileServiceRemoveProfileFromNodesProcedure = "/mistgate.admin.v1.ProfileService/RemoveProfileFromNodes"
 	// ProfileServiceTwinProfileProcedure is the fully-qualified name of the ProfileService's
 	// TwinProfile RPC.
 	ProfileServiceTwinProfileProcedure = "/mistgate.admin.v1.ProfileService/TwinProfile"
+	// ProfileServiceGetDnsTunnelRecordsProcedure is the fully-qualified name of the ProfileService's
+	// GetDnsTunnelRecords RPC.
+	ProfileServiceGetDnsTunnelRecordsProcedure = "/mistgate.admin.v1.ProfileService/GetDnsTunnelRecords"
 )
 
 // ProfileServiceClient is a client for the mistgate.admin.v1.ProfileService service.
@@ -74,6 +83,7 @@ type ProfileServiceClient interface {
 	// caches it.
 	ListProtocols(context.Context, *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error)
 	ListProfiles(context.Context, *connect.Request[v1.ListProfilesRequest]) (*connect.Response[v1.ListProfilesResponse], error)
+	SetProfileOrder(context.Context, *connect.Request[v1.SetProfileOrderRequest]) (*connect.Response[v1.SetProfileOrderResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
 	// Validates, stores, returns the profile. Settings missing from settings_json take the plugin default
 	// (including generated secrets).
@@ -92,12 +102,24 @@ type ProfileServiceClient interface {
 	UpdateInbound(context.Context, *connect.Request[v1.UpdateInboundRequest]) (*connect.Response[v1.UpdateInboundResponse], error)
 	// Remove the profile from the node; its users lose this endpoint.
 	DeleteInbound(context.Context, *connect.Request[v1.DeleteInboundRequest]) (*connect.Response[v1.DeleteInboundResponse], error)
+	// Remove the profile from several nodes at once, optionally deleting the profile in the same step. One transaction on the
+	// panel: the inbounds are gone together or not at all, and a node that is offline drops the profile when it connects
+	// again (the desired state is read from the panel). A node of the list that does not carry the profile is skipped, so a
+	// repeated call is harmless. With delete_profile the list must cover every node the profile is on, else FAILED_PRECONDITION
+	// "profile_deployed" names those left and nothing changes. Owner only.
+	RemoveProfileFromNodes(context.Context, *connect.Request[v1.RemoveProfileFromNodesRequest]) (*connect.Response[v1.RemoveProfileFromNodesResponse], error)
 	// "The same server with and without WARP": a twin of a profile whose exit is flipped (direct <-> WARP). Same
 	// protocol and settings, the name with " · WARP" added or removed, a port that is free on every node, fresh secrets
 	// (and, for AmneziaWG, its own client network), no port hopping. It goes on the nodes and into the groups the
 	// profile is in; one failing step undoes the others. With dry_run nothing changes: the answer is the plan the
 	// confirmation window shows. Owner only, like the CreateProfile / CreateInbound it stands for.
 	TwinProfile(context.Context, *connect.Request[v1.TwinProfileRequest]) (*connect.Response[v1.TwinProfileResponse], error)
+	// The two DNS records the owner adds at the registrar so that the zone of a DNS tunnel inbound (protocol "dnstunnel", experimental)
+	// is answered by its node: the zone's NS record and the A record of the name server. With check = true the public DNS is asked
+	// what it holds now, and each record gets a state (see DnsTunnelRecord) and the answer a verdict; the lookups are made by the
+	// panel, from the panel, through public resolvers, and change nothing. A read: any signed-in admin. INVALID_ARGUMENT
+	// "not_dnstunnel" for an inbound of another protocol; NOT_FOUND for an unknown inbound.
+	GetDnsTunnelRecords(context.Context, *connect.Request[v1.GetDnsTunnelRecordsRequest]) (*connect.Response[v1.GetDnsTunnelRecordsResponse], error)
 }
 
 // NewProfileServiceClient constructs a client for the mistgate.admin.v1.ProfileService service. By
@@ -121,6 +143,12 @@ func NewProfileServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+ProfileServiceListProfilesProcedure,
 			connect.WithSchema(profileServiceMethods.ByName("ListProfiles")),
+			connect.WithClientOptions(opts...),
+		),
+		setProfileOrder: connect.NewClient[v1.SetProfileOrderRequest, v1.SetProfileOrderResponse](
+			httpClient,
+			baseURL+ProfileServiceSetProfileOrderProcedure,
+			connect.WithSchema(profileServiceMethods.ByName("SetProfileOrder")),
 			connect.WithClientOptions(opts...),
 		),
 		getProfile: connect.NewClient[v1.GetProfileRequest, v1.GetProfileResponse](
@@ -171,10 +199,22 @@ func NewProfileServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(profileServiceMethods.ByName("DeleteInbound")),
 			connect.WithClientOptions(opts...),
 		),
+		removeProfileFromNodes: connect.NewClient[v1.RemoveProfileFromNodesRequest, v1.RemoveProfileFromNodesResponse](
+			httpClient,
+			baseURL+ProfileServiceRemoveProfileFromNodesProcedure,
+			connect.WithSchema(profileServiceMethods.ByName("RemoveProfileFromNodes")),
+			connect.WithClientOptions(opts...),
+		),
 		twinProfile: connect.NewClient[v1.TwinProfileRequest, v1.TwinProfileResponse](
 			httpClient,
 			baseURL+ProfileServiceTwinProfileProcedure,
 			connect.WithSchema(profileServiceMethods.ByName("TwinProfile")),
+			connect.WithClientOptions(opts...),
+		),
+		getDnsTunnelRecords: connect.NewClient[v1.GetDnsTunnelRecordsRequest, v1.GetDnsTunnelRecordsResponse](
+			httpClient,
+			baseURL+ProfileServiceGetDnsTunnelRecordsProcedure,
+			connect.WithSchema(profileServiceMethods.ByName("GetDnsTunnelRecords")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -182,17 +222,20 @@ func NewProfileServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // profileServiceClient implements ProfileServiceClient.
 type profileServiceClient struct {
-	listProtocols  *connect.Client[v1.ListProtocolsRequest, v1.ListProtocolsResponse]
-	listProfiles   *connect.Client[v1.ListProfilesRequest, v1.ListProfilesResponse]
-	getProfile     *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
-	createProfile  *connect.Client[v1.CreateProfileRequest, v1.CreateProfileResponse]
-	updateProfile  *connect.Client[v1.UpdateProfileRequest, v1.UpdateProfileResponse]
-	previewProfile *connect.Client[v1.PreviewProfileRequest, v1.PreviewProfileResponse]
-	deleteProfile  *connect.Client[v1.DeleteProfileRequest, v1.DeleteProfileResponse]
-	createInbound  *connect.Client[v1.CreateInboundRequest, v1.CreateInboundResponse]
-	updateInbound  *connect.Client[v1.UpdateInboundRequest, v1.UpdateInboundResponse]
-	deleteInbound  *connect.Client[v1.DeleteInboundRequest, v1.DeleteInboundResponse]
-	twinProfile    *connect.Client[v1.TwinProfileRequest, v1.TwinProfileResponse]
+	listProtocols          *connect.Client[v1.ListProtocolsRequest, v1.ListProtocolsResponse]
+	listProfiles           *connect.Client[v1.ListProfilesRequest, v1.ListProfilesResponse]
+	setProfileOrder        *connect.Client[v1.SetProfileOrderRequest, v1.SetProfileOrderResponse]
+	getProfile             *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
+	createProfile          *connect.Client[v1.CreateProfileRequest, v1.CreateProfileResponse]
+	updateProfile          *connect.Client[v1.UpdateProfileRequest, v1.UpdateProfileResponse]
+	previewProfile         *connect.Client[v1.PreviewProfileRequest, v1.PreviewProfileResponse]
+	deleteProfile          *connect.Client[v1.DeleteProfileRequest, v1.DeleteProfileResponse]
+	createInbound          *connect.Client[v1.CreateInboundRequest, v1.CreateInboundResponse]
+	updateInbound          *connect.Client[v1.UpdateInboundRequest, v1.UpdateInboundResponse]
+	deleteInbound          *connect.Client[v1.DeleteInboundRequest, v1.DeleteInboundResponse]
+	removeProfileFromNodes *connect.Client[v1.RemoveProfileFromNodesRequest, v1.RemoveProfileFromNodesResponse]
+	twinProfile            *connect.Client[v1.TwinProfileRequest, v1.TwinProfileResponse]
+	getDnsTunnelRecords    *connect.Client[v1.GetDnsTunnelRecordsRequest, v1.GetDnsTunnelRecordsResponse]
 }
 
 // ListProtocols calls mistgate.admin.v1.ProfileService.ListProtocols.
@@ -203,6 +246,11 @@ func (c *profileServiceClient) ListProtocols(ctx context.Context, req *connect.R
 // ListProfiles calls mistgate.admin.v1.ProfileService.ListProfiles.
 func (c *profileServiceClient) ListProfiles(ctx context.Context, req *connect.Request[v1.ListProfilesRequest]) (*connect.Response[v1.ListProfilesResponse], error) {
 	return c.listProfiles.CallUnary(ctx, req)
+}
+
+// SetProfileOrder calls mistgate.admin.v1.ProfileService.SetProfileOrder.
+func (c *profileServiceClient) SetProfileOrder(ctx context.Context, req *connect.Request[v1.SetProfileOrderRequest]) (*connect.Response[v1.SetProfileOrderResponse], error) {
+	return c.setProfileOrder.CallUnary(ctx, req)
 }
 
 // GetProfile calls mistgate.admin.v1.ProfileService.GetProfile.
@@ -245,9 +293,19 @@ func (c *profileServiceClient) DeleteInbound(ctx context.Context, req *connect.R
 	return c.deleteInbound.CallUnary(ctx, req)
 }
 
+// RemoveProfileFromNodes calls mistgate.admin.v1.ProfileService.RemoveProfileFromNodes.
+func (c *profileServiceClient) RemoveProfileFromNodes(ctx context.Context, req *connect.Request[v1.RemoveProfileFromNodesRequest]) (*connect.Response[v1.RemoveProfileFromNodesResponse], error) {
+	return c.removeProfileFromNodes.CallUnary(ctx, req)
+}
+
 // TwinProfile calls mistgate.admin.v1.ProfileService.TwinProfile.
 func (c *profileServiceClient) TwinProfile(ctx context.Context, req *connect.Request[v1.TwinProfileRequest]) (*connect.Response[v1.TwinProfileResponse], error) {
 	return c.twinProfile.CallUnary(ctx, req)
+}
+
+// GetDnsTunnelRecords calls mistgate.admin.v1.ProfileService.GetDnsTunnelRecords.
+func (c *profileServiceClient) GetDnsTunnelRecords(ctx context.Context, req *connect.Request[v1.GetDnsTunnelRecordsRequest]) (*connect.Response[v1.GetDnsTunnelRecordsResponse], error) {
+	return c.getDnsTunnelRecords.CallUnary(ctx, req)
 }
 
 // ProfileServiceHandler is an implementation of the mistgate.admin.v1.ProfileService service.
@@ -256,6 +314,7 @@ type ProfileServiceHandler interface {
 	// caches it.
 	ListProtocols(context.Context, *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error)
 	ListProfiles(context.Context, *connect.Request[v1.ListProfilesRequest]) (*connect.Response[v1.ListProfilesResponse], error)
+	SetProfileOrder(context.Context, *connect.Request[v1.SetProfileOrderRequest]) (*connect.Response[v1.SetProfileOrderResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
 	// Validates, stores, returns the profile. Settings missing from settings_json take the plugin default
 	// (including generated secrets).
@@ -274,12 +333,24 @@ type ProfileServiceHandler interface {
 	UpdateInbound(context.Context, *connect.Request[v1.UpdateInboundRequest]) (*connect.Response[v1.UpdateInboundResponse], error)
 	// Remove the profile from the node; its users lose this endpoint.
 	DeleteInbound(context.Context, *connect.Request[v1.DeleteInboundRequest]) (*connect.Response[v1.DeleteInboundResponse], error)
+	// Remove the profile from several nodes at once, optionally deleting the profile in the same step. One transaction on the
+	// panel: the inbounds are gone together or not at all, and a node that is offline drops the profile when it connects
+	// again (the desired state is read from the panel). A node of the list that does not carry the profile is skipped, so a
+	// repeated call is harmless. With delete_profile the list must cover every node the profile is on, else FAILED_PRECONDITION
+	// "profile_deployed" names those left and nothing changes. Owner only.
+	RemoveProfileFromNodes(context.Context, *connect.Request[v1.RemoveProfileFromNodesRequest]) (*connect.Response[v1.RemoveProfileFromNodesResponse], error)
 	// "The same server with and without WARP": a twin of a profile whose exit is flipped (direct <-> WARP). Same
 	// protocol and settings, the name with " · WARP" added or removed, a port that is free on every node, fresh secrets
 	// (and, for AmneziaWG, its own client network), no port hopping. It goes on the nodes and into the groups the
 	// profile is in; one failing step undoes the others. With dry_run nothing changes: the answer is the plan the
 	// confirmation window shows. Owner only, like the CreateProfile / CreateInbound it stands for.
 	TwinProfile(context.Context, *connect.Request[v1.TwinProfileRequest]) (*connect.Response[v1.TwinProfileResponse], error)
+	// The two DNS records the owner adds at the registrar so that the zone of a DNS tunnel inbound (protocol "dnstunnel", experimental)
+	// is answered by its node: the zone's NS record and the A record of the name server. With check = true the public DNS is asked
+	// what it holds now, and each record gets a state (see DnsTunnelRecord) and the answer a verdict; the lookups are made by the
+	// panel, from the panel, through public resolvers, and change nothing. A read: any signed-in admin. INVALID_ARGUMENT
+	// "not_dnstunnel" for an inbound of another protocol; NOT_FOUND for an unknown inbound.
+	GetDnsTunnelRecords(context.Context, *connect.Request[v1.GetDnsTunnelRecordsRequest]) (*connect.Response[v1.GetDnsTunnelRecordsResponse], error)
 }
 
 // NewProfileServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -299,6 +370,12 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 		ProfileServiceListProfilesProcedure,
 		svc.ListProfiles,
 		connect.WithSchema(profileServiceMethods.ByName("ListProfiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	profileServiceSetProfileOrderHandler := connect.NewUnaryHandler(
+		ProfileServiceSetProfileOrderProcedure,
+		svc.SetProfileOrder,
+		connect.WithSchema(profileServiceMethods.ByName("SetProfileOrder")),
 		connect.WithHandlerOptions(opts...),
 	)
 	profileServiceGetProfileHandler := connect.NewUnaryHandler(
@@ -349,10 +426,22 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 		connect.WithSchema(profileServiceMethods.ByName("DeleteInbound")),
 		connect.WithHandlerOptions(opts...),
 	)
+	profileServiceRemoveProfileFromNodesHandler := connect.NewUnaryHandler(
+		ProfileServiceRemoveProfileFromNodesProcedure,
+		svc.RemoveProfileFromNodes,
+		connect.WithSchema(profileServiceMethods.ByName("RemoveProfileFromNodes")),
+		connect.WithHandlerOptions(opts...),
+	)
 	profileServiceTwinProfileHandler := connect.NewUnaryHandler(
 		ProfileServiceTwinProfileProcedure,
 		svc.TwinProfile,
 		connect.WithSchema(profileServiceMethods.ByName("TwinProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	profileServiceGetDnsTunnelRecordsHandler := connect.NewUnaryHandler(
+		ProfileServiceGetDnsTunnelRecordsProcedure,
+		svc.GetDnsTunnelRecords,
+		connect.WithSchema(profileServiceMethods.ByName("GetDnsTunnelRecords")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/mistgate.admin.v1.ProfileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -361,6 +450,8 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 			profileServiceListProtocolsHandler.ServeHTTP(w, r)
 		case ProfileServiceListProfilesProcedure:
 			profileServiceListProfilesHandler.ServeHTTP(w, r)
+		case ProfileServiceSetProfileOrderProcedure:
+			profileServiceSetProfileOrderHandler.ServeHTTP(w, r)
 		case ProfileServiceGetProfileProcedure:
 			profileServiceGetProfileHandler.ServeHTTP(w, r)
 		case ProfileServiceCreateProfileProcedure:
@@ -377,8 +468,12 @@ func NewProfileServiceHandler(svc ProfileServiceHandler, opts ...connect.Handler
 			profileServiceUpdateInboundHandler.ServeHTTP(w, r)
 		case ProfileServiceDeleteInboundProcedure:
 			profileServiceDeleteInboundHandler.ServeHTTP(w, r)
+		case ProfileServiceRemoveProfileFromNodesProcedure:
+			profileServiceRemoveProfileFromNodesHandler.ServeHTTP(w, r)
 		case ProfileServiceTwinProfileProcedure:
 			profileServiceTwinProfileHandler.ServeHTTP(w, r)
+		case ProfileServiceGetDnsTunnelRecordsProcedure:
+			profileServiceGetDnsTunnelRecordsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -394,6 +489,10 @@ func (UnimplementedProfileServiceHandler) ListProtocols(context.Context, *connec
 
 func (UnimplementedProfileServiceHandler) ListProfiles(context.Context, *connect.Request[v1.ListProfilesRequest]) (*connect.Response[v1.ListProfilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.ListProfiles is not implemented"))
+}
+
+func (UnimplementedProfileServiceHandler) SetProfileOrder(context.Context, *connect.Request[v1.SetProfileOrderRequest]) (*connect.Response[v1.SetProfileOrderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.SetProfileOrder is not implemented"))
 }
 
 func (UnimplementedProfileServiceHandler) GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error) {
@@ -428,6 +527,14 @@ func (UnimplementedProfileServiceHandler) DeleteInbound(context.Context, *connec
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.DeleteInbound is not implemented"))
 }
 
+func (UnimplementedProfileServiceHandler) RemoveProfileFromNodes(context.Context, *connect.Request[v1.RemoveProfileFromNodesRequest]) (*connect.Response[v1.RemoveProfileFromNodesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.RemoveProfileFromNodes is not implemented"))
+}
+
 func (UnimplementedProfileServiceHandler) TwinProfile(context.Context, *connect.Request[v1.TwinProfileRequest]) (*connect.Response[v1.TwinProfileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.TwinProfile is not implemented"))
+}
+
+func (UnimplementedProfileServiceHandler) GetDnsTunnelRecords(context.Context, *connect.Request[v1.GetDnsTunnelRecordsRequest]) (*connect.Response[v1.GetDnsTunnelRecordsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ProfileService.GetDnsTunnelRecords is not implemented"))
 }

@@ -41,9 +41,10 @@ type NodeRow struct {
 	RetiredAt                                                 time.Time
 	// From the last Hello: Hello.built, Hello.capabilities and Hello.last_update as JSON
 	// ("" = never reported; see LastUpdateRow).
-	AgentBuilt     int64
-	AgentCaps      []string
-	LastUpdateJSON string
+	AgentBuilt       int64
+	AgentCaps        []string
+	LastUpdateJSON   string
+	NetworksDBSHA256 string
 	// AwgBackend is the node setting "auto" | "kernel" | "userspace" (migration 00014), sent to agents that list awg/1.
 	AwgBackend string
 	// AwgPrepareJSON is the state of the automatic kernel-module build (migration 00019, see AwgPrepareRow); "" = never asked.
@@ -60,6 +61,21 @@ type NodeRow struct {
 	// IPv6Entry is the address of the IPv6 entry (migration 00086): the node's "· IPv6" server in subscriptions connects to it;
 	// "" = off. IPv6JSON is the document around it (IPv6State, ipv6_entry.go).
 	IPv6Entry, IPv6JSON string
+	// PublicLabel is the short text the owner shows people in the Mistgate app next to the server (migration 00129); "" = none.
+	PublicLabel string
+	// LinkSealed is set once the node opened a sealed link session (migration 00134); a plain one is refused after that.
+	LinkSealed bool
+	// BridgePort is the TCP port of the node's site that the bridge of a reverse relay arrives at when the node is an entry; 0 = 443
+	// on the node's own site. BridgePath is the random path of the bridge ("" until the first reverse relay of the entry; migration
+	// 00141). It is the panel's: it goes to the two agents of a pair and nowhere else.
+	BridgePort uint16
+	BridgePath string
+	// DecoySiteID is the library site this node serves in mode "own" ("" = none; migration 00143). DecoyBundleHash follows the site's
+	// current version while it is set.
+	DecoySiteID string
+	// Share is how a new node is handed out to groups: an input of CreateEnrollment only (read it with NodeShares). The zero
+	// value decides by whether the node is the panel's first.
+	Share NodeShareChoice
 }
 
 const nodeCols = `id, name, address, country_code, location, provider, notes, dns_resolvers,
@@ -67,7 +83,7 @@ const nodeCols = `id, name, address, country_code, location, provider, notes, dn
 	boot_at, last_seen_at, last_connected_at, last_disconnected_at, agent_instance_id, last_seq,
 	desired_revision, desired_hash, applied_revision, applied_hash, created_at, retired_at,
 	agent_built, agent_caps, last_update_json, awg_backend, awg_prepare_json, torrent_blocker_enabled, bandwidth_mbps, client_ipv6,
-	decoy_mode, decoy_bundle_hash, decoy_agent_mode, decoy_agent_hash, ipv6_entry, ipv6_json`
+	decoy_mode, decoy_bundle_hash, decoy_agent_mode, decoy_agent_hash, ipv6_entry, ipv6_json, networks_db_sha256, public_label, link_sealed, bridge_port, bridge_path, decoy_site_id`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -77,14 +93,14 @@ func scanNode(r rowScanner) (NodeRow, error) {
 	var serial sql.NullString
 	var boot, seen, conn, disc, created int64
 	var retired sql.NullInt64
-	var lastSeq, desRev, appRev int64
+	var lastSeq, desRev, appRev, bridgePort int64
 	var caps string
 	err := r.Scan(&n.ID, &n.Name, &n.Address, &n.CountryCode, &n.Location, &n.Provider, &n.Notes, &dns,
 		&n.LivenessTimeoutS, &n.ApplyTimeoutS, &n.DialTimeoutS, &n.State, &serial, &n.AgentVersion, &n.APIVersion,
 		&boot, &seen, &conn, &disc, &n.AgentInstanceID, &lastSeq,
 		&desRev, &n.DesiredHash, &appRev, &n.AppliedHash, &created, &retired,
 		&n.AgentBuilt, &caps, &n.LastUpdateJSON, &n.AwgBackend, &n.AwgPrepareJSON, &n.TorrentBlockerEnabled, &n.BandwidthMbps, &n.ClientIPv6,
-		&n.DecoyMode, &n.DecoyBundleHash, &n.DecoyAgentMode, &n.DecoyAgentHash, &n.IPv6Entry, &n.IPv6JSON)
+		&n.DecoyMode, &n.DecoyBundleHash, &n.DecoyAgentMode, &n.DecoyAgentHash, &n.IPv6Entry, &n.IPv6JSON, &n.NetworksDBSHA256, &n.PublicLabel, &n.LinkSealed, &bridgePort, &n.BridgePath, &n.DecoySiteID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return NodeRow{}, ErrNotFound
 	}
@@ -98,12 +114,27 @@ func scanNode(r rowScanner) (NodeRow, error) {
 	n.CreatedAt = fleetTime(created)
 	n.RetiredAt = fleetTime(retired.Int64)
 	n.AgentCaps = strings.Fields(caps)
+	n.BridgePort = uint16(bridgePort)
 	return n, nil
 }
 
 // Node returns one node or ErrNotFound.
 func (s *Store) Node(ctx context.Context, id string) (NodeRow, error) {
 	return scanNode(s.R.QueryRowContext(ctx, `SELECT `+nodeCols+` FROM node WHERE id = ?`, id))
+}
+
+// RelayExitNodes reads the exit nodes of the switched-on relays of an entry in one query, by name (retired nodes included, as in
+// Node). A relay of the entry that is switched on has its exit here: the caller reads RelayLinks first, and a relay that went
+// off or away between the two reads has no row. One query for all the relays, with the entry as its only parameter, so there is
+// no list of ids to bound; and a slice, not a map of the rows: the provision Worker's size limit leaves no room for more code.
+func (s *Store) RelayExitNodes(ctx context.Context, viaNodeID string) ([]NodeRow, error) {
+	return s.nodesWhere(ctx, `id IN (SELECT i.node_id FROM relay r JOIN inbound i ON i.id = r.inbound_id WHERE r.via_node_id = ? AND r.enabled = 1)`, viaNodeID)
+}
+
+// MarkNodeLinkSealed records that the node opened a sealed link session.
+func (s *Store) MarkNodeLinkSealed(ctx context.Context, id string) error {
+	_, err := s.W.ExecContext(ctx, `UPDATE node SET link_sealed = 1 WHERE id = ?`, id)
+	return err
 }
 
 // NodeWithSentDigest returns one node and its last-sent digest in one read batch.
@@ -121,11 +152,16 @@ func (s *Store) NodeWithSentDigest(ctx context.Context, id string) (NodeRow, []b
 
 // Nodes lists nodes by name; retired ones only when asked for.
 func (s *Store) Nodes(ctx context.Context, includeRetired bool) ([]NodeRow, error) {
-	q := `SELECT ` + nodeCols + ` FROM node`
-	if !includeRetired {
-		q += ` WHERE state <> 'retired'`
+	if includeRetired {
+		return s.nodesWhere(ctx, `1`)
 	}
-	rows, err := s.R.QueryContext(ctx, q+` ORDER BY name COLLATE NOCASE`)
+	return s.nodesWhere(ctx, `state <> 'retired'`)
+}
+
+// nodesWhere reads the nodes that satisfy where, by name. One text of the query for every reader: the column list is long, and
+// each copy of it costs the provision Worker a kilobyte it has not got.
+func (s *Store) nodesWhere(ctx context.Context, where string, args ...any) ([]NodeRow, error) {
+	rows, err := s.R.QueryContext(ctx, `SELECT `+nodeCols+` FROM node WHERE `+where+` ORDER BY name COLLATE NOCASE`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,13 +179,13 @@ func (s *Store) Nodes(ctx context.Context, includeRetired bool) ([]NodeRow, erro
 
 // NodePatch updates the admin-editable fields; nil = unchanged.
 type NodePatch struct {
-	Name, Address, CountryCode, Location, Provider, Notes *string
-	DNSResolvers                                          *[]string
-	LivenessTimeoutS, ApplyTimeoutS, DialTimeoutS         *int
-	AwgBackend                                            *string // "auto" | "kernel" | "userspace"
-	TorrentBlockerEnabled                                 *bool
-	BandwidthMbps                                         *int
-	ClientIPv6                                            *bool
+	Name, Address, CountryCode, Location, Provider, Notes, PublicLabel *string
+	DNSResolvers                                                       *[]string
+	LivenessTimeoutS, ApplyTimeoutS, DialTimeoutS                      *int
+	AwgBackend                                                         *string // "auto" | "kernel" | "userspace"
+	TorrentBlockerEnabled                                              *bool
+	BandwidthMbps                                                      *int
+	ClientIPv6                                                         *bool
 }
 
 // UpdateNode applies the patch and returns the new row. ErrConflict on a name clash.
@@ -161,7 +197,7 @@ func (s *Store) UpdateNode(ctx context.Context, id string, p NodePatch) (NodeRow
 		col string
 		v   *string
 	}{{"name", p.Name}, {"address", p.Address}, {"country_code", p.CountryCode}, {"location", p.Location},
-		{"provider", p.Provider}, {"notes", p.Notes}, {"awg_backend", p.AwgBackend}} {
+		{"provider", p.Provider}, {"notes", p.Notes}, {"awg_backend", p.AwgBackend}, {"public_label", p.PublicLabel}} {
 		if f.v != nil {
 			add(f.col, *f.v)
 		}
@@ -239,11 +275,12 @@ type HelloInfo struct {
 	Facts        NodeFactsRow
 	// Built is Hello.built, Caps Hello.capabilities. LastUpdateJSON is Hello.last_update as JSON (LastUpdateRow);
 	// "" = the Hello carried none, which keeps what is stored (the agent reports an outcome once).
-	Built          int64
-	Caps           []string
-	LastUpdateJSON string
-	DecoyMode      string
-	DecoyHash      string
+	Built            int64
+	Caps             []string
+	LastUpdateJSON   string
+	NetworksDBSHA256 string
+	DecoyMode        string
+	DecoyHash        string
 }
 
 // NodeHello records a (re)connect: the node becomes active, facts are stored, and the reliable-message
@@ -268,10 +305,11 @@ func (s *Store) NodeHello(ctx context.Context, id string, session uint64, h Hell
 			last_seen_at = ?, last_connected_at = ?, agent_instance_id = ?,
 			last_seq = CASE WHEN agent_instance_id = ? THEN last_seq ELSE 0 END,
 			agent_built = ?, agent_caps = ?, last_update_json = CASE WHEN ? <> '' THEN ? ELSE last_update_json END,
-			decoy_agent_mode = ?, decoy_agent_hash = ?
+			decoy_agent_mode = ?, decoy_agent_hash = ?, networks_db_sha256 = ?
 		WHERE id = ?`,
 			Args: []any{h.AgentVersion, h.APIVersion, fleetUnix(h.BootAt), fleetUnix(h.BootAt), unix(now), unix(now), h.Instance, h.Instance,
-				max(h.Built, 0), strings.Join(h.Caps, " "), h.LastUpdateJSON, h.LastUpdateJSON, h.DecoyMode, h.DecoyHash, id}},
+				max(h.Built, 0), strings.Join(h.Caps, " "), h.LastUpdateJSON, h.LastUpdateJSON, h.DecoyMode, h.DecoyHash,
+				h.NetworksDBSHA256, id}},
 		Stmt{Query: `
 		INSERT INTO node_facts (node_id, hostname, os, kernel, arch, cpu_count, ram_total_bytes, disk_total_bytes, virt, has_ipv6, engines_json, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -469,12 +507,19 @@ func inboundCertStmt(nodeID, inboundID, pin string, notAfter, now time.Time) Stm
 		Args: []any{pin, fleetUnix(notAfter), unix(now), inboundID, nodeID}}
 }
 
+// ErrSubHostInUse means the node is still a subscription host or its successor.
+var ErrSubHostInUse = errors.New("store: subscription host in use")
+
+const nodeIsSubHost = `EXISTS (SELECT 1 FROM setting WHERE k IN ('` + SubHostNodeSetting + `', '` + SubHostNextSetting + `') AND v = ?1)`
+
 // RetireNode marks the node retired, revokes every certificate and kills unused enrollment tokens.
 // The row, its traffic and its events stay, and so does its saved server access: the sealed password may be the only
-// copy (a generated one), so only the owner's ForgetNodeServerAccess deletes it. ErrNotFound / ErrNodeRetired as appropriate.
+// copy (a generated one), so only the owner's ForgetNodeServerAccess deletes it. The node's inbounds go: they cannot be
+// applied anywhere, and leaving them behind keeps their profiles from ever being deleted. ErrNotFound / ErrNodeRetired
+// as appropriate.
 func (s *Store) RetireNode(ctx context.Context, id string, now time.Time) error {
 	_, err := s.batch(ctx,
-		guard(`EXISTS (SELECT 1 FROM node WHERE id = ? AND state <> 'retired')`, id),
+		guard(`EXISTS (SELECT 1 FROM node WHERE id = ?1 AND state <> 'retired') AND NOT `+nodeIsSubHost, id),
 		Stmt{Query: `UPDATE node SET state = 'retired', retired_at = ?, desired_hash = '' WHERE id = ?`, Args: []any{unix(now), id}},
 		Stmt{Query: `UPDATE node_cert SET revoked_at = ?, revoke_reason = 'retired' WHERE node_id = ? AND (revoked_at IS NULL OR revoked_at > ?)`, Args: []any{unix(now), id, unix(now)}},
 		Stmt{Query: `UPDATE enrollment_token SET expires_at = ? WHERE node_id = ? AND used_at IS NULL AND expires_at > ?`, Args: []any{unix(now), id, unix(now)}},
@@ -490,17 +535,25 @@ func (s *Store) RetireNode(ctx context.Context, id string, now time.Time) error 
 		Stmt{Query: `DELETE FROM awg_retained_key WHERE node_id = ?`, Args: []any{id}},
 		// The node's relays go with it, as the entry and as the exit (the node row stays, so the foreign keys do not).
 		Stmt{Query: `DELETE FROM relay WHERE via_node_id = ?1 OR inbound_id IN (SELECT id FROM inbound WHERE node_id = ?1)`, Args: []any{id}},
+		// Its inbounds go too: a retired node applies nothing, and an inbound left behind would block the deletion of its
+		// profile. A tombstone keeps the stats identity a deleted inbound has (see DeleteInbound).
+		Stmt{Query: `INSERT OR REPLACE INTO node_inbound_stats_tombstone (node_id, inbound_id, protocol)
+			SELECT i.node_id, i.id, p.protocol FROM inbound i JOIN profile p ON p.id = i.profile_id WHERE i.node_id = ?1`, Args: []any{id}},
+		Stmt{Query: `DELETE FROM inbound WHERE node_id = ?1`, Args: []any{id}},
 	)
 	if errors.Is(err, errGuard) {
-		current, readErr := s.Node(ctx, id)
-		if errors.Is(readErr, ErrNotFound) {
+		var nodeState string
+		var protected bool
+		readErr := s.R.QueryRowContext(ctx, `SELECT state, `+nodeIsSubHost+` FROM node WHERE id = ?1`, id).Scan(&nodeState, &protected)
+		switch {
+		case errors.Is(readErr, sql.ErrNoRows):
 			return ErrNotFound
-		}
-		if readErr != nil {
+		case readErr != nil:
 			return readErr
-		}
-		if current.State == "retired" {
+		case nodeState == "retired":
 			return ErrNodeRetired
+		case protected:
+			return ErrSubHostInUse
 		}
 		return ErrConflict
 	}

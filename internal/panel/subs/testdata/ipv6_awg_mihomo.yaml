@@ -24,13 +24,11 @@ proxies:
     server: "de1.example.com"
     port: 0
     ip: "<secret>"
-    ipv6: "fd66:66:0:1::2/128"
     private-key: "<secret>"
     public-key: "<secret>"
     pre-shared-key: "<secret>"
     allowed-ips:
       - "0.0.0.0/0"
-      - "::/0"
     udp: true
     mtu: 1280
     persistent-keepalive: 0
@@ -68,13 +66,11 @@ proxies:
     server: "2001:db8::5"
     port: 0
     ip: "<secret>"
-    ipv6: "fd66:66:0:1::2/128"
     private-key: "<secret>"
     public-key: "<secret>"
     pre-shared-key: "<secret>"
     allowed-ips:
       - "0.0.0.0/0"
-      - "::/0"
     udp: true
     mtu: 1280
     persistent-keepalive: 0
@@ -111,11 +107,24 @@ proxy-groups:
   - name: "Mistgate"
     type: select
     proxies:
+      - "Auto"
       - "p"
       - "p · IPv6"
       - "awg31"
       - "awg31 · IPv6"
       - "DIRECT"
+  - name: "Auto"
+    type: url-test
+    proxies:
+      - "p"
+      - "p · IPv6"
+      - "awg31"
+      - "awg31 · IPv6"
+    url: "https://www.gstatic.com/generate_204"
+    interval: 300
+    tolerance: 50
+    lazy: true
+    timeout: 5000
 dns:
   enable: true
   ipv6: false
@@ -163,6 +172,8 @@ dns:
     - "1.0.0.1"
     - "8.8.4.4"
 rules:
+  - "DOMAIN-SUFFIX,max.ru,REJECT"
+  - "DOMAIN-SUFFIX,oneme.ru,REJECT"
   - "DOMAIN-SUFFIX,ru,DIRECT"
   - "DOMAIN-SUFFIX,su,DIRECT"
   - "DOMAIN-SUFFIX,xn--p1ai,DIRECT"

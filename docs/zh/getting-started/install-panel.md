@@ -1,31 +1,95 @@
 ---
 title: 安装面板
+seoTitle: "在自己的 Linux 服务器上安装 VPN 面板 — Mistgate"
 description: 下载或构建 Mistgate，使用 mistgate setup 准备面板，通过 systemd 运行，并首次登录。
+meta:
+  服务器: "amd64 或 arm64 的 Linux，带 systemd，root 权限"
+  域名: "直接指向服务器"
+  端口: "TCP 80 和 443 空闲"
 ---
+
+- **一条命令：** 下载最新发布版本、校验签名、配置面板并安装 systemd 服务。
+- **访问方式只选一次：** 管理后台的访问方式在安装时确定，之后无法更改。
+- **链接 30 分钟有效：** 只能使用一次；过期后 `mistgate setup` 会输出新的链接。
+- **立即备份：** 面板的全部数据都在数据目录中；没有它，所有节点都要重新注册。
 
 本页介绍如何从一台全新的 Linux 服务器开始，运行面板并创建所有者账户。示例使用 `panel.example.com`；先阅读[系统要求](requirements.md)。面板服务器上的命令以 root 身份运行。能够通过 SSH 访问服务器的 AI 智能体也可以替你完成这些步骤：见 [AI 智能体指南](ai-agents.md)中的安装提示词。
 
 > **注意：** 本页介绍在自有服务器上运行面板。若要改为在 Cloudflare Workers 上运行（预览版），无需服务器，参见[安装 Cloudflare 版](install-edge.md)。
 
+*常规方式*
+
 ## 一行安装
 
 在一台使用 systemd 的全新 amd64 或 arm64 Linux 服务器上，以 root 身份运行以下命令。域名必须直接指向服务器，TCP 80 和 443 端口必须空闲。验证签名需要支持 `ssh-keygen -Y verify` 的 `openssh-client`，或 OpenSSL 3.2 及更高版本。安装器会下载最新发布版本，根据 `SHA256SUMS` 和已签名的面板清单检查二进制文件，然后运行 setup 并安装 systemd 服务。它不会更改防火墙规则；如果 UFW 或 firewalld 已启用，安装器会显示需要添加的规则。
+
+```domain
+面板域名: panel.example.com
+```
+
+##### 私密路径前缀（默认）
 
 ```sh
 curl -fsSL https://mistgate.app/install.sh | sudo bash -s -- --public-url https://panel.example.com
 ```
 
-默认情况下，安装器会为 URL 中的主机名申请 Let’s Encrypt 证书。它会在更改前询问；非交互式运行时添加 `--yes`。使用 `--dry-run` 下载并验证发布版本，但不更改主机；使用 `--version vX.Y.Z` 安装指定版本。`--admin-host`、`--admin-listen`、`--acme-domain` 和 `--data-dir` 用于选择下文介绍的 setup 和服务选项。
+##### 私密主机名
+
+```sh
+curl -fsSL https://mistgate.app/install.sh | sudo bash -s -- --public-url https://panel.example.com --admin-host <secret host>
+```
+
+##### 单独的监听器
+
+```sh
+curl -fsSL https://mistgate.app/install.sh | sudo bash -s -- --public-url https://panel.example.com --admin-listen 127.0.0.1:8081
+```
+
+---
+
+默认情况下，安装器会为 URL 中的主机名申请 Let’s Encrypt 证书。它会在更改前询问；非交互式运行时添加 `--yes`。使用 `--dry-run` 下载并验证发布版本，但不更改主机；使用 `--version vX.Y.Z` 安装指定版本，或使用 `--channel testing`、`--channel dev` 安装更早[发布渠道](../operations/updates/channels.md#发布渠道)的最新版本，此后面板会跟随该渠道。`--restore FILE` 配合 `--identity-file KEY` 或 `--passphrase-file FILE` 会恢复备份，而不是设置新面板：参见[备份](../operations/backups.md#在新面板上恢复)。`--admin-host`、`--admin-listen`、`--acme-domain` 和 `--data-dir` 用于选择下文介绍的 setup 和服务选项。
 
 安装完成后，在浏览器中打开一次性设置链接并创建所有者账户。链接 30 分钟后过期。然后通过**节点 → 添加节点**添加节点。
 
+*安装之后*
+
+## 首次登录
+
+在浏览器中打开安装程序或 `mistgate setup` 输出的一次性设置链接，包括 `#` 后面的部分。
+
+1. **语言。** 选择英语、俄语、简体中文、波斯语或土耳其语。之后可以更改。
+2. **创建管理员。** LOGIN 字段（默认为 `admin`）是你的用户名，也是面板中显示的名称。然后：
+   - **创建通行密钥**：浏览器会要求使用指纹、人脸、PIN 或安全密钥验证。密钥保留在你的设备上。推荐使用此方式。
+   - **改用密码 + 身份验证器验证码**：设置至少 12 个字符的密码，然后使用身份验证器应用（Google Authenticator、1Password、Aegis 等）扫描二维码，输入 6 位验证码，并点击**创建管理员**。
+3. **完成。** 选择**添加第一个节点**或**先随便看看，以后再说**。
+
+第一个管理员是所有者。设置向导还会为首批用户创建一个名为「所有人」的空分组。
+
+- 用户名长度为 3 到 64 个字符，只能包含 a–z、0–9 和 `. _ @ -`。
+- 只有创建管理员时才会消耗该链接。若链接过期或发生错误，再次运行 `mistgate setup` 获取新链接。
+- 通行密钥仅适用于 setup 保存的管理后台地址。「浏览器拒绝了此地址的通行密钥」表示打开页面时使用了其他地址。
+
+之后，你可以在管理后台 URL 上使用**使用通行密钥登录**，或选择**其他方式**，输入用户名、密码和验证码。一个小时内输错密码五次后，该用户名会锁定 15 分钟。如果手机或通行密钥丢失，[安全](../operations/security.md)页面介绍了如何使用 `mistgate auth reset-login`。
+
+```tour
+登录面板
+
+管理后台 · panel.example.com (3)
+[使用通行密钥登录]* (1)
+[其他方式] (2)
+```
+
+1. **使用通行密钥登录。** 指纹、面容、PIN 或安全密钥。密钥留在你的设备上。
+2. **其他方式。** 用户名、密码和身份验证器应用中的验证码。
+3. **如果通行密钥不匹配。** 通行密钥只在设置时保存的管理后台地址上有效。
+
+*另一种方式*
+
 ## 手动安装
 
-### 1. 获取二进制文件
+#### 1. 获取二进制文件
 
 面板是适用于 amd64 或 arm64 的单个静态 Linux 二进制文件，已内置管理后台 Web 应用。除非有理由自行构建，否则优先使用官方发布版本。
-
-#### 从 GitHub Releases 获取（推荐）
 
 每个 [GitHub Releases](https://github.com/Mistgate/mistgate/releases/latest) 发布版本都包含面板（`mistgate-linux-amd64`、`mistgate-linux-arm64`）、节点 Agent（`mistgate-node-linux-amd64`、`mistgate-node-linux-arm64`）、`SHA256SUMS`、`BUILDINFO`，以及两份已签名清单：节点 Agent 使用 `manifest.json` 和 `manifest.sig`；面板使用 `panel-manifest.json`、`panel-manifest.sig` 和 `panel-manifest.sshsig`。官方二进制文件内置项目的发布密钥，因此使用这些文件安装的面板会自行下载已签名的节点 Agent，并可从后续发布版本自行更新（见[更新](../operations/updates.md)）。
 
@@ -49,7 +113,7 @@ mistgate version
 - 相同的 SHA-256 值也列在 `panel-manifest.json` 中。维护者会在重新构建标签对应的所有二进制文件后，使用发布密钥离线签署该清单。一行安装器优先使用 `ssh-keygen -Y verify` 验证 `panel-manifest.sshsig`；如果不可用，再使用 OpenSSL 3.2 或更高版本验证 `panel-manifest.sig`。手动安装时，`grep` 只用于检查一致性。
 - 从此以后，面板会自行检查签名：只有签名通过其编译时内置发布密钥的验证后，才会安装面板发布版本并向 Agent 提供节点包。`mistgate version` 会输出版本和该密钥的指纹。
 
-#### 从源代码构建
+#### 或从源代码构建
 
 在装有[系统要求](requirements.md)中列出的工具的构建机器上运行：
 
@@ -65,7 +129,7 @@ ssh root@panel.example.com 'install -m 0755 /root/mistgate-linux-amd64 /usr/loca
 
 > **警告：** 不带 `RELEASE_KEY` 的构建没有发布密钥：节点 Agent 不会自行更新，面板无法安装面板发布版本，SSH 安装也没有可信的 Agent 包可安装。使用自己的密钥构建时，只信任你签名的发布版本。首次构建前创建密钥：见[发布版本和签名](../operations/releases.md)。
 
-### 2. 选择访问管理后台的方式
+#### 2. 选择访问管理后台的方式
 
 公网地址会向所有访问者显示伪装站点。运行 `mistgate setup` 时，需要一次性选择以下三种管理后台访问方式之一：
 
@@ -89,7 +153,7 @@ ssh root@panel.example.com 'install -m 0755 /root/mistgate-linux-amd64 /usr/loca
 
 > **警告：** setup 会一次性保存这些地址。再次运行时会保留现有地址；Mistgate 没有命令可以在之后更改它们。继续前选好；重新开始意味着使用新的数据目录，并重新注册每个节点。
 
-### 3. 运行 setup
+#### 3. 运行 setup
 
 ```sh
 mistgate setup --public-url https://panel.example.com
@@ -114,7 +178,7 @@ setup 会执行以下操作：
 
 妥善保管管理后台 URL。再次运行 setup 是安全的：它会保留现有配置；只要尚未创建管理员，就会输出新的设置链接。
 
-### 4. 选择证书
+#### 4. 选择证书
 
 | 选项 | `serve` 标志 | 说明 |
 |:--|:--|:--|
@@ -126,7 +190,7 @@ setup 会执行以下操作：
 
 > **注意：** 私密管理后台主机名的 Let’s Encrypt 证书会将该名称写入公共证书透明度日志。要保密，使用自己的通配符证书覆盖该名称。
 
-### 5. 伪装站点
+#### 5. 伪装站点
 
 如果没有其他设置，面板会显示内置的「即将推出」页面。所有安装都提供相同页面，因此容易被识别；建议使用自己的站点。将静态文件放在一个目录中，并传入 `--decoy-dir`：
 
@@ -137,7 +201,7 @@ setup 会执行以下操作：
 
 面板只会读取此目录。使用下方的 systemd 服务单元时，将该目录放在 `/home` 和 `/root` 之外（例如 `/srv/mistgate-decoy`）。[自有伪装站点](../guide/decoy-site.md)说明了合适站点的特点，并提供让 AI 智能体生成独特站点的提示词。
 
-### 6. 在前台试运行
+#### 6. 在前台试运行
 
 ```sh
 mistgate serve --listen :443 --acme-domain panel.example.com
@@ -145,7 +209,7 @@ mistgate serve --listen :443 --acme-domain panel.example.com
 
 `--listen` 默认为 `127.0.0.1:8080`，因此在真实服务器上传入 `--listen :443`。日志写入 stderr；检查公网监听器的 `listening` 行，以及端口 80 的 `acme-http` 行。确认运行正常后，按 Ctrl+C 停止。
 
-### 7. 使用 systemd 运行
+#### 7. 使用 systemd 运行
 
 将以下内容保存为 `/etc/systemd/system/mistgate.service`，并将 `ExecStart` 改为你所选的标志：
 
@@ -207,30 +271,14 @@ journalctl -u mistgate -f
 如果同一主机上的其他 Web 服务器必须占用端口 443，Mistgate 可以在它后面运行：
 
 - 在 回环地址 上运行无 TLS 的公网监听器（`--listen 127.0.0.1:8080`，不传入 `--acme-domain`、`--tls-cert`），让代理为 `panel.example.com` 终止 TLS，并原样传递 Host 请求头和路径。
-- 添加 `--trusted-proxy 127.0.0.1`，这样速率限制、会话和审计日志可以从 `X-Forwarded-For` 或 `Forwarded` 获取真实客户端地址。
+- 添加 `--trusted-proxy 127.0.0.1`，这样速率限制、会话和审计日志可以从 `X-Forwarded-For` 获取真实客户端地址。代理必须自行设置或覆盖该请求头，这样客户端无法自行伪造；只写入 `Forwarded` 的代理不受支持。
 - 节点 Agent 必须从面板本身获取 TLS。为它们单独配置一个监听器，并将其地址放入安装命令：`--agent-listen :8443 --agent-addr panel.example.com:8443`。代理不能处理该端口。
 
 这样，Agent 端口会作为独立端口，只响应私密 TLS 名称；在共用的 443 端口上，它会隐藏在伪装站点后面。条件允许时，优先使用上面的直接配置。
 
-### 8. 首次登录
+*登录之后*
 
-在浏览器中打开第 3 步生成的设置链接，包括 `#` 后面的部分。
-
-1. **语言。** 选择英语、俄语或简体中文。之后可以更改。
-2. **创建管理员。** LOGIN 字段（默认为 `admin`）是你的用户名，也是面板中显示的名称。然后：
-   - **创建通行密钥**：浏览器会要求使用指纹、人脸、PIN 或安全密钥验证。密钥保留在你的设备上。推荐使用此方式。
-   - **改用密码 + 身份验证器验证码**：设置至少 12 个字符的密码，然后使用身份验证器应用（Google Authenticator、1Password、Aegis 等）扫描二维码，输入 6 位验证码，并点击**创建管理员**。
-3. **完成。** 选择**添加第一个节点**或**先随便看看，以后再说**。
-
-第一个管理员是所有者。设置向导还会为首批用户创建一个名为「所有人」的空分组。
-
-- 用户名长度为 3 到 64 个字符，只能包含 a–z、0–9 和 `. _ @ -`。
-- 只有创建管理员时才会消耗该链接。若链接过期或发生错误，再次运行 `mistgate setup` 获取新链接。
-- 通行密钥仅适用于 setup 保存的管理后台地址。「浏览器拒绝了此地址的通行密钥」表示打开页面时使用了其他地址。
-
-之后，你可以在管理后台 URL 上使用**使用通行密钥登录**，或选择**其他方式**，输入用户名、密码和验证码。一个小时内输错密码五次后，该用户名会锁定 15 分钟。如果手机或通行密钥丢失，[安全](../operations/security.md)页面介绍了如何使用 `mistgate auth reset-login`。
-
-### 9. 立即备份
+## 立即备份
 
 面板的所有数据都位于数据目录中：
 
@@ -252,6 +300,11 @@ systemctl start mistgate
 
 定期备份时，在**设置 → 备份**中启用[加密备份](../operations/backups.md)：面板会为你的离线恢复密钥加密一致性快照，并按计划上传到 Cloudflare R2 存储桶。如果你使用自己的发布密钥构建面板，也要将密钥文件离线备份。
 
+*接下来*
+
 ## 后续阅读
 
-[添加节点](add-node.md)：通过 SSH 自动安装，或使用你自行运行的命令安装。
+- [通过 SSH 安装节点](ssh-install.md)：面板自行连接服务器、检查并安装 Agent。
+- [添加节点](add-node.md)：手动方式，使用你自行运行的命令。
+- [面板加密备份](../operations/backups.md)：按计划把副本备份到你的 Cloudflare R2 存储桶。
+- [安全](../operations/security.md)：登录、角色、会话以及找回访问权限。

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -43,6 +44,13 @@ type InstanceConfig struct {
 	AgentSNI    string
 	SubPrefix   string
 	LinkPrefix  string // secret path prefix of the signed agent WebSocket link; empty = not served by this handler
+	ProbePrefix string // secret path prefix of the owner-managed probe endpoint
+}
+
+// logSecrets are the values that name a hidden path or host of this instance: the log scrubbers cut them out of every line.
+func (in InstanceConfig) logSecrets() []string {
+	agentSNIPrefix, _, _ := strings.Cut(in.AgentSNI, ".")
+	return []string{in.AgentSNI, agentSNIPrefix, in.AdminPrefix, in.SubPrefix, in.LinkPrefix, in.ProbePrefix}
 }
 
 // linkURL is the base of the signed agent link (and of link-only enrolment): wss:// + the public host + the secret
@@ -104,6 +112,20 @@ type BackgroundJob struct {
 	Run  func(context.Context)
 }
 
+type assistantRetention interface {
+	Retention(context.Context, time.Time) error
+}
+
+type assistantRPC interface {
+	Handler(opts ...connect.HandlerOption) (string, http.Handler)
+}
+
+// scheduledTasks is the TasksService with its scheduler (internal/panel/tasks, the VPS edition).
+type scheduledTasks interface {
+	Handler(opts ...connect.HandlerOption) (string, http.Handler)
+	Run(context.Context)
+}
+
 // Config contains the edition-specific dependencies and settings for the shared panel.
 type Config struct {
 	Store              *store.Store
@@ -115,7 +137,7 @@ type Config struct {
 	Logger             *slog.Logger
 	Instance           InstanceConfig
 	DecoyDir           string
-	PanelAddr          string
+	PanelAddr          string // explicit direct mTLS override; empty follows the live public address
 	DataDir            string
 	UpdateService      string
 	Title              string
@@ -140,17 +162,35 @@ type Config struct {
 	NodeBinaries nodeprovision.BinarySource
 	// OnAlertTransition, when set, sees every alert the health module opens or resolves, besides the Telegram announcement.
 	OnAlertTransition func(health.Transition)
+	// Ops is the VPS process's log ring and level (see OpsConfig); nil on the edge and in most tests.
+	Ops *OpsConfig
+	// ProposalAPI is the ProposalService of the admin API (internal/panel/proposal/proposalrpc.Handler): the roles that serve it
+	// take it from here, so that the Workers that do not (link, public) never link it with its generated code. kick wakes the
+	// executor after an accept. Build and BuildAdmin refuse a Config without it, so that no role can forget it.
+	ProposalAPI func(st *store.Store, a *auth.Service, kick func()) (string, http.Handler)
+	// UserNotifyAPI is the UserNotifyService of the admin API (internal/panel/telegram/usernotifyrpc.Handler): the bot of the people and a
+	// person's Telegram chats. The roles that serve it take it from here, so that the Workers that do not (public, link, jobs,
+	// provision) never link its generated code and descriptors. Build and BuildAdmin refuse a Config without it.
+	UserNotifyAPI func(tg *telegram.Service) (string, http.Handler)
+	// FirewallAPI is the FirewallService of the admin API (internal/panel/fleet/firewallrpc.Handler): the server firewall of a node.
+	// The roles that serve it take it from here, so that the Workers that do not (public, link, jobs, provision) never link the
+	// firewall messages. Build and BuildAdmin refuse a Config without it.
+	FirewallAPI func(f *fleet.Fleet) (string, http.Handler)
 }
 
 // Panel is the assembled panel: its public HTTP handler, VPS listener adapter and services.
 type Panel struct {
-	Handler        http.Handler
-	Server         *httpserver.Server
-	Fleet          *fleet.Fleet
-	Access         *access.Service
-	Health         *health.Service
-	Blocklist      *blocklist.Service
-	CountryProbe   *countryprobe.Service
+	Handler      http.Handler
+	Server       *httpserver.Server
+	Fleet        *fleet.Fleet
+	Access       *access.Service
+	Health       *health.Service
+	Blocklist    *blocklist.Service
+	CountryProbe *countryprobe.Service
+	OwnProbes    interface {
+		Handler(...connect.HandlerOption) (string, http.Handler)
+		PublicHandler(string) http.Handler
+	}
 	Cheburcheck    *cheburcheck.Service
 	Bsbord         *bsbord.Service
 	Update         *update.Service
@@ -165,6 +205,14 @@ type Panel struct {
 	Surface Surface
 	// provisionKick is Config.ProvisionKick; EdgeTick uses it.
 	provisionKick func(context.Context) error
+	// proposals is the executor of the panel's proposals (EdgeTick runs its pass). Nil in the roles that run none; an interface
+	// so that the Workers that never run it do not carry the executor's types.
+	proposals proposalPass
+}
+
+// proposalPass is the edge's pass of the proposals' executor.
+type proposalPass interface {
+	edgeTick(context.Context, time.Time) error
 }
 
 // jobServices are the services the background jobs of the VPS edition run (see backgroundJobs).
@@ -177,9 +225,14 @@ type jobServices struct {
 	cheburcheck *cheburcheck.Service
 	bsbord      *bsbord.Service
 	update      *update.Service
+	warp        *warp.Service
 	backup      *backup.Service
 	telegram    *telegram.Service
+	assistant   assistantRetention
+	tasks       scheduledTasks
 	provision   *nodeprovision.Service
+	proposals   *proposalWork
+	nodeChecks  func(ctx context.Context) // the node checks' scheduler (nil on the edge)
 	store       *store.Store
 	log         *slog.Logger
 }

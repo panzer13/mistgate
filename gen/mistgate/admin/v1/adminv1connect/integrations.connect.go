@@ -25,6 +25,8 @@ const (
 	ApiTokenServiceName = "mistgate.admin.v1.ApiTokenService"
 	// ApprovalServiceName is the fully-qualified name of the ApprovalService service.
 	ApprovalServiceName = "mistgate.admin.v1.ApprovalService"
+	// IntegrationStatusServiceName is the fully-qualified name of the IntegrationStatusService service.
+	IntegrationStatusServiceName = "mistgate.admin.v1.IntegrationStatusService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -38,6 +40,9 @@ const (
 	// ApiTokenServiceCreateApiTokenProcedure is the fully-qualified name of the ApiTokenService's
 	// CreateApiToken RPC.
 	ApiTokenServiceCreateApiTokenProcedure = "/mistgate.admin.v1.ApiTokenService/CreateApiToken"
+	// ApiTokenServiceSetApiTokenBulkProcedure is the fully-qualified name of the ApiTokenService's
+	// SetApiTokenBulk RPC.
+	ApiTokenServiceSetApiTokenBulkProcedure = "/mistgate.admin.v1.ApiTokenService/SetApiTokenBulk"
 	// ApiTokenServiceListApiTokensProcedure is the fully-qualified name of the ApiTokenService's
 	// ListApiTokens RPC.
 	ApiTokenServiceListApiTokensProcedure = "/mistgate.admin.v1.ApiTokenService/ListApiTokens"
@@ -51,12 +56,17 @@ const (
 	ApprovalServiceApproveProcedure = "/mistgate.admin.v1.ApprovalService/Approve"
 	// ApprovalServiceRejectProcedure is the fully-qualified name of the ApprovalService's Reject RPC.
 	ApprovalServiceRejectProcedure = "/mistgate.admin.v1.ApprovalService/Reject"
+	// IntegrationStatusServiceGetIntegrationStatusProcedure is the fully-qualified name of the
+	// IntegrationStatusService's GetIntegrationStatus RPC.
+	IntegrationStatusServiceGetIntegrationStatusProcedure = "/mistgate.admin.v1.IntegrationStatusService/GetIntegrationStatus"
 )
 
 // ApiTokenServiceClient is a client for the mistgate.admin.v1.ApiTokenService service.
 type ApiTokenServiceClient interface {
 	// Creates a token and returns its secret once. Needs a step-up.
 	CreateApiToken(context.Context, *connect.Request[v1.CreateApiTokenRequest]) (*connect.Response[v1.CreateApiTokenResponse], error)
+	// Lets this token change more than ten users in an hour without an MCP approval. Needs a step-up.
+	SetApiTokenBulk(context.Context, *connect.Request[v1.SetApiTokenBulkRequest]) (*connect.Response[v1.SetApiTokenBulkResponse], error)
 	// Every token, newest first, revoked and expired ones included (they stay for the audit trail). No secrets.
 	ListApiTokens(context.Context, *connect.Request[v1.ListApiTokensRequest]) (*connect.Response[v1.ListApiTokensResponse], error)
 	// Revokes a token at once: its next request is refused and its pending changes are cancelled. Idempotent.
@@ -81,6 +91,12 @@ func NewApiTokenServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(apiTokenServiceMethods.ByName("CreateApiToken")),
 			connect.WithClientOptions(opts...),
 		),
+		setApiTokenBulk: connect.NewClient[v1.SetApiTokenBulkRequest, v1.SetApiTokenBulkResponse](
+			httpClient,
+			baseURL+ApiTokenServiceSetApiTokenBulkProcedure,
+			connect.WithSchema(apiTokenServiceMethods.ByName("SetApiTokenBulk")),
+			connect.WithClientOptions(opts...),
+		),
 		listApiTokens: connect.NewClient[v1.ListApiTokensRequest, v1.ListApiTokensResponse](
 			httpClient,
 			baseURL+ApiTokenServiceListApiTokensProcedure,
@@ -98,14 +114,20 @@ func NewApiTokenServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // apiTokenServiceClient implements ApiTokenServiceClient.
 type apiTokenServiceClient struct {
-	createApiToken *connect.Client[v1.CreateApiTokenRequest, v1.CreateApiTokenResponse]
-	listApiTokens  *connect.Client[v1.ListApiTokensRequest, v1.ListApiTokensResponse]
-	revokeApiToken *connect.Client[v1.RevokeApiTokenRequest, v1.RevokeApiTokenResponse]
+	createApiToken  *connect.Client[v1.CreateApiTokenRequest, v1.CreateApiTokenResponse]
+	setApiTokenBulk *connect.Client[v1.SetApiTokenBulkRequest, v1.SetApiTokenBulkResponse]
+	listApiTokens   *connect.Client[v1.ListApiTokensRequest, v1.ListApiTokensResponse]
+	revokeApiToken  *connect.Client[v1.RevokeApiTokenRequest, v1.RevokeApiTokenResponse]
 }
 
 // CreateApiToken calls mistgate.admin.v1.ApiTokenService.CreateApiToken.
 func (c *apiTokenServiceClient) CreateApiToken(ctx context.Context, req *connect.Request[v1.CreateApiTokenRequest]) (*connect.Response[v1.CreateApiTokenResponse], error) {
 	return c.createApiToken.CallUnary(ctx, req)
+}
+
+// SetApiTokenBulk calls mistgate.admin.v1.ApiTokenService.SetApiTokenBulk.
+func (c *apiTokenServiceClient) SetApiTokenBulk(ctx context.Context, req *connect.Request[v1.SetApiTokenBulkRequest]) (*connect.Response[v1.SetApiTokenBulkResponse], error) {
+	return c.setApiTokenBulk.CallUnary(ctx, req)
 }
 
 // ListApiTokens calls mistgate.admin.v1.ApiTokenService.ListApiTokens.
@@ -122,6 +144,8 @@ func (c *apiTokenServiceClient) RevokeApiToken(ctx context.Context, req *connect
 type ApiTokenServiceHandler interface {
 	// Creates a token and returns its secret once. Needs a step-up.
 	CreateApiToken(context.Context, *connect.Request[v1.CreateApiTokenRequest]) (*connect.Response[v1.CreateApiTokenResponse], error)
+	// Lets this token change more than ten users in an hour without an MCP approval. Needs a step-up.
+	SetApiTokenBulk(context.Context, *connect.Request[v1.SetApiTokenBulkRequest]) (*connect.Response[v1.SetApiTokenBulkResponse], error)
 	// Every token, newest first, revoked and expired ones included (they stay for the audit trail). No secrets.
 	ListApiTokens(context.Context, *connect.Request[v1.ListApiTokensRequest]) (*connect.Response[v1.ListApiTokensResponse], error)
 	// Revokes a token at once: its next request is refused and its pending changes are cancelled. Idempotent.
@@ -142,6 +166,12 @@ func NewApiTokenServiceHandler(svc ApiTokenServiceHandler, opts ...connect.Handl
 		connect.WithSchema(apiTokenServiceMethods.ByName("CreateApiToken")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiTokenServiceSetApiTokenBulkHandler := connect.NewUnaryHandler(
+		ApiTokenServiceSetApiTokenBulkProcedure,
+		svc.SetApiTokenBulk,
+		connect.WithSchema(apiTokenServiceMethods.ByName("SetApiTokenBulk")),
+		connect.WithHandlerOptions(opts...),
+	)
 	apiTokenServiceListApiTokensHandler := connect.NewUnaryHandler(
 		ApiTokenServiceListApiTokensProcedure,
 		svc.ListApiTokens,
@@ -158,6 +188,8 @@ func NewApiTokenServiceHandler(svc ApiTokenServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case ApiTokenServiceCreateApiTokenProcedure:
 			apiTokenServiceCreateApiTokenHandler.ServeHTTP(w, r)
+		case ApiTokenServiceSetApiTokenBulkProcedure:
+			apiTokenServiceSetApiTokenBulkHandler.ServeHTTP(w, r)
 		case ApiTokenServiceListApiTokensProcedure:
 			apiTokenServiceListApiTokensHandler.ServeHTTP(w, r)
 		case ApiTokenServiceRevokeApiTokenProcedure:
@@ -173,6 +205,10 @@ type UnimplementedApiTokenServiceHandler struct{}
 
 func (UnimplementedApiTokenServiceHandler) CreateApiToken(context.Context, *connect.Request[v1.CreateApiTokenRequest]) (*connect.Response[v1.CreateApiTokenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ApiTokenService.CreateApiToken is not implemented"))
+}
+
+func (UnimplementedApiTokenServiceHandler) SetApiTokenBulk(context.Context, *connect.Request[v1.SetApiTokenBulkRequest]) (*connect.Response[v1.SetApiTokenBulkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ApiTokenService.SetApiTokenBulk is not implemented"))
 }
 
 func (UnimplementedApiTokenServiceHandler) ListApiTokens(context.Context, *connect.Request[v1.ListApiTokensRequest]) (*connect.Response[v1.ListApiTokensResponse], error) {
@@ -311,4 +347,78 @@ func (UnimplementedApprovalServiceHandler) Approve(context.Context, *connect.Req
 
 func (UnimplementedApprovalServiceHandler) Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.ApprovalService.Reject is not implemented"))
+}
+
+// IntegrationStatusServiceClient is a client for the mistgate.admin.v1.IntegrationStatusService
+// service.
+type IntegrationStatusServiceClient interface {
+	// Every row, in a fixed order; with problems_only only the rows that need a look: needs_action, degraded and broken.
+	GetIntegrationStatus(context.Context, *connect.Request[v1.GetIntegrationStatusRequest]) (*connect.Response[v1.GetIntegrationStatusResponse], error)
+}
+
+// NewIntegrationStatusServiceClient constructs a client for the
+// mistgate.admin.v1.IntegrationStatusService service. By default, it uses the Connect protocol with
+// the binary Protobuf Codec, asks for gzipped responses, and sends uncompressed requests. To use
+// the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewIntegrationStatusServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) IntegrationStatusServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	integrationStatusServiceMethods := v1.File_mistgate_admin_v1_integrations_proto.Services().ByName("IntegrationStatusService").Methods()
+	return &integrationStatusServiceClient{
+		getIntegrationStatus: connect.NewClient[v1.GetIntegrationStatusRequest, v1.GetIntegrationStatusResponse](
+			httpClient,
+			baseURL+IntegrationStatusServiceGetIntegrationStatusProcedure,
+			connect.WithSchema(integrationStatusServiceMethods.ByName("GetIntegrationStatus")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// integrationStatusServiceClient implements IntegrationStatusServiceClient.
+type integrationStatusServiceClient struct {
+	getIntegrationStatus *connect.Client[v1.GetIntegrationStatusRequest, v1.GetIntegrationStatusResponse]
+}
+
+// GetIntegrationStatus calls mistgate.admin.v1.IntegrationStatusService.GetIntegrationStatus.
+func (c *integrationStatusServiceClient) GetIntegrationStatus(ctx context.Context, req *connect.Request[v1.GetIntegrationStatusRequest]) (*connect.Response[v1.GetIntegrationStatusResponse], error) {
+	return c.getIntegrationStatus.CallUnary(ctx, req)
+}
+
+// IntegrationStatusServiceHandler is an implementation of the
+// mistgate.admin.v1.IntegrationStatusService service.
+type IntegrationStatusServiceHandler interface {
+	// Every row, in a fixed order; with problems_only only the rows that need a look: needs_action, degraded and broken.
+	GetIntegrationStatus(context.Context, *connect.Request[v1.GetIntegrationStatusRequest]) (*connect.Response[v1.GetIntegrationStatusResponse], error)
+}
+
+// NewIntegrationStatusServiceHandler builds an HTTP handler from the service implementation. It
+// returns the path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewIntegrationStatusServiceHandler(svc IntegrationStatusServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	integrationStatusServiceMethods := v1.File_mistgate_admin_v1_integrations_proto.Services().ByName("IntegrationStatusService").Methods()
+	integrationStatusServiceGetIntegrationStatusHandler := connect.NewUnaryHandler(
+		IntegrationStatusServiceGetIntegrationStatusProcedure,
+		svc.GetIntegrationStatus,
+		connect.WithSchema(integrationStatusServiceMethods.ByName("GetIntegrationStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/mistgate.admin.v1.IntegrationStatusService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case IntegrationStatusServiceGetIntegrationStatusProcedure:
+			integrationStatusServiceGetIntegrationStatusHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedIntegrationStatusServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedIntegrationStatusServiceHandler struct{}
+
+func (UnimplementedIntegrationStatusServiceHandler) GetIntegrationStatus(context.Context, *connect.Request[v1.GetIntegrationStatusRequest]) (*connect.Response[v1.GetIntegrationStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mistgate.admin.v1.IntegrationStatusService.GetIntegrationStatus is not implemented"))
 }

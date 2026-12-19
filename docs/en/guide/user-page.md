@@ -1,15 +1,33 @@
 ---
 title: User page
 description: What a person sees when they open their link in a browser, how the page password works, and how the admin previews the page.
+meta:
+  Page languages: "five"
+  Page password: "on by default"
+  Devices on the page: "on by default"
 ---
 
+- **What it is.** What a browser gets at a person's subscription link: a page with their status, their traffic and simple steps to connect.
+- **Who it is for.** You send people to it. They need no account and no admin.
+- **Where it is set.** The page's options and the apps it recommends are set on the **User page** tab of **Subscriptions**.
+
+![A person's card in the admin: traffic, the subscription link and the window with its QR code](../../images/readme/link-dark-en.webp)
+
 The user page is what a browser gets at a person's subscription link: a page made for that person, with their status, their traffic and simple steps to connect. It is the page you send people to; they do not need an account or the admin. Its options and the apps it recommends are set on the **User page** tab of **Subscriptions** (see [Subscriptions](subscriptions.md)).
+
+*The whole page*
+
+## How the page looks to the person
+
+The same page opens on a phone and on a computer. Under the status card it has tabs: **Servers**, **Telegram proxy**, **TrustTunnel** and **Devices**; the proxy and TrustTunnel tabs are there only for a person who has them switched on. The rest of this page goes through it from top to bottom.
+
+*Top to bottom*
 
 ## What the person sees
 
 The greeting uses the optional **Name shown on the subscription page** from the user's settings. Leave it blank to use the account name shown in **Users**. This public name is separate from the account name and does not change the user's access or connection details.
 
-The page speaks English, Russian or Simplified Chinese: the first of them in the browser's language list (any Chinese counts), else the panel's default language. A switch in the top bar changes it, and the choice is remembered on that device. The top bar carries the panel's name and logo, and the accent colour of the brand (set in **Settings** → **Interface**).
+The page speaks English, Russian, Simplified Chinese, Persian or Turkish: the first of them in the browser's language list (any Chinese counts), else the panel's default language. Persian reads right to left, with dates in the Persian calendar. A switch in the top bar changes it, and the choice is remembered on that device. The top bar carries the panel's name and logo, and the accent colour of the brand (set in **Settings** → **Interface**).
 
 From top to bottom:
 
@@ -20,14 +38,18 @@ From top to bottom:
    - **Your device**: the platform, detected from the browser (iPhone, Android, Windows, Mac, Linux) and switchable.
    - **With an app** (the names come from the apps list; only link apps are listed, never a key app): the app, then install it (with the store or download button and the card's description) and **Add to Happ**, the one-tap link from the app's template. "Won't open? Copy the link" sits right under it. "All your servers (4) appear in Happ — pick any". A QR code of the link, for connecting a phone, when **QR for a second device** is on. "Connected with the subscription" says when the apps on the link last fetched it. Opening the page does not update this time, and does not add a device; only an app fetch does.
    - **With a key**: install AmneziaVPN, **Add a device** (the key form opens), paste the key. When self-service is off the step says "Ask for a key".
-5. **Telegram proxy**, when the owner switched Telegram on for the person, under the servers (see [Telegram proxy](#telegram-proxy)).
-6. **My devices**: one list with the apps on the link and the person's keys, and one **Add a device** button for both ways (see [My devices](#my-devices)).
+5. **Telegram proxy** and **TrustTunnel**, when the owner switched them on for the person, under the servers (see [Telegram proxy](#telegram-proxy-and-trusttunnel)).
+6. **My devices**: one list with the apps on the link and the person's keys, and one **Add a device** button for both ways (see [My devices](#my-devices)). Under the list, when the owner has set a bot for people, the block **Notifications in Telegram** (see [Notifications in Telegram](#notifications-in-telegram)).
 7. **Support**: "Something not working?" with a button to the support link, when **Support button** is on and a link is set.
+
+Under the tabs the page shows what the owner and the panel say to people, in the language of the page: **Announcements** (a pinned one first, then the newest; the first one is also the banner on top), **What's new** (the panel's release notes) and **Questions and answers** (a search and an accordion), with the support card under them. A block with nothing in it is not drawn. In the table of servers, **What opens** shows for each server which services open, whether it opens from Russia and the speed to Moscow; a person picks what the server is for (YouTube, Discord, ...) and the servers that do not fit are dimmed. A server with no check says "Not checked". These parts never show a node address.
 8. A line at the bottom: "This link is personal — don't share it. Works while the subscription is active."
 
 A platform with no app gets "There's no app for … — pick another device above". A person who gets nothing yet sees "The server is still being set up — message the admin."
 
-### When the subscription does not work
+*A reason instead of steps*
+
+## When the subscription does not work
 
 A person who is past the term, over the quota or disabled sees the reason instead of the steps, with the support button when there is a link:
 
@@ -40,12 +62,19 @@ A person who is past the term, over the quota or disabled sees the reason instea
 
 The apps show the same reason as the subscription's only entry: see [Subscriptions](subscriptions.md).
 
+*Getting in*
+
 ## The page password
 
 With **Password on the page** on (the default), the page asks for a password before it shows anything, and the self-service calls need it too. The subscription itself, which apps fetch from the same address, never asks for it: apps cannot type a password.
 
 - The password looks like `k7m2-x9pq`: eight lower-case letters and digits, without the look-alikes 0, 1, l and o. Capitals, spaces and dashes are ignored when it is typed.
-- It is not stored anywhere: the panel derives it from the person's link. A new link means a new password, and the old link and password stop working.
+- It is not stored anywhere: the panel computes it from the person's link and a small number it keeps for the person, the generation of the password (0 until you change it, so nobody's password changed when the number was added). The database holds that number and nothing else: no password, no hash of one.
+- **Change** gives the person a new password for the same link. It asks first, in the password block (in the person's row, in the link window and on the person's page). The old password stops working at once and every browser that entered it asks again; the link and the apps are not touched.
+- **Remove** opens this person's page on their link alone, with no question (it asks first as well). Everyone else keeps their password. **Bring the password back** asks again, with a new password: the old one does not come back.
+- **New link** gives a new password together with the link and starts the number again. A password that was removed stays removed.
+- **Password on the page** stays the main switch: with it off nobody is asked, and the block says that page passwords are switched off for everyone, with a link to the setting.
+- Only the owner and helpers see the password. A token or an agent can change, remove or bring it back (`user_update`, field `page_password`) but never sees it.
 - The admin sees it in the link window next to the link (**Page password**, with its own copy button). **Copy to send** copies the link and the password together as one message:
 
   ```ini
@@ -59,11 +88,15 @@ With **Password on the page** on (the default), the page asks for a password bef
 
 Turn the option off on the **User page** tab if you send links only to people you trust with them; then anyone with the link sees the page.
 
+*Three places*
+
 ## QR codes
 
 - **In the admin**: **Subscription link** on the user card shows a QR code of the link. Scanned with a phone camera, it opens the page.
 - **On the page**: with **QR for a second device** on, the page shows a QR code of the link for another device: beside the steps on a computer, folded under "Connect another device (QR code)" on a phone.
 - **For a key**: the key window shows a QR code of the `.conf` to scan in AmneziaVPN or the AmneziaWG apps. A config with a QUIC look is too long for a QR code: "The key is too long for a QR code. Download the file or copy the key."
+
+*Steps to connect*
 
 ## Instructions per platform
 
@@ -76,7 +109,9 @@ The steps come from the apps list of the **User page** tab. For the chosen platf
 
 For keys the page gives the AmneziaVPN steps: on a phone "Open AmneziaVPN", "Tap "+" and paste the key", "Tap "Continue""; on a computer "AmneziaVPN → "+" → "Connection settings file" → pick the downloaded file", with the warning to add the file, not the key. "Needs AmneziaVPN 5.0.1.5 or newer" names the oldest client for the key's protocol version.
 
-## Telegram proxy
+*Separate blocks*
+
+## Telegram proxy and TrustTunnel
 
 When the owner has switched **Telegram proxy** on for the person (see [Users and groups](users-and-groups.md#telegram-proxy)), the page has a block **Telegram proxy** with the line "Connect to Telegram through the proxy without a VPN app". It is for the Telegram app only and is independent of the steps above.
 
@@ -86,6 +121,15 @@ When the owner has switched **Telegram proxy** on for the person (see [Users and
 - The person cannot re-issue or remove the key on the page. The owner does it in the admin.
 
 The links carry the person's key, so they are as private as the subscription link.
+
+**TrustTunnel.** When the owner has switched **TrustTunnel** on for the person (see [Users and groups](users-and-groups.md#trusttunnel)), the page has a block **TrustTunnel** for the official TrustTunnel apps. It is independent of the steps above.
+
+- Each row is one [TrustTunnel](trusttunnel.md) server, named by the server's country and place, never by the node's or the profile's name in the panel, with a QR code and **Copy link** for its `tt://` link. The person installs the TrustTunnel app (the block links the apps), scans the code or opens the link, and the server appears in the app. The link is always HTTP/2.
+- A server whose certificate is self-signed has no link; its row says "needs a domain with a public certificate". The Mistgate app uses it without a link.
+- Before the owner has made the person's key, or while no TrustTunnel server runs for them, the block says the key is still being prepared. A person with TrustTunnel switched off has no block, and a revoked key leaves no links.
+- The person cannot issue or revoke the key on the page. The owner does it in the admin.
+
+*Places in the limit*
 
 ## My devices
 
@@ -109,18 +153,37 @@ There is one **Add a device** button under the list (the "Connect another device
 
 A way the person cannot use stays on the sheet as a quiet card with the reason: all slots used (and **Message** when there is a support link), the keys are issued by the owner, there is no connection option yet, or the owner's preview (which has no address for the calls). The link way keeps working in all of these. With one way only the question is skipped: a person with the link alone goes straight to its steps, one with keys alone to the key form.
 
+*AmneziaVPN keys*
+
 ## Self-service devices
 
-With **Devices on the page** on (the default), a person manages their own devices: the apps on the link can be renamed and removed (see [My devices](#my-devices)), and the AmneziaVPN keys as follows. All changes together are limited to 20 an hour per link; past that the page says in how many minutes to try again.
+With **Devices on the page** on (the default), a person manages their own devices: the apps on the link can be renamed and removed (see [My devices](#my-devices)), and the AmneziaVPN keys as follows. All changes together are limited to 20 an hour per client network and 100 an hour per link in total; past that the page says in how many minutes to try again.
 
 - **Add a device** asks first how the device will connect (see [My devices](#my-devices)); the **With a key** way is the form: "Connection option" (the main one is named by the countries of its nodes; a WARP profile is "Spare exit (if some site won't open)"; a 2.0 profile is "For old AmneziaVPN versions (before 5.0.1.5)"), "What kind of device", and "Name (optional)". The key opens at once.
 - For each device: **Show key** as the main action, and the **⋯** menu with **Rename**, **Replace key** (the old one stops working at once) and **Remove** (the VPN on it stops at once). Remove and Replace ask first, in the row.
 - The key window: **Country** (one connection per node; "Each country is a separate connection"), **Copy key**, **Download file**, the steps and a QR code. A server is named as on the **Channel utilization** card and in the person's app: by its country and location, never by the node's name in the panel; a node with neither is "Server", and a repeated name gets a number ("Germany 2"). The key's connection in AmneziaVPN carries the same name after the subscription title ("Mistgate · Germany 2").
 - When an old key stops working (a critical change of the profile, a new port or address of a node), the device says "new key needed", and **Get a new key** walks the person through replacing it.
 
-Limits: only an active person can add a device, show a key or replace one; the device limit applies ("All slots are used. Remove a device you no longer use, or message us"); and one link may make 20 such requests an hour, showing a key included. With the option off, the page lists the keys and says "Keys come from the admin — message us if you need a new one."
+When the owner turns on **Key "Russian services direct"** in **Subscriptions** → **User page** (off by default), the key form has one more choice, shown as two items of one size: "Everything through the VPN" and "Russian services direct" ("Yandex, VK, banks and other Russian services go around the VPN and do not see the server's address. No QR code: a file or a link."). Under the second one the page says that the app still sees that a VPN is on, that the key has no IPv6, and that the list ages. The device row says "Russia direct". When the list changes, only these keys say "new key needed". With the switch off the choice is not offered and the endpoint refuses it (`403 ru_direct_disabled`); keys made earlier keep working. See [AmneziaWG](amneziawg.md#key-russian-services-direct).
+
+Limits: only an active person can add a device, show a key or replace one; the device limit applies ("All slots are used. Remove a device you no longer use, or message us"); and one client network may make 20 such requests an hour, with a total ceiling of 100 per link. Showing a key counts too. With the option off, the page lists the keys and says "Keys come from the admin — message us if you need a new one."
 
 A person whose subscription is not active still sees their AmneziaVPN keys, and can rename and remove them; adding new ones is not possible.
+
+### Notifications in Telegram
+
+When the owner has set the bot of the notifications for people (a bot of its own, never the one the admin uses), a person can connect their own Telegram to it from the page. The block sits on the devices tab under the list. It is not on the page when no such bot is set, when **Devices on the page** is off (the block follows that switch and its limits) or in the owner's preview.
+
+- **Not connected**: a short warning, "Telegram will know you use this service", the button **Connect Telegram**, and an example of what the bot writes (the term is ending, the traffic is running out, the servers do not work; all of it is in [Notifications to people](notifications.md)).
+- **Connect Telegram** makes a link `t.me/<bot>?start=<code>`: one-time, valid for 15 minutes, one pending link per person (a new one replaces the old). The page shows the time left and **Open Telegram**; the person presses **Start** in the chat. While the page is open it asks the panel every few seconds, so it notices the chat and changes to "Connected" by itself. **Cancel** withdraws the link. A link that ran out says "Link expired" and offers a **New link**. The panel keeps only a hash of the code, and the page has the link only in memory: after a reload a pending link is not shown, and the person asks for a new one.
+- **Connected**: "Connected 2 of 3" and a row for each chat with its language, since when, the switch **Announcements** and **Disconnect**. The switch is the same as `/mute` in the chat and concerns the owner's announcements only; the notices about the term, the traffic and failures keep coming. `/stop` in the chat disconnects it. The commands are told on the page.
+- **How many chats**: 3 by default for a person; the owner changes it for everybody (1 to 10) or for one person. At the limit **Connect another one** is not shown, and a link made earlier is refused by the bot with a reason. A new chat is told to the person's other chats ("another Telegram was connected, if it was not you, disconnect it").
+- A change (a link, cancel, disconnect, the switch) counts against the same hourly limit as the other actions of the page (20 per client network, 100 per link); reading the block, which the page does while it waits for Telegram, does not. The page needs the page password like every call under the link.
+- The page learns the bot's username, the row id of each chat, its language, the date and whether announcements are on. It never gets the Telegram chat id or the bot's token. The audit log has `user_telegram_link_begin`, `user_telegram_link_cancel`, `user_telegram_unlink` and `user_telegram_mute` with the person's id.
+
+**Privacy.** Connecting a chat ties the person to a Telegram account: the panel keeps that link (the chat id is encrypted) and Telegram sees that this account talks to a bot of the service. The bot has a neutral name and neutral words, never sends a link and asks for nothing. Do not offer it to people for whom it matters that a Telegram account is tied to their use of the service, and do not push it: the page asks first, and the person chooses.
+
+*The person's choice*
 
 ## DNS
 
@@ -137,7 +200,7 @@ Preset names and descriptions follow the language of the page, also when it diff
 
 For each of the person's servers the page gets:
 
-- the country and location, never the node's name in the panel;
+- the country and location, never the node's name in the panel and never its address (neither the host nor the IP): a server on the page is named by its country, place and number. The links and keys carry their own addresses, and the DNS choice goes by the server's id;
 - whether the node is answering (a server that is not shows "not answering");
 - its load level: **Low**, **Medium** or **High**, without percentages (see **Channel utilization** above);
 - the name the server has in the apps on the link. When the **Server names** template (see [Subscriptions](subscriptions.md)) contains `{node}`, that name is not sent to the page, so the node's name does not leak through it;
@@ -146,7 +209,7 @@ For each of the person's servers the page gets:
 ### Choosing and applying
 
 - The choice for the apps on the link is written to the audit log as `page_link_dns_choice`: the person's name and the preset. A choice for the keys of a server is made for one server at a time and written as `page_dns_choice`: the person's name, the node's name and the preset. Neither has the link or an address.
-- It counts against the same limit as the other actions on the page: 20 changes an hour per link.
+- It counts against the same limit as the other actions on the page: 20 changes an hour per client network, up to 100 an hour per link overall.
 - Where it works differs by format:
   - **AmneziaVPN and AmneziaWG keys** (`.conf`, `vpn://`, QR code): the DNS is written inside the key, so the person has to press **Get a new key** again. The key itself does not change; the device is marked "new key needed" with the reason DNS until they do. The mark follows what the key holds against what applies to the person on that server now, whatever changed it: their pick or going back to the default, the owner changing the offered presets or the default, a preset edited or deleted. The key counts as received only when the person's own device fetches it: an admin opening the key in the panel does not clear the mark. A key made before this was tracked gets no mark until the person fetches it once.
   - **The AmneziaWG proxies of a Mihomo profile** (Clash Verge Rev, FlClash and the like): the choice applies at the next subscription update.
@@ -157,6 +220,8 @@ For each of the person's servers the page gets:
 
 **Subscriptions** → **User page** → **DNS choice on the page** (off by default; a panel set up before the option existed counts as off). With it on, **DNS for the apps on the link** under the switch lists the presets a person may pick for them and the default; the presets each node offers for its keys are set on the node. Turning the option off does not erase the choices people already made: they keep working until you reset them in the user card (see [Users and groups](users-and-groups.md)).
 
+*For the admin*
+
 ## The preview in the admin
 
 **Subscriptions** → **User page** shows the page in a phone frame next to the settings. **Preview as** picks the user (from the first 50); the reload button refreshes it.
@@ -166,6 +231,14 @@ For each of the person's servers the page gets:
 - Nothing on it can write: the self-service buttons have nothing to call.
 - Only admins who may see users' links can open it: the owner and helpers.
 
+*Access*
+
 ## Who can open the page
 
 Anyone who has the link, plus the password when the page asks for one. The page is marked for search engines not to index, cannot be shown in a frame of another site, and loads nothing from anywhere else. Treat a link like a key: if it leaks, issue a new one from the user card.
+
+Where to go next:
+
+- [Subscriptions](subscriptions.md): the page's options and the list of apps
+- [Client apps](client-apps.md): which app for which platform
+- [Users and groups](users-and-groups.md): the device limit and the person's card

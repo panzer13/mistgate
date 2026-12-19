@@ -1,14 +1,18 @@
-import { dict, isLang, localeOf, type Dict } from "./i18n";
+import { dict, isLang, localeOf, ltr, type Dict } from "./i18n";
 import type { AddPane } from "./state";
 import type {
   AmneziaData,
+  Announcement,
   AppEntry,
   AwgConfig,
   AwgDevice,
   AwgProfile,
+  CheckService,
   Device,
   DnsInfo,
   DnsPreset,
+  FaqGroup,
+  FaqItem,
   Kind,
   Lang,
   LinkDns,
@@ -17,12 +21,19 @@ import type {
   MgData,
   MinClient,
   Platform,
+  Release,
+  ReleaseChange,
+  ServerChecks,
   ServerConn,
   ServerDns,
   ServerEntry,
   ServerLoad,
+  ServerPick,
   Status,
   Theme,
+  Qr,
+  TgInfo,
+  TrustTunnelLink,
 } from "./types";
 
 // Pure functions of the page data: normalisation, platform detection, the numbers in the status card, the server cards.
@@ -32,7 +43,7 @@ export const platformOrder: Platform[] = ["ios", "android", "windows", "macos", 
 const kindOrder: Kind[] = ["happ", "amnezia"];
 const statuses: Status[] = ["active", "expired", "limited", "disabled"];
 const levels: LoadLevel[] = ["low", "medium", "high"];
-const deviceKinds: Device["kind"][] = ["link", "shared", "key"];
+const deviceKinds: Device["kind"][] = ["link", "shared", "key", "telegram", "trusttunnel"];
 const linkModes: LinkMode[] = ["track", "enforce", "strict"];
 const resets = ["none", "day", "week", "month", "rolling_month"] as const;
 const day = 86400;
@@ -48,6 +59,20 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(rec) : []);
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x)).filter(Boolean) : []);
+
+/**
+ * A code the server drew, checked before it is drawn: a QR side (21 to 177, 4 v + 17), the bits as base64 of exactly the bytes
+ * n * n bits take, a window that fits inside. Anything else is no code (null), never a half-drawn one.
+ */
+export function qrOf(raw: unknown): Qr | null {
+  const x = rec(raw);
+  const n = x.n;
+  const bits = str(x.bits);
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 21 || n > 177 || (n - 17) % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(bits) || bits.length !== 4 * Math.ceil(Math.ceil((n * n) / 8) / 3)) return null;
+  const window = typeof x.window === "number" && Number.isFinite(x.window) && x.window > 0 && x.window <= n / 2 ? x.window : 0;
+  return { n, bits, window };
+}
 
 const minClients = (v: unknown): MinClient[] => list(v).map((m) => ({ client: str(m.client), app: str(m.app), min: str(m.min) })).filter((m) => m.app !== "");
 
@@ -65,7 +90,8 @@ export function awgDevice(raw: unknown): AwgDevice {
     last_handshake_unix: num(d.last_handshake_unix),
     online: d.online === true,
     stale: d.stale === true,
-    stale_reason: d.stale_reason === "dns" ? "dns" : "profile",
+    stale_reason: d.stale_reason === "dns" || d.stale_reason === "routes" ? d.stale_reason : "profile",
+    route: d.route === "ru-direct" ? "ru-direct" : "",
     min_clients: minClients(d.min_clients),
   };
 }
@@ -75,6 +101,9 @@ export function awgConfig(raw: unknown): AwgConfig {
   const c = rec(raw);
   return {
     node_id: str(c.node_id),
+    via_node_id: str(c.via_node_id),
+    via_country: str(c.via_node_id) ? str(c.via_country).trim().toUpperCase() : "",
+    ipv6: c.ipv6 === true,
     label: str(c.label),
     country_code: str(c.country_code),
     version: str(c.version),
@@ -84,6 +113,7 @@ export function awgConfig(raw: unknown): AwgConfig {
     stale: c.stale === true,
     warnings: strs(c.warnings),
     min_clients: minClients(c.min_clients),
+    qr: qrOf(c.qr),
   };
 }
 
@@ -114,6 +144,33 @@ export function serverDns(raw: unknown): ServerDns | null {
   return { choice: str(x.choice), effective: str(x.effective), options: strs(x.options), default: str(x.default), keys_to_refresh: strs(x.keys_to_refresh) };
 }
 
+const oneOf = <T extends string>(v: unknown, all: readonly T[], d: T): T => all.find((x) => x === v) ?? d;
+
+/**
+ * What the checks say of a server (subs/page_checks.go). Only the fields the page draws are read, so nothing else the server may
+ * carry (an address, a node's name) gets as far as the DOM. null when there is nothing to tell.
+ */
+export function serverChecks(raw: unknown): ServerChecks | null {
+  if (!raw || typeof raw !== "object") return null;
+  const x = rec(raw);
+  const services = list(x.services).flatMap((s): CheckService[] =>
+    str(s.id) ? [{ id: str(s.id), name: str(s.name) || str(s.id), state: oneOf(s.state, ["open", "partial", "closed", "unknown"], "unknown"), detail: oneOf(s.detail, ["originals_only", "captcha"], ""), text: str(s.text) }] : [],
+  );
+  if (services.length === 0) return null;
+  const sum = rec(x.summary);
+  const ru = rec(x.ru);
+  const speed = rec(x.speed);
+  const cc = str(x.seen_country).trim().toUpperCase();
+  return {
+    checked_unix: num(x.checked_unix),
+    seen_country: validCc(cc) ? cc : "",
+    services,
+    summary: { kind: str(sum.kind), tone: oneOf(sum.tone, ["ok", "warn", "ru", "unknown"], "unknown"), text: str(sum.text), missing: strs(sum.missing) },
+    ru: { state: oneOf(ru.state, ["ok", "part", "bad", "unknown"], "unknown"), text: str(ru.text) },
+    speed: speed.state === "ok" && num(speed.mbit_s) > 0 ? { state: "ok", mbit_s: num(speed.mbit_s), at_unix: num(speed.at_unix) } : { state: "none", mbit_s: 0, at_unix: 0 },
+  };
+}
+
 /** One element of `servers[]`, as the page data and the DNS answer carry it. */
 export function serverEntry(raw: unknown): ServerEntry {
   const s = rec(raw);
@@ -127,6 +184,7 @@ export function serverEntry(raw: unknown): ServerEntry {
     online: s.online === true,
     load: levels.includes(s.load as LoadLevel) ? (s.load as LoadLevel) : null,
     dns: serverDns(s.dns),
+    checks: serverChecks(s.checks),
   };
 }
 
@@ -159,6 +217,34 @@ function dnsInfo(raw: unknown): DnsInfo | null {
   return { enabled: x.enabled === true, endpoint: str(x.endpoint), refresh_hours: num(x.refresh_hours) || 12, link: linkDns(x.link) };
 }
 
+/** What the notifications endpoint answers (subs/notify_tg.go); a link is kept only when it is a t.me one. */
+export function tgInfo(raw: unknown): TgInfo {
+  const x = rec(raw);
+  const url = str(x.url);
+  return {
+    bot: str(x.bot),
+    limit: num(x.limit),
+    chats: list(x.chats).flatMap((c) => (str(c.id) ? [{ id: str(c.id), lang: str(c.lang), muted: c.muted === true, linked_unix: num(c.linked_unix) }] : [])),
+    expires_in: Math.floor(num(x.expires_in)),
+    url: /^https:\/\/t\.me\//.test(url) ? url : "",
+  };
+}
+
+/** The feed of the page: the owner's announcements, the release notes, the questions, the picker. Rows that miss what they are drawn from are left out. */
+const announcementsOf = (raw: unknown): Announcement[] =>
+  list(raw).flatMap((a) => (str(a.title).trim() ? [{ id: str(a.id), date_unix: num(a.date_unix), tag: str(a.tag), pinned: a.pinned === true, title: str(a.title).trim(), text: str(a.text).trim() }] : []));
+const releasesOf = (raw: unknown): Release[] =>
+  list(raw).flatMap((r) => {
+    const changes = list(r.changes).flatMap((c): ReleaseChange[] => (str(c.text).trim() ? [{ kind: oneOf(c.kind, ["new", "chg", "fix"], "chg"), text: str(c.text).trim() }] : []));
+    return str(r.version).trim() && changes.length > 0 ? [{ version: str(r.version).trim(), published_unix: num(r.published_unix), title: str(r.title).trim(), changes }] : [];
+  });
+const faqOf = (raw: unknown): FaqGroup[] =>
+  list(raw).flatMap((g) => {
+    const items = list(g.items).flatMap((i): FaqItem[] => (str(i.q).trim() && str(i.a).trim() ? [{ id: str(i.id) || str(i.q), q: str(i.q).trim(), a: str(i.a).trim() }] : []));
+    return items.length > 0 ? [{ id: str(g.id), title: str(g.title).trim(), items }] : [];
+  });
+const picksOf = (raw: unknown): ServerPick[] => list(raw).flatMap((p) => (str(p.need) ? [{ need: str(p.need), node_ids: strs(p.node_ids) }] : []));
+
 /** Turns whatever the server embedded into a complete MgData: a missing or malformed field gets a safe default. */
 export function normalize(raw: unknown): MgData {
   const r = rec(raw);
@@ -173,6 +259,7 @@ export function normalize(raw: unknown): MgData {
         devices: list(am.devices).map(awgDevice).filter((x) => x.id !== ""),
         profiles: list(am.profiles).map(awgProfile).filter((p) => p.id !== ""),
         can_add: am.can_add === true,
+        ru_direct: am.ru_direct === true,
         self_service: am.self_service === true,
         endpoints: str(am.endpoints),
       }
@@ -180,11 +267,25 @@ export function normalize(raw: unknown): MgData {
   const tg = r.telegram && typeof r.telegram === "object" ? rec(r.telegram) : null;
   const telegram = tg
     ? {
-        links: list(tg.links).flatMap((l): { label: string; country_code: string; place: string; ipv6: boolean; relay: boolean; via: string; url: string }[] => {
+        links: list(tg.links).flatMap((l): { label: string; node_id: string; country_code: string; place: string; ipv6: boolean; relay: boolean; via: string; url: string; qr: Qr | null }[] => {
           const x = rec(l);
           const url = str(x.url);
           return /^tg:/i.test(url)
-            ? [{ label: str(x.label), country_code: str(x.country_code), place: str(x.place), ipv6: x.ipv6 === true, relay: x.relay === true, via: str(x.via), url }]
+            ? [{ label: str(x.label), node_id: str(x.node_id), country_code: str(x.country_code), place: str(x.place), ipv6: x.ipv6 === true, relay: x.relay === true, via: str(x.via), url, qr: qrOf(x.qr) }]
+            : [];
+        }),
+      }
+    : null;
+  const tt = r.trust_tunnel && typeof r.trust_tunnel === "object" ? rec(r.trust_tunnel) : null;
+  const trust_tunnel = tt
+    ? {
+        links: list(tt.links).flatMap((l): TrustTunnelLink[] => {
+          const x = rec(l);
+          const url = safeTtUrl(str(x.url));
+          const note = str(x.note);
+          // a link the page cannot open (not tt://) and says nothing about is not a row
+          return url || note
+            ? [{ label: str(x.label), node_id: str(x.node_id), country_code: str(x.country_code), place: str(x.place), has_ipv6: x.has_ipv6 === true, relay: x.relay === true, via: str(x.via), note, url, qr: qrOf(x.qr) }]
             : [];
         }),
       }
@@ -199,12 +300,14 @@ export function normalize(raw: unknown): MgData {
     },
     title: str(r.title),
     subscription_url: str(r.subscription_url),
+    qr: qrOf(r.qr),
     server_count: num(r.server_count),
     server_loads: list(r.server_loads).flatMap((s): ServerLoad[] =>
       typeof s.name === "string" && s.name.trim() && levels.includes(s.level as LoadLevel) ? [{ name: s.name, level: s.level as LoadLevel }] : [],
     ),
     servers: list(r.servers).map(serverEntry).filter((s) => s.country_code !== "" || s.label !== ""),
     dns: dnsInfo(r.dns),
+    tg_notify: r.tg_notify && typeof r.tg_notify === "object" && str(rec(r.tg_notify).endpoint) ? { endpoint: str(rec(r.tg_notify).endpoint) } : null,
     dns_presets: list(r.dns_presets).map(dnsPreset).filter((p) => p.id !== "" && p.name !== ""),
     user: {
       name: str(u.name),
@@ -218,6 +321,10 @@ export function normalize(raw: unknown): MgData {
       devices_used: num(u.devices_used),
     },
     announcement: str(r.announcement).trim(),
+    announcements: announcementsOf(r.announcements),
+    whats_new: releasesOf(r.whats_new),
+    faq: faqOf(r.faq),
+    server_picker: picksOf(r.server_picker),
     support_url: str(r.support_url),
     options: { show_announcement: o.show_announcement !== false, show_support: o.show_support !== false, show_qr: o.show_qr !== false },
     apps: list(r.apps).flatMap((a): AppEntry[] =>
@@ -225,8 +332,9 @@ export function normalize(raw: unknown): MgData {
         ? [{ platform: a.platform as Platform, kind: a.kind as Kind, name: str(a.name), download_url: str(a.download_url), add_url: str(a.add_url), description: str(a.description).trim(), recommended: a.recommended === true }]
         : [],
     ),
-    access: { happ: acc.happ === true, amnezia: acc.amnezia === true, telegram: acc.telegram === true },
+    access: { happ: acc.happ === true, amnezia: acc.amnezia === true, telegram: acc.telegram === true, trust_tunnel: acc.trust_tunnel === true },
     telegram,
+    trust_tunnel,
     devices: list(r.devices).map(
       (d): Device => ({
         id: str(d.id),
@@ -254,6 +362,10 @@ export function normalize(raw: unknown): MgData {
 /** Links the page may open: http(s), tg and mailto. Anything else (javascript:, data:, ...) becomes "". */
 export function safeUrl(u: string): string {
   return /^(https?|tg|mailto):/i.test(u.trim()) && canParse(u) ? u.trim() : "";
+}
+/** The link of the official TrustTunnel apps: tt:// only ("" for anything else, a link too long to parse included). */
+export function safeTtUrl(u: string): string {
+  return /^tt:\/\//i.test(u.trim()) && canParse(u) ? u.trim() : "";
 }
 /** Add links are app deep links (happ://add/...), so any scheme goes except the script-carrying ones. */
 export function safeAddUrl(u: string): string {
@@ -288,11 +400,6 @@ export function detectPlatform(ua: string, touchPoints = 0): Platform | null {
 export const asPlatform = (v: string | null | undefined): Platform | null => (platformOrder.includes(v as Platform) ? (v as Platform) : null);
 export const asTheme = (v: string | null | undefined): Theme => (v === "light" || v === "dark" ? v : "auto");
 
-/** Kinds the user may use (access) and the instance has an app for, in display order (Happ first). */
-export function kinds(d: MgData): Kind[] {
-  return kindOrder.filter((k) => d.access[k] && d.apps.some((a) => a.kind === k));
-}
-
 /** The apps the user may use, in the settings' order. */
 export const usableApps = (d: MgData): AppEntry[] => d.apps.filter((a) => d.access[a.kind]);
 
@@ -309,9 +416,6 @@ export const appsOn = (d: MgData, platform: Platform): AppEntry[] => usableApps(
 export function pickPlatform(d: MgData, remembered: Platform | null, detected: Platform | null): Platform {
   return remembered ?? detected ?? platformsOf(d)[0] ?? platformOrder[0]!;
 }
-
-/** How an app connects: by the subscription link ("link") or by a per-device AmneziaWG key ("key"). */
-export const connectBy = (a: AppEntry): "link" | "key" => (a.kind === "amnezia" ? "key" : "link");
 
 /** The two ways to connect: the subscription link (every server, it updates itself) and the AmneziaVPN key (one per device). */
 export type Way = "link" | "key";
@@ -348,9 +452,6 @@ export function chosenApp(d: MgData, platform: Platform, key: string, kind?: Kin
   return all.find((a) => appKey(a) === key) ?? all[0];
 }
 
-/** The names of an app list, without repeats. */
-export const appNames = (apps: AppEntry[]) => [...new Set(apps.map((a) => a.name).filter(Boolean))];
-
 /** The apps of one kind on a platform: the recommended one first, the rest in the settings' order. */
 export function appsFor(d: MgData, platform: Platform | null, kind: Kind): AppEntry[] {
   return platform ? appList(d, platform).filter((a) => a.kind === kind) : [];
@@ -359,12 +460,6 @@ export function appsFor(d: MgData, platform: Platform | null, kind: Kind): AppEn
 /** The key app's name: the platform's, else any in the settings; AmneziaVPN when the settings name none. */
 export function keyAppName(d: MgData, platform: Platform | null): string {
   return appsFor(d, platform, "amnezia")[0]?.name || d.apps.find((a) => a.kind === "amnezia")?.name || "AmneziaVPN";
-}
-
-/** The name of the link app a phone would scan the QR code in: the recommended one, else the first, on iPhone or Android. "" when there is none. */
-export function qrApp(d: MgData): string {
-  const phone = usableApps(d).filter((a) => a.kind === "happ" && (a.platform === "ios" || a.platform === "android") && a.name !== "");
-  return (phone.find((a) => a.recommended) ?? phone[0])?.name ?? "";
 }
 
 /** The subscription link is shown as a QR code when the page has the option on and some link app is usable. */
@@ -382,8 +477,6 @@ export function storeLabel(url: string, t: Dict): string {
   return t.store.site;
 }
 
-export const isTelegram = (url: string) => /^(tg:|https?:\/\/(t\.me|telegram\.me|telegram\.dog)\/)/i.test(url);
-
 /** What a device row draws: a phone, a Mac (laptop), a computer, or a plain device. */
 export function deviceIcon(platform: string): "phone" | "android" | "monitor" | "laptop" | "terminal" | "other" {
   if (platform === "ios") return "phone";
@@ -399,7 +492,6 @@ export const platformWord = (platform: string, t: Dict) => (platform && platform
 
 // --- countries and servers ---------------------------------------------------------------------------------
 
-const flagOf = (cc: string) => String.fromCodePoint(...[...cc].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 const validCc = (cc: string) => /^[A-Z]{2}$/.test(cc.trim().toUpperCase());
 
 /** The country's name in the page language; the code when the browser has no region names. "" for no country. */
@@ -413,18 +505,6 @@ export function countryName(cc: string, lang: Lang): string {
   }
 }
 
-/** The flag emoji of a country code; "" for none. (The page shows the code instead where the system draws no flags.) */
-export const flagEmoji = (cc: string) => (validCc(cc) ? flagOf(cc.trim().toUpperCase()) : "");
-
-/**
- * "🇩🇪 Германия": the flag and the country in the page language; "" for no country. `flags` off where the system has no
- * flag emoji (Windows draws the two letters, "DE Германия"): the name alone reads better there.
- */
-export function countryLabel(cc: string, lang: Lang, flags = true): string {
-  const name = countryName(cc, lang);
-  return name && flags ? `${flagEmoji(cc)} ${name}` : name;
-}
-
 /** A server's name split the way the card writes it: the country, and the owner's place after a dot ("Германия" "Франкфурт"). */
 export function serverName(s: Pick<ServerEntry, "country_code" | "place" | "label">, lang: Lang): { country: string; place: string } {
   const country = countryName(s.country_code, lang);
@@ -434,7 +514,7 @@ export function serverName(s: Pick<ServerEntry, "country_code" | "place" | "labe
 }
 
 /** One text for a server ("Германия · Франкфурт"). */
-export function serverText(s: ServerEntry, lang: Lang): string {
+export function serverText(s: Pick<ServerEntry, "country_code" | "place" | "label">, lang: Lang): string {
   const n = serverName(s, lang);
   return n.place ? `${n.country} · ${n.place}` : n.country;
 }
@@ -445,39 +525,118 @@ export function serverText(s: ServerEntry, lang: Lang): string {
  */
 export function serversOf(d: MgData): ServerEntry[] {
   if (d.servers.length > 0) return [...d.servers.filter((s) => s.online), ...d.servers.filter((s) => !s.online)];
-  return d.server_loads.map((s) => ({ id: "", country_code: "", place: "", label: s.name, app_names: [], connections: [], online: true, load: s.level, dns: null }));
+  return d.server_loads.map((s) => ({ id: "", country_code: "", place: "", label: s.name, app_names: [], connections: [], online: true, load: s.level, dns: null, checks: null }));
 }
 
+// --- what opens on a server ------------------------------------------------------------------------------------
+
+/** The page draws the checks (the column, the picker, the unfolding rows) when the checks know something of at least one server; else the table is the old one. */
+export const hasChecks = (d: MgData): boolean => d.servers.some((s) => s.checks !== null);
+
+/** The needs of the picker, in the server's order. Empty while the server sent none. */
+export const pickNeeds = (d: MgData): string[] => d.server_picker.map((p) => p.need);
+
+/** The need the picker is on: the person's pick if the server offers it, else "any". */
+export const needOf = (d: MgData, need: string): string => (need !== "any" && pickNeeds(d).includes(need) ? need : "any");
+
+/** Does the server fit the need ("any" fits all)? The server tells which ones do (a server that is down or reached from Russia is never among them). */
+export const fitsNeed = (d: MgData, need: string, s: ServerEntry): boolean => need === "any" || (s.id !== "" && !!d.server_picker.find((p) => p.need === need)?.node_ids.includes(s.id));
+
+/** What the numbers of the twins are counted from: a server's id, country, place and the label the panel gave it. */
+type Named = Pick<ServerEntry, "id" | "country_code" | "place" | "label">;
+
+/** What a link of the Telegram proxy or of TrustTunnel says of its server (`node_id`: its id in `servers[]`, "" when the panel did not say). */
+type LinkOf = { node_id: string; country_code: string; place: string; label: string };
+
+const asServer = (l: LinkOf): ServerEntry => ({ id: l.node_id, country_code: l.country_code.trim().toUpperCase(), place: l.place, label: l.label, app_names: [], connections: [], online: true, load: null, dns: null, checks: null });
+
 /**
- * The choices of a device's configs, one per node: the panel's public name of the server, as the server list and the
- * user's app name it ("Germany 2", "Germany · Frankfurt", "Server"), with the country's flag where the system draws flags.
- * The page never shows the panel's node name.
+ * Every server the page names: those of `servers[]`, then the ones only a Telegram or TrustTunnel link is for (the panel numbers them
+ * after the others). The one list the numbers of the twins are counted over, wherever a server is named.
  */
-export function nodeLabels(configs: AwgConfig[], flags = true): string[] {
-  return configs.map((c, k) => {
-    const name = c.label || String(k + 1);
-    const cc = c.country_code.trim().toUpperCase();
-    return flags && validCc(cc) ? `${flagOf(cc)} ${name}` : name;
+export function namedServers(d: MgData): ServerEntry[] {
+  const all = serversOf(d);
+  const known = new Set(all.map((x) => x.id));
+  const more: ServerEntry[] = [];
+  for (const l of [...(d.telegram?.links ?? []), ...(d.trust_tunnel?.links ?? [])]) {
+    if (l.node_id === "" || known.has(l.node_id)) continue;
+    known.add(l.node_id);
+    more.push(asServer(l));
+  }
+  return [...all, ...more];
+}
+
+/** The server a link is for: its entry of the list the numbers are counted over (a link that names none stands for itself). */
+export const linkServer = (d: MgData, l: LinkOf): ServerEntry => (l.node_id === "" ? undefined : namedServers(d).find((x) => x.id === l.node_id)) ?? asServer(l);
+
+/**
+ * The numbers of the twins of one country (servers with no place of their own), one for each, never two the same. The panel numbers
+ * them itself ("Germany", "Germany 2", ...; the one with no number is the first), and a server keeps that number whatever the page's
+ * order; one with no number of its own, or one whose number is taken, gets the lowest that is free.
+ */
+function twinNumbers(group: Named[]): number[] {
+  const out: number[] = group.map(() => 0);
+  const used = new Set<number>();
+  group.forEach((x, i) => {
+    const n = Number(/\s(\d{1,2})(?: · .*)?$/.exec(x.label.trim())?.[1]);
+    if (n >= 1 && !used.has(n)) used.add((out[i] = n));
   });
+  group.forEach((_, i) => {
+    if (out[i]) return;
+    let n = 1;
+    while (used.has(n)) n++;
+    used.add((out[i] = n));
+  });
+  return out;
+}
+
+/** The number a server has among the ones of its country ("DE-2"), when it has twins and no place of its own to tell it apart. "" otherwise. */
+export function serverNum(d: MgData, x: Named): string {
+  const cc = x.country_code.trim().toUpperCase();
+  if (!cc || x.place) return "";
+  const group: Named[] = namedServers(d).filter((y) => y.country_code.trim().toUpperCase() === cc && !y.place);
+  let at = group.findIndex((y) => y === x || (x.id !== "" && y.id === x.id));
+  if (at < 0) at = group.push(x) - 1;
+  return group.length < 2 ? "" : `${cc}-${twinNumbers(group)[at]}`;
+}
+
+/** What tells a server from the others of its country: the owner's place, else its number among the twins, else "". */
+export const serverMark = (d: MgData, x: Named): string => x.place || serverNum(d, x);
+
+/** A server named in one line, wherever the page needs it as text: "Германия · Франкфурт", or "Германия DE-2" for a twin with no place. */
+export function serverTitle(d: MgData, x: Named, lang: Lang): string {
+  const mark = serverNum(d, x);
+  return mark ? `${serverText(x, lang)} ${mark}` : serverText(x, lang);
 }
 
 const profileRank = (p: AwgProfile) => (p.version === "2.0" ? 2 : p.egress === "warp" ? 1 : 0);
 
+/** A server of a key as the window lists it: the country, what tells it from the others of its country. */
+export type KeyServer = { cc: string; country: string; mark: string };
+/** One profile the person can make a key on: the owner's name for it, whether it leaves through the spare exit (WARP), the servers the key holds. */
+export type KeySet = { id: string; name: string; warp: boolean; servers: KeyServer[]; countries: string[] };
+/** The profiles of one app version: "new" (5.0.1.5 and newer, AWG 3.x) or "old" (AWG 2.0); `awg` is the protocol version the badge names. */
+export type KeyVersion = { kind: "new" | "old"; awg: string; sets: KeySet[] };
+
 /**
- * "Add a device" names a profile by what a friend can tell apart, never by the panel's name: the countries of the main
- * one, "the spare exit" for a WARP one, "for old versions" for 2.0. The main one (3.x, direct) first; a label that repeats
- * gets a number. `kind` says which of the three it is, for the line under the choice.
+ * What "New device → key" offers, by what a person can choose between: the app's version first (the new one, then the old one),
+ * and inside a version, when the owner made several, the profiles, each with the servers its key holds (the servers that carry
+ * the profile, in the order of the Servers table, marked as the table marks them). A profile no server says it is on (an older
+ * panel sends no `servers[]`) lists the countries the panel names for it instead, and no server count.
  */
-export function profileChoices(profiles: AwgProfile[], t: Dict, lang: Lang, app: string, flags = true): { id: string; label: string; kind: "main" | "warp" | "old"; countries: string[] }[] {
-  const sorted = [...profiles].sort((a, b) => profileRank(a) - profileRank(b));
-  const seen = new Map<string, number>();
-  return sorted.map((p) => {
-    const base =
-      p.version === "2.0" ? t.profileOld(app) : p.egress === "warp" ? t.profileWarp : p.countries.map((c) => countryLabel(c, lang, flags)).filter(Boolean).join(", ") || t.profileMain;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    return { id: p.id, label: n > 1 ? `${base} (${n})` : base, kind: p.version === "2.0" ? "old" : p.egress === "warp" ? "warp" : "main", countries: p.countries };
-  });
+export function keyVersions(d: MgData, lang: Lang): KeyVersion[] {
+  const all = serversOf(d);
+  const out: KeyVersion[] = [];
+  for (const p of [...(d.amnezia?.profiles ?? [])].sort((a, b) => profileRank(a) - profileRank(b))) {
+    const kind = p.version === "2.0" ? "old" : "new";
+    const servers = all
+      .filter((x) => x.connections.some((k) => k.way === "key" && k.profile_id === p.id))
+      .map((x) => ({ cc: x.country_code, country: serverName(x, lang).country, mark: serverMark(d, x) }));
+    let v = out.find((x) => x.kind === kind);
+    if (!v) out.push((v = { kind, awg: p.version, sets: [] }));
+    v.sets.push({ id: p.id, name: p.name.trim(), warp: p.egress === "warp", servers, countries: servers.length > 0 ? [...new Set(servers.map((x) => x.cc))] : p.countries });
+  }
+  return out;
 }
 
 /** The profile "add a device" starts on: the main one. */
@@ -499,11 +658,6 @@ export const dnsPresetOf = (d: MgData, id: string): DnsPreset | undefined => d.d
 export const presetName = (p: DnsPreset, lang: Lang): string => p.names?.[lang] || p.name;
 /** A preset's description in the language of the page. */
 export const presetDescription = (p: DnsPreset, lang: Lang): string => p.descriptions?.[lang] ?? describePreset(p.description, lang);
-/** A preset's name for the page; "" when the id is unknown. */
-export const dnsName = (d: MgData, id: string, lang: Lang): string => {
-  const p = dnsPresetOf(d, id);
-  return p ? presetName(p, lang) : "";
-};
 
 /** The preset a server falls back to when nothing was chosen: what the server says, else what applies now when nothing is chosen, else the first allowed. */
 export function dnsDefault(s: ServerDns): string {
@@ -584,16 +738,22 @@ export const isReturning = (d: MgData, marked: boolean): boolean => fetchedUnix(
 // --- numbers and dates -------------------------------------------------------------------------------------
 
 const locale = localeOf;
-const units: Record<Lang, string[]> = { ru: ["Б", "КБ", "МБ", "ГБ", "ТБ"], en: ["B", "KB", "MB", "GB", "TB"], zh: ["B", "KB", "MB", "GB", "TB"] };
+const latinUnits = ["B", "KB", "MB", "GB", "TB"];
+// Persian keeps the Latin units the apps show (and the Latin digits, localeOf), as one left-to-right piece: "100 GB" (qty)
+const units: Record<Lang, string[]> = { ru: ["Б", "КБ", "МБ", "ГБ", "ТБ"], en: latinUnits, zh: latinUnits, fa: latinUnits, tr: latinUnits };
+
+/** "100 GB": a number with its unit, kept in one left-to-right piece inside Persian text. */
+const qty = (n: string, unit: string, lang: Lang) => (lang === "fa" ? ltr(`${n} ${unit}`) : `${n} ${unit}`);
 
 export function fmtNum(n: number, lang: Lang): string {
   return new Intl.NumberFormat(locale(lang), { maximumFractionDigits: n < 1 ? 2 : n < 10 ? 1 : 0 }).format(n);
 }
 
-
 export function fmtDate(unix: number, lang: Lang, now = Date.now() / 1000): string {
   const d = new Date(unix * 1000);
-  const sameYear = d.getFullYear() === new Date(now * 1000).getFullYear();
+  // the year of the page's calendar (the Persian one starts in March)
+  const year = new Intl.DateTimeFormat(locale(lang), { year: "numeric" });
+  const sameYear = year.format(d) === year.format(new Date(now * 1000));
   return new Intl.DateTimeFormat(locale(lang), { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) }).format(d);
 }
 
@@ -609,34 +769,20 @@ export function fmtAgo(unix: number, lang: Lang, now = Date.now() / 1000): strin
 }
 
 export type Hero = {
-  state: Status;
-  tone: "ok" | "warn" | "bad" | "off";
   /** active, and the term ends within a week */
   soon: boolean;
-  /** the term tile ("Осталось" / "Срок"): the number, its unit, the date under it; shown for an active subscription only */
-  showTerm: boolean;
-  termL: string;
-  big: string;
-  unit: string;
-  sub: string;
-  /** the traffic tile: shown for an active subscription and for used-up traffic */
-  showTraffic: boolean;
-  usedN: string;
-  usedOf: string;
-  /** the bar, 0-100 (null = no quota, no bar) */
-  pct: number | null;
-  /** "resets on 14 October" ("" = none) */
-  reset: string;
-  /** traffic is 90 % used or more (or all of it): the tile is a warning */
-  low: boolean;
-  /** the one line about what is left when traffic is nearly used up ("" otherwise) */
-  left: string;
   /** days left, at least 1 while it is soon */
   days: number;
+  /** the used traffic with its unit ("17 GB"), and the quota without one ("100"; "" when unlimited): the board's figure and its line */
+  usedQ: string;
+  quotaN: string;
+  /** "resets on 14 October" ("" = none or no quota) */
+  reset: string;
+  /** traffic is 90 % used or more (or all of it): the figure is a warning */
+  low: boolean;
 };
 
-const tones: Record<Status, Hero["tone"]> = { active: "ok", expired: "bad", limited: "warn", disabled: "off" };
-
+/** What the subscription card reads off the data: the term's days, the traffic in the unit of its quota, the warnings. */
 export function hero(d: MgData, lang: Lang, now = Date.now() / 1000): Hero {
   const t = dict[lang];
   const u = d.user;
@@ -644,35 +790,21 @@ export function hero(d: MgData, lang: Lang, now = Date.now() / 1000): Hero {
   const noExpiry = !u.expires_unix;
   const days = noExpiry ? 0 : Math.max(0, Math.ceil((u.expires_unix - now) / day));
   const soon = active && !noExpiry && u.expires_unix - now <= soonDays * day;
-  const shown = soon ? Math.max(1, days) : days;
 
   // traffic, in the unit of the quota (or of the usage when there is no quota)
   const ref = u.quota_bytes || u.used_bytes;
   const i = Math.max(0, Math.min(units.ru.length - 1, Math.floor(Math.log(Math.max(ref, 1)) / Math.log(1024))));
   const unit = units[lang][i] ?? "";
-  const quota = u.quota_bytes ? `${fmtNum(u.quota_bytes / 1024 ** i, lang)} ${unit}` : "";
   const pct = u.quota_bytes ? Math.min(100, (u.used_bytes / u.quota_bytes) * 100) : null;
-  const low = u.status === "limited" || (active && pct !== null && pct >= lowTraffic);
   const resetDate = u.quota_reset !== "none" && u.next_reset_unix ? fmtDate(u.next_reset_unix, lang, now) : "";
-  const rest = u.quota_bytes ? `${fmtNum(Math.max(0, u.quota_bytes - u.used_bytes) / 1024 ** i, lang)} ${unit}` : "";
 
   return {
-    state: u.status,
-    tone: soon || low ? "warn" : tones[u.status],
     soon,
-    showTerm: active,
-    termL: noExpiry ? t.termL : t.leftL,
-    big: noExpiry ? "∞" : String(shown),
-    unit: noExpiry ? t.noExpiry : t.dayWord(shown),
-    sub: noExpiry ? "" : t.until(fmtDate(u.expires_unix, lang, now)),
-    showTraffic: active || u.status === "limited",
-    usedN: fmtNum(u.used_bytes / 1024 ** i, lang),
-    usedOf: quota ? t.of(quota) : `${unit} · ${t.unlimited}`,
-    pct,
+    days: soon ? Math.max(1, days) : days,
+    usedQ: qty(fmtNum(u.used_bytes / 1024 ** i, lang), unit, lang),
+    quotaN: u.quota_bytes ? fmtNum(u.quota_bytes / 1024 ** i, lang) : "",
     reset: !u.quota_bytes ? "" : resetDate ? t.resets(resetDate) : "",
-    low,
-    left: active && low && rest ? (resetDate ? t.leftUntil(rest, resetDate) : t.leftOnly(rest)) : "",
-    days: shown,
+    low: u.status === "limited" || (active && pct !== null && pct >= lowTraffic),
   };
 }
 
@@ -681,9 +813,6 @@ export const atDeviceLimit = (d: MgData) => d.user.device_limit > 0 && d.user.de
 
 /** The page may call the self-service endpoints: the admin allows it and this is not the admin's preview (no address). */
 export const selfServe = (d: MgData) => !!d.amnezia && d.amnezia.self_service && d.amnezia.endpoints !== "";
-
-/** "Add a device" is offered: self-service, the user is active, there is a profile to add on and a free slot. */
-export const canAddDevice = (d: MgData) => selfServe(d) && d.user.status === "active" && (d.amnezia?.profiles.length ?? 0) > 0 && !atDeviceLimit(d);
 
 /** Why a key cannot be added, in the order the page checks: the owner issues the keys, the admin's preview, no profile, no free slot. "none": no key way at all. */
 export type KeyAvailability = "ok" | "none" | "admin" | "preview" | "noprofile" | "limit";
@@ -748,17 +877,3 @@ export const isPhone = (platform: string) => platform === "ios" || platform === 
 /** The platforms "add a device" offers, in display order. */
 export const addPlatforms = ["ios", "android", "windows", "macos", "linux", "other"] as const;
 
-/** What the status card says for a state that is not "active": [the bold first sentence, what happened, what to do]. The "what to do" is dropped without support. */
-export function stateText(d: MgData, lang: Lang, brand: string): { head: string; body: string; call: string } | null {
-  const t = dict[lang].txt;
-  switch (d.user.status) {
-    case "expired":
-      return { head: d.user.expires_unix ? t.expiredOn(fmtDate(d.user.expires_unix, lang)) : "", ...t.expired(brand) };
-    case "limited":
-      return { head: "", ...(d.user.next_reset_unix && d.user.quota_reset !== "none" ? t.limitedReset(fmtDate(d.user.next_reset_unix, lang), d.user.quota_reset) : t.limited()) };
-    case "disabled":
-      return { head: "", ...t.disabled() };
-    default:
-      return null;
-  }
-}

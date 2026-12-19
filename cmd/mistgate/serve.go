@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -15,6 +14,8 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate/internal/buildinfo"
+	"github.com/mistgate/mistgate/internal/logring"
+	"github.com/mistgate/mistgate/internal/panel/app"
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/httpserver"
 	settings "github.com/mistgate/mistgate/internal/panel/instance"
@@ -49,7 +50,7 @@ func runServe(args []string) error {
 	listen := fs.String("listen", envOr("MISTGATE_LISTEN", "127.0.0.1:8080"), "public listener address")
 	adminListen := fs.String("admin-listen", os.Getenv("MISTGATE_ADMIN_LISTEN"), "separate admin listener address; only for an installation set up with --admin-listen")
 	agentListen := fs.String("agent-listen", os.Getenv("MISTGATE_AGENT_LISTEN"), "separate TLS listener for the node agent endpoint (default 127.0.0.1:8082 with --dev; otherwise agents use the public listener with the secret SNI name)")
-	agentAddr := fs.String("agent-addr", os.Getenv("MISTGATE_AGENT_ADDR"), "host:port agents dial, put into the install command (default: --agent-listen, else the public URL's host and port)")
+	agentAddr := fs.String("agent-addr", os.Getenv("MISTGATE_AGENT_ADDR"), "host:port agents dial for direct enrollment (default: concrete --agent-listen, else the current public URL's host and port)")
 	decoyDir := fs.String("decoy-dir", os.Getenv("MISTGATE_DECOY_DIR"), "directory with the decoy site (default: built-in page)")
 	updateService := fs.String("update-service", os.Getenv("MISTGATE_UPDATE_SERVICE"), "systemd unit to restart after a GitHub panel update (default mistgate.service)")
 	tlsCert := fs.String("tls-cert", os.Getenv("MISTGATE_TLS_CERT"), "TLS certificate for the public listener (reloaded when the file changes)")
@@ -57,9 +58,11 @@ func runServe(args []string) error {
 	acmeEmail := fs.String("acme-email", os.Getenv("MISTGATE_ACME_EMAIL"), "contact address for Let's Encrypt (optional)")
 	acmeHTTP := fs.String("acme-http", envSetOr("MISTGATE_ACME_HTTP", ":80"), "listener for ACME HTTP-01 and the http -> https redirect, used with --acme-domain (empty disables it)")
 	sourceURL := fs.String("source-url", sourceURLDefault(), "where the source code of this build is published, linked next to the version in the admin only (AGPL-3.0 section 13); a fork points it at its own repository, empty hides the link")
+	logLevel := fs.String("log-level", envOr("MISTGATE_LOG_LEVEL", "info"), "the panel log level at start: debug, info, warn or error (the owner can change it while it runs: Settings -> System; a restart returns to this value)")
+	logFormat := fs.String("log-format", envOr("MISTGATE_LOG_FORMAT", "text"), "format of the panel log on stderr: text or json")
 	var acmeDomains, trustedProxies listFlag
 	fs.Var(&acmeDomains, "acme-domain", "get a Let's Encrypt certificate for this host name (repeatable; comma-separated env MISTGATE_ACME_DOMAIN); the public listener must be reachable on port 443; using it accepts the CA's terms of service")
-	fs.Var(&trustedProxies, "trusted-proxy", "CIDR or IP of a reverse proxy whose X-Forwarded-For / Forwarded headers are believed (repeatable; env MISTGATE_TRUSTED_PROXY). Without it the TCP peer is the client")
+	fs.Var(&trustedProxies, "trusted-proxy", "CIDR or IP of a reverse proxy that sets or overwrites X-Forwarded-For (repeatable; env MISTGATE_TRUSTED_PROXY). A proxy that only writes Forwarded is not supported; without this the TCP peer is the client")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,7 +88,14 @@ func runServe(args []string) error {
 	if *updateService == "" && !*dev {
 		*updateService = "mistgate.service"
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	level, ok := logring.ParseLevel(*logLevel)
+	if !ok {
+		return fmt.Errorf("--log-level %q: want debug, info, warn or error", *logLevel)
+	}
+	if *logFormat != "text" && *logFormat != "json" {
+		return fmt.Errorf("--log-format %q: want text or json", *logFormat)
+	}
+	log, logs, logLevelVar := logring.New(os.Stderr, *logFormat, level, logring.DefaultCapacity)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *dev {
@@ -124,10 +134,8 @@ func runServe(args []string) error {
 		if in, err = loadInstance(ctx, st); err != nil {
 			return err
 		}
-		if *adminListen != "" && in.AdminListen == "" {
-			// Host and prefix modes have the admin on the public listener and their WebAuthn
-			// origins derived from it; a second way in would be reachable but broken.
-			return errors.New("--admin-listen conflicts with the stored admin address (a secret host or path prefix); run setup with --admin-listen instead")
+		if err := checkAdminOverride(*adminListen, in.AdminListen); err != nil {
+			return err
 		}
 		if *adminListen == "" {
 			*adminListen = in.AdminListen
@@ -141,6 +149,7 @@ func runServe(args []string) error {
 	// a rename reaches the prompt after a restart. The TOTP issuer is read per setup.
 	authSvc, err := auth.New(st, auth.Config{
 		RPID: in.RPID, RPName: brand.BrandName(), Origins: in.RPOrigins, Vault: vlt, TrustedProxies: proxies, SourceURL: *sourceURL,
+		PlainHTTP: in.AdminListen != "",
 	}, log)
 	if err != nil {
 		return err
@@ -157,7 +166,8 @@ func runServe(args []string) error {
 	}
 	p, err := newPanel(st, vlt, authSvc, panelOpts{
 		in: in, decoyDir: *decoyDir, title: brand.BrandName(), dataDir: *dataDir,
-		panelAddr: agentAddress(*agentAddr, *agentListen, in.PublicURL), updateService: *updateService, masterKey: key,
+		panelAddr: agentAddressOverride(*agentAddr, *agentListen), updateService: *updateService, masterKey: key,
+		ops: &app.OpsConfig{Ring: logs, Level: logLevelVar, DefaultLevel: level, Format: *logFormat},
 	}, log)
 	if err != nil {
 		return err

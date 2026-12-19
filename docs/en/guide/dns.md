@@ -1,11 +1,23 @@
 ---
 title: DNS
 description: What a DNS preset is, how split DNS works, which preset applies to a person, the DNS a person picks for the apps on the link and per server, how each app receives it, and when a change reaches people.
+meta:
+  Where: "Subscriptions, the DNS tab"
+  For: "a user or a group"
+  Transport: "plain, DoT or DoH"
 ---
+
+- **Inside the tunnel.** The queries travel inside the tunnel, so the person's provider does not see them.
+- **Ready and your own presets.** The panel ships ready presets, one of them the default for everyone, and you can make your own.
+- **For a user or a group.** A preset is given to a user or a group on the **DNS** tab of **Subscriptions**.
+
+![The DNS tab of Subscriptions: the presets, then one opened with its servers and what each app gets, then its split rules](../../images/readme/dns-dark-en.webp)
 
 A DNS preset decides which DNS servers a person's app asks, and how. The queries travel inside the tunnel, so the person's provider does not see them. The panel ships ready presets (one is the default for everyone), and you can make your own and give one to a user or a group. Presets live on the **DNS** tab of **Subscriptions**.
 
 This is the DNS of the apps. The node has DNS settings of its own: see "Node DNS is something else" below.
+
+*What it is made of*
 
 ## What a preset holds
 
@@ -44,9 +56,9 @@ A split rule is a list of suffixes (type one and press Enter: `.ru`, `gosuslugi.
 
 ### Country lists
 
-Next to suffixes (or instead of them) a split rule can name a whole country by a code: `cn` is China, the sites of the country's geosite list and the addresses of its geoip list, thousands of domains that no hand-made list of suffixes would hold. The panel also knows `ir` (Iran), but no built-in preset uses it. A rule needs suffixes or a country list; an unknown code is refused ("unknown country list"). The built-in **China: Chinese sites direct** is such a rule.
+Next to suffixes (or instead of them) a split rule can name a whole country by a code: `cn` is China and `ru` is Russia, the sites of the country's geosite list and the addresses of its geoip list, thousands of domains that no hand-made list of suffixes would hold. `ir` is Iran, and **Iran: Iranian sites direct** uses it. A rule needs suffixes or a country list; an unknown code is refused ("unknown country list"). The built-ins **China: Chinese sites direct** and **Russia: Russian sites direct (community list)** are such rules. The Russian list (`category-ru` and `ru`, in the `geosite.dat` and `geoip.dat` files of Xray and Happ) holds the well-known Russian services, not every site: what is not in it goes through the VPN.
 
-In the editor, **All sites of a country** under a rule's suffixes switches a country on. For now it offers **China** only: the one with a built-in preset and resolvers checked from inside the country. A rule that already names another code (set through the API, `DnsService`) shows it too, so it can be turned off. A rule with a country and no suffixes is complete: its suffix field just stays empty.
+In the editor, **All sites of a country** under a rule's suffixes switches a country on. It offers **China** and **Russia**: the ones with a built-in preset and resolvers checked from inside the country. A rule that already names another code (set through the API, `DnsService`) shows it too, so it can be turned off. A rule with a country and no suffixes is complete: its suffix field just stays empty. Under the countries, **Site category (geosite)** takes a category by name (see "Site categories").
 
 With **Split domains go direct, bypassing the VPN** on, the country's sites are asked at the rule's servers and open directly. The address lists decide only connections made to an address: a domain is never looked up just to be checked against them. What each app does:
 
@@ -57,6 +69,14 @@ With **Split domains go direct, bypassing the VPN** on, the country's sites are 
 | Xray JSON | `geosite:cn` and `geoip:cn`. Xray reads them from the `geosite.dat` and `geoip.dat` files the app carries; an app that does not have the files, or the code in them, cannot start the config at all. |
 | Happ | `geosite:cn` among the direct sites and `geoip:cn` among the direct addresses; the app carries its own geo files. The first rule's first server is the resolver for the direct traffic, as for suffixes. |
 | AmneziaVPN and AmneziaWG | No routing: everything goes through the tunnel, a country list changes nothing. |
+
+### Site categories
+
+A rule can also name one category of the geosite lists instead of a whole country: `geosite:telegram`, `geosite:category-media-ru`. In the editor, type the name in **Site category (geosite)** under the rule's countries (with or without `geosite:`; commas and spaces separate several), through the API write it in `geo` as `geosite:<name>`. Names are as in the lists of [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community), lower case.
+
+A category is only the domain half of a country list: its sites are asked at the rule's servers and open directly, and there is no address list, so no geoip rule is written anywhere. The apps handle it like the country's geosite list: two `mrs` and `srs` rule sets (`geosite/<name>.mrs` of the MetaCubeX lists, `geosite-<name>.srs` of the SagerNet lists) for the mihomo core and sing-box, `geosite:<name>` for Xray JSON and Happ, nothing for AmneziaWG and the plain link list. A category that Xray's or Happ's own `geosite.dat` does not hold stops the config at its start, as with a country.
+
+The panel checks only how the name is written (lower-case Latin letters, digits, `-`, and `!` or `@` after the first character, at most 64 characters, at most 32 countries and categories in a rule) and carries no list of names, so a mistyped or missing category is not caught when you save: the app shows the error when it loads the list. Check the name against the list before you use it. If a country and a category of the same list (`cn` and `geosite:cn`) are in different rules, the first rule keeps it.
 
 Some apps (Hiddify and others) ignore the routing of a profile and use their own.
 
@@ -72,8 +92,8 @@ Ask for A records only, for tunnels where IPv6 does not work. Happ ignores this 
 |:--|:--|
 | Apps on the mihomo core | A rule provider with the list (an `mrs` file from the MetaCubeX rule lists), refreshed once a day and downloaded **through the VPN group**; the first rule of the profile rejects its domains. |
 | sing-box JSON | A remote rule set (an `.srs` file from the SagerNet lists), downloaded through the VPN. Its domains get an empty DNS answer and their connections are refused. |
-| Xray JSON | `geosite:category-ads-all` from the `geosite.dat` file the app carries; connections to its domains go nowhere. An app without the file, or without that code in it, cannot start the config at all, even when the preset has no split. |
-| Happ | `geosite:category-ads-all` among the blocked sites, from the app's own geo files. Happ applies the routing profile to the whole device, so the block also covers the person's other subscriptions in Happ. |
+| Xray JSON | `geosite:category-ads-all` from the `geosite.dat` file the app carries; connections to its domains go nowhere. An app without the file, or without that code in it, cannot start the config at all, even when the preset has no split. For iOS, iPadOS, tvOS and a device that does not report its OS (`X-Device-OS`) the panel leaves the list out, as for Happ below. |
+| Happ | `geosite:category-ads-all` among the blocked sites, from the app's own geo files. Happ applies the routing profile to the whole device, so the block also covers the person's other subscriptions in Happ. iOS lets a VPN extension use about 50 MB (tvOS the same) and the list does not fit, so the panel leaves it out of the profile for iOS, iPadOS and tvOS, and for a device that does not report its OS (`X-Device-OS`); Android, Windows, macOS and Linux get it. The small blocks of the preset (the messenger Max) stay. |
 | AmneziaVPN and AmneziaWG keys | Nothing: a key holds only the addresses of the resolvers. |
 | Other base64 apps (v2rayNG, Hiddify, Streisand, Shadowrocket) | Nothing: they get no rules from the panel. |
 
@@ -83,24 +103,71 @@ The list is not the same everywhere. Mihomo and sing-box get about 900 domains. 
 
 **Turning it off for one person.** Give them a preset without the flag on the user card (**Access** → **DNS**): their own preset goes before the group's and the default. If people pick their DNS on the page, their own pick comes first: they pick another preset there, or you take this one out of the list. To turn it off for everyone, switch the flag off in the preset.
 
+### The Max messenger
+
+The Russian messenger Max (VK) sends a report to its servers when it starts: the device's public address, a flag that a VPN is running, and the reachability of several sites. So that the app cannot reach its servers while the VPN is on and cannot pass on the address of your node, **Block the Max messenger in the apps** makes the apps drop its own domains `max.ru` and `oneme.ru` (with subdomains) before any other rule, including the "`.ru` direct" rule: otherwise `max.ru` would go direct by its ending. **Max will not work while the VPN is on: that is the point.** The domains of VK, Mail, Odnoklassniki and the school platform Sferum are not touched.
+
+The option is on in the three built-in Russian presets, **Russia: .ru direct**, **Russia: Russian sites direct (community list)** and **Russia: all through VPN** (Max reports the VPN whichever way Russian sites go): after the update it starts working for everyone who uses them. Your own presets do not get it: turn it on in the preset. To turn it off, switch it off in the preset (built-in presets can be edited).
+
+| App | What happens |
+|:--|:--|
+| Apps on the mihomo core | The rules `DOMAIN-SUFFIX,max.ru,REJECT` and `DOMAIN-SUFFIX,oneme.ru,REJECT` are the first in the profile. Not applied in a profile built from a group template: the preset's rules are not added to it. |
+| sing-box JSON | DNS answers these domains with an empty answer and connections to them are rejected. |
+| Xray JSON | `domain:max.ru` and `domain:oneme.ru` go nowhere. |
+| Happ | The same domains among the blocked sites. Happ applies the profile to the whole device, so the block also holds for the person's other subscriptions in Happ. |
+| AmneziaVPN and AmneziaWG keys | **Not applied**: a key holds only DNS addresses, Max works there. |
+| Other base64 apps (v2rayNG, Hiddify, Streisand, Shadowrocket) | **Not applied**: they get no rules from the panel. |
+
+**What the block does not cover.** According to public analyses (Habr, ntc.party), Max also learns the device's public address through third-party services (`api.ipify.org`, `ifconfig.me`, `checkip.amazonaws.com`, Yandex, `ip.mail.ru`), and takes the VPN flag from Android itself. The panel does not block those addresses: other programs need them. The block stops Max from sending what it collected, but if the app moves to other domains or hard-coded addresses, the list will have to be extended. The sources are public and disputed by the company itself, so they cannot be fully verified.
+
+### Torrents direct
+
+**Send torrent clients direct** makes the apps send the traffic of torrent clients and the public trackers past the VPN, after the ad and Max blocks and before the split. A swarm through the tunnel is slow and costs the server's traffic; direct, it uses the person's own connection. It is off in every preset, built-in ones too: turn it on in the preset where it is wanted.
+
+**Before you turn it on.** The person's real address is then visible to the other members of the swarm, which the VPN would hide. And a tracker blocked in their country does not open when it goes direct.
+
+| App | What happens |
+|:--|:--|
+| Apps on the mihomo core | By the program: `PROCESS-NAME` rules for the usual torrent clients on Windows, macOS, Linux and Android (the panel's own list, the program names and Android packages of qBittorrent, uTorrent, BitTorrent, Transmission, Deluge, Tixati, BitComet, Vuze, BiglyBT, FrostWire, LibreTorrent, Flud and a few more) and the rule set of the public trackers `category-public-tracker`, all to `DIRECT`. Not applied in a profile built from a group template. |
+| sing-box JSON | By the program (`process_name` on desktop systems, `package_name` on Android), by the BitTorrent protocol and by the rule set of the trackers, all to the direct outbound. |
+| Xray JSON | By the protocol (`bittorrent`, which the config's sniffing recognises: not every torrent is recognised, an encrypted one may pass) and by `geosite:category-public-tracker`. Xray cannot tell the program, so there are no program names. |
+| Happ | **Not applied**: the preset's torrent rules do not reach it. |
+| AmneziaVPN and AmneziaWG keys, other base64 apps | **Not applied**: they get no rules from the panel. |
+
+In the editor, **What each app gets** says the same per app: "by program" (Mihomo, sing-box), "by protocol, not all" (Xray), "no torrent rules" (Happ, AmneziaWG keys). A client that is not in the panel's list is sent direct only where the format also goes by the protocol.
+
+**Next to the node's torrent blocker.** [Torrent protection](torrent-protection.md) of a node blocks the BitTorrent traffic that reaches the node. Torrents that the preset sends direct never reach it, so the blocker has nothing to catch there; it stays as a safety net for what the rules miss: a client that is not in the list, an unrecognised or encrypted torrent in Xray, an app with no such rules (Happ, AmneziaWG keys). Keep it on where the hoster punishes complaints.
+
+*Ready-made*
+
 ## The built-in presets
 
 Built-in presets exist on every install. They can be edited, not deleted.
 
 | Category | Preset | What it does |
 |:--|:--|:--|
-| Russia | **Russia: .ru direct** (the built-in default) | `.ru`, `.su`, `.рф`, Yandex, VK and bank domains are asked at Yandex DNS and open directly, bypassing the VPN; everything else goes through the VPN to Cloudflare and Google. For people inside Russia. |
-| Russia | **Russia: all through VPN** | Everything through the VPN, Cloudflare and Google for every domain. For people abroad. |
-| Russia | **Yandex DNS** | Yandex DNS for everything. |
+| Russia | **Russia: .ru direct** (the built-in default) | `.ru`, `.su`, `.рф`, Yandex, VK and bank domains are asked at Yandex DNS and open directly, bypassing the VPN; everything else goes through the VPN to Cloudflare and Google. For people inside Russia. The Max messenger is blocked (see "The Max messenger"). |
+| Russia | **Russia: all through VPN** | Everything through the VPN, Cloudflare and Google for every domain. For people abroad. The Max messenger is blocked (see "The Max messenger"). |
 | China | **China: Chinese sites direct** | The sites of the Chinese lists (see "Country lists") are asked at AliDNS and DNSPod and open directly, bypassing the VPN; everything else goes through the VPN to Cloudflare and Google. For people inside China. Not the default: choose it as the default for everyone, or give it to a group. AliDNS and DNSPod are in the catalog with plain DNS only. |
+| Iran | **Iran: Iranian sites direct** | The sites of the Iranian lists (`category-ir` and `ir`, see "Country lists") are asked at Google and open directly, bypassing the VPN; everything else goes through the VPN to Cloudflare. For people inside Iran. Not the default; nobody is moved to it. |
+| Turkey | **Turkey: .tr direct** | Sites on `.tr` are asked at Google and open directly; everything else goes through the VPN to Cloudflare. For people inside Turkey. |
+| Kazakhstan | **Kazakhstan: .kz direct** | The same for `.kz` and `.қаз`. |
+| Belarus | **Belarus: .by direct** | The same for `.by` and `.бел`. |
+| Uzbekistan | **Uzbekistan: .uz direct** | The same for `.uz`. |
+| Russia | **Russia: Russian sites direct (community list)** | The same suffixes and Yandex DNS as **Russia: .ru direct**, plus the `ru` country list: the known Russian services of a community list (not every site) open directly, bypassing the VPN, and the app downloads and refreshes the list itself. Everything else goes through the VPN to Cloudflare and Google. Not the default; **Russia: .ru direct** is left as it was. Xray and Happ need the code `category-ru` in the app's `geosite.dat`: an app without it cannot start the config. AmneziaWG keys and the plain link list carry no rules. Max is blocked, as in **Russia: .ru direct**. |
 | Regular | **Cloudflare + Google** | Cloudflare and Google for everything. |
-| Regular | **Cloudflare: no filtering**, **Google: no filtering**, **DNS.SB: no filtering** | One provider, no filtering. |
 | No ads | **AdGuard: no ads** | Blocks ads and trackers. |
 | No ads | **No ads on the device** | The apps block ads and trackers themselves by the `category-ads-all` list (see "Ads and trackers"); Cloudflare and Google for DNS. Nobody is moved to it: give it to a person or a group, or make it the default. |
-| For kids | **AdGuard Family: no ads, no 18+**, **Cloudflare Family: no malware, no 18+**, **Yandex Family: no 18+**, **OpenDNS FamilyShield: no 18+** | Blocks adult content (and ads or malware, as the name says). |
+| For kids | **AdGuard Family: no ads, no 18+** | Blocks ads, trackers and adult content. |
 | Security | **Quad9: malware blocking**, **Cloudflare Security: malware blocking**, **Yandex Safe: malware blocking** | Blocks known malware and phishing domains. |
 
-**How to choose?** on the tab gives the short answer: people in Russia: **Russia: .ru direct**; people abroad: **Russia: all through VPN**; no ads: **AdGuard: no ads**. People inside China: **China: Chinese sites direct**. No ads in the apps themselves, whatever the DNS servers: **No ads on the device**. **AdGuard: no ads** filters at the DNS server, so it works in AmneziaWG keys too; **No ads on the device** works with any servers and next to a split, but only in Mihomo, sing-box, Xray JSON and Happ.
+The five country presets are not tested from inside the countries: the panel checked a local resolver only for Russia (Yandex DNS) and China (AliDNS and DNSPod). Here Google answers the direct sites, as it does from anywhere; whether it is reachable and fast from inside Iran, Turkey, Kazakhstan, Belarus and Uzbekistan, and whether a country filters it, has not been checked. If it does not work for someone, give them a custom preset with a local resolver of their provider. The domain presets know only the endings: a site of the country on `.com` goes through the VPN.
+
+**Retired built-ins.** Seven presets that were one catalog server each are no longer built-in: **Yandex DNS**, **Cloudflare: no filtering**, **Google: no filtering**, **DNS.SB: no filtering**, **Cloudflare Family: no malware, no 18+**, **Yandex Family: no 18+** and **OpenDNS FamilyShield: no 18+**. On an existing install, one that is used anywhere (by a person, a group, as the default, in a node's offer, in the link's offer or in a person's own pick) or that you edited stays as an ordinary own preset: same name and id, nobody notices, and you can now delete it when it is not the default. Every other one is removed, and a new install does not have them. Any of these servers is still one tap away in a custom preset: **New preset** → add a server from the catalog.
+
+**How to choose?** on the tab gives the short answer: people in Russia: **Russia: .ru direct**; people abroad: **Russia: all through VPN**; no ads: **AdGuard: no ads**. People inside China: **China: Chinese sites direct**. People in another country: the preset of their country (Iran, Turkey, Kazakhstan, Belarus, Uzbekistan). People inside Russia who want the list of known services instead of the suffixes alone: **Russia: Russian sites direct (community list)**. No ads in the apps themselves, whatever the DNS servers: **No ads on the device**. **AdGuard: no ads** filters at the DNS server, so it works in AmneziaWG keys too; **No ads on the device** works with any servers and next to a split, but only in Mihomo, sing-box, Xray JSON and Happ.
+
+*In the panel*
 
 ## The DNS tab
 
@@ -109,6 +176,8 @@ Built-in presets exist on every install. They can be edited, not deleted.
 - **New preset** opens the editor; a card opens its preset.
 
 In the editor, **Use as the default** → **Make default** makes the preset the default. **Danger zone** → **Delete preset** removes it: the people who used it switch to the default preset with their next subscription update. The default preset and the built-ins cannot be deleted. Leaving with unsaved changes asks first.
+
+*Priority*
 
 ## Which preset applies
 
@@ -122,6 +191,8 @@ The first that is set wins:
 The user card says which preset applies and where it comes from: "set on the user", "from the group" or "the default preset". In the selects, the empty choice names what it inherits: "Default — Russia: .ru direct", "Like the group — AdGuard: no ads".
 
 This is the rule when the person has picked nothing. The owner can let people pick on their page, in two places that never mix: one DNS for the apps on the link (see "DNS for the apps on the link" below) and a DNS for the AmneziaWG keys of each server (see "DNS per server").
+
+*The person's choice*
 
 ## DNS for the apps on the link
 
@@ -147,7 +218,9 @@ A preset you set on a user or a group goes before the default of the list: the p
 
 At the top of **Servers** the person sees a card named by their apps: **DNS in Happ and other apps that use the link** (the app is the one the page recommends on that device). It shows what applies and **Change**, which opens the same list as the DNS of a server; the default is listed first under its name. The apps get the new DNS with their next subscription update, within the refresh interval (12 hours by default); the page says so. A person who also uses AmneziaVPN keys reads one line under the card: the keys are not affected, their DNS is on each server's card.
 
-The pick is written to the audit log as `page_link_dns_choice`: the person's name and the preset, never the link or an address. It counts against the limit shared by all actions on the page: 20 changes an hour per link. Turning **DNS choice on the page** off hides the card and keeps the picks made.
+The pick is written to the audit log as `page_link_dns_choice`: the person's name and the preset, never the link or an address. It counts against the limit shared by all actions on the page: 20 changes an hour per client network, up to 100 per link in total. Turning **DNS choice on the page** off hides the card and keeps the picks made.
+
+*The person's choice*
 
 ## DNS per server
 
@@ -184,9 +257,11 @@ The node's block says so: "Happ, the Mihomo apps, Xray JSON and sing-box have on
 ### What the person does and what you see
 
 - On their page the row is called **Key DNS**, with a key icon, and it is shown only to a person who uses AmneziaVPN keys (the app is on for them, or they hold a key), on a server that carries keys. A person who uses only the apps on the link does not see it.
-- The person picks a preset for each server. The choice is written to the audit log as `page_dns_choice`: the person's name, the node's name and the preset, never the link or an address. It counts against the limit shared by all actions on the page: 20 changes an hour per link.
+- The person picks a preset for each server. The choice is written to the audit log as `page_dns_choice`: the person's name, the node's name and the preset, never the link or an address. It counts against the limit shared by all actions on the page: 20 changes an hour per client network, up to 100 per link in total.
 - On the user card, **DNS picked on the page** lists the person's pick for the apps on the link and their choices per node (read only). **Reset** removes all of them (the owner and helpers may); it is written to the audit log as `user_dns_choices_reset`. See [Users and groups](users-and-groups.md).
 - Turning the switch off does not reset the choices already made: they keep working until you reset them on the user card.
+
+*By app*
 
 ## How each app receives DNS
 
@@ -194,13 +269,17 @@ This table is about the preset that applies to the person: for the apps on the l
 
 | App | How the preset arrives | What it can carry |
 |:--|:--|:--|
-| Happ | A routing profile in the `routing` header of the subscription, applied when the app refreshes it. | One resolver for the tunnel and one for direct traffic; plain DNS (port 53 only) and DoH, no DoT. Only the first main server is used. A split works only with **Split domains go direct** on, and then only the split rules with the same servers as the first one (Happ has a single resolver for direct traffic); their suffixes become direct sites. **IPv4 only** is ignored. |
+| Happ | A routing profile in the `routing` header of the subscription, applied when the app refreshes it. If the person's group has an own [routing profile](subscriptions/templates.md#routing-for-happ-and-incy), the preset's resolvers go into that profile in place of its own DNS and the preset's split and ad list are not added; INCY gets the same in its `incy://` form. | One resolver for the tunnel and one for direct traffic; plain DNS (port 53 only) and DoH, no DoT. Only the first main server is used. A split works only with **Split domains go direct** on, and then only the split rules with the same servers as the first one (Happ has a single resolver for direct traffic); their suffixes become direct sites. **IPv4 only** is ignored. |
 | Apps on the mihomo core | The `dns:` section of the Mihomo YAML. | Plain, DoT and DoH, IPv6 addresses too. The main servers are asked through the tunnel; with **Split domains go direct** on, the split's suffixes are asked at their servers directly and their traffic goes direct. Some Mihomo-based apps ignore the section and use their own. |
 | Xray JSON | The `dns` block of every config, and a routing rule `port 53 → dns-out` that hands the DNS queries of the device's apps to it. | Plain DNS (any port) and DoH, no DoT. Every main server, in order: Xray asks the next one when a query fails. The main servers are asked through the tunnel. With **Split domains go direct** on, the split's suffixes are asked at their own servers and their traffic goes direct. Only IPv4 addresses of resolvers are used and only IPv4 answers are asked for, whatever **IPv4 only** says. With no preset that Xray can carry, the config has no `dns` block and the app uses its system resolver. |
 | sing-box JSON | The `dns` block of the profile, and `hijack-dns`, which hands the DNS queries that reach the tunnel to it. | Plain DNS, DoT and DoH. One main resolver: the first of the preset, no fallback; it is asked through the tunnel. With **Split domains go direct** on, the split's suffixes are asked at their own resolver directly and their traffic goes direct. IPv4 only. With no preset that sing-box can carry (or no DNS module), the profile uses a local fallback: the system resolver, which resolves outside the tunnel. |
 | AmneziaVPN and AmneziaWG apps | `DNS =` in the `.conf`, the two DNS fields of the `vpn://` key. | Exactly two plain IPv4 addresses: the first two of the main servers. No split, no country lists. When the preset has no plain IPv4 server, 1.1.1.1 and 8.8.8.8 are written and the key window says so. |
 
 Without a split, Happ's direct resolver is set to the main one too, so a site a person's own Happ rules send direct still uses the preset (an ad-blocking preset stays ad-blocking).
+
+Routing by country or by suffix never reaches an AmneziaVPN key: a key holds addresses, not domains. Keeping Russian services off the node's address in such a key is a separate kind of key, **Russian services direct** ([AmneziaWG](amneziawg.md#key-russian-services-direct)): it works by IP ranges of the big services, not by domain, and the DNS preset has no part in it. The whole country by domain is what AmneziaWG inside a Mihomo profile does.
+
+*Timing*
 
 ## When a change reaches people
 
@@ -209,15 +288,25 @@ Without a split, Happ's direct resolver is set to the main one too, so a site a 
 
 Every DNS select (the default, a group's, a user's) says the same under it: "When it arrives: the apps on the link (Happ) with the next subscription update; AmneziaVPN only in new keys." The brackets name the link apps of the **User page** tab.
 
+*Not the same thing*
+
 ## Node DNS is something else
 
 Two things on the node side also involve DNS, and neither is a preset (the **DNS choice on the user page** block of a node only chooses which presets people may pick: see "DNS per server"):
 
-- **DNS resolvers for this node** on the node's **Exit** tab: the addresses the node and its VPN engines resolve names with, the names in its users' traffic included. The default, **Server's own resolver**, is an empty list: the node uses whatever the server uses (some hosters allow only their own resolvers). **Yandex DNS** (`77.88.8.8`, `77.88.8.1`), **Cloudflare + Google** (`1.1.1.1`, `8.8.8.8`) and **Custom DNS** (IP addresses of your own, up to 8) are choices you make; pick Yandex DNS for a node in Russia, so Russian services such as gosuslugi.ru resolve reliably. See [Nodes](nodes.md) and [Hysteria2](hysteria2.md).
-- **The server's system resolver** is the host DNS used by apt and certificate renewal. Doctor checks it and can offer to set it to the node's resolvers or, when the node has none, to Yandex DNS in Russia and Cloudflare + Google elsewhere. See [Health](../operations/health.md).
+- **DNS resolvers for this node** on the node's **Exit** tab: the addresses the node and its VPN engines resolve names with, the names in its users' traffic included. The default, **Server's own resolver**, is an empty list: the node uses whatever the server uses (some hosters allow only their own resolvers). **Yandex DNS** (`77.88.8.8`, `77.88.8.1`), **Cloudflare + Google** (`1.1.1.1`, `8.8.8.8`) and **Custom DNS** (IP addresses of your own, up to 8) are choices you make; pick Yandex DNS for a node in Russia, so Russian services such as gosuslugi.ru resolve reliably. For a node in China, use **Custom DNS** with AliDNS and DNSPod (`223.5.5.5`, `119.29.29.29`). See [Nodes](nodes.md) and [Hysteria2](hysteria2.md).
+- **The server's system resolver** is the host DNS used by apt and certificate renewal. Doctor checks it and can offer to set it to the node's resolvers or, when the node has none, to Yandex DNS in Russia, AliDNS and DNSPod in China, and Cloudflare + Google elsewhere. See [Health](../operations/health.md).
 
 A preset, on the other hand, goes to the apps in the subscription and is the same on every node the person can use, unless the person chose a DNS for the keys of a server (see "DNS per server"): switching servers does not change it. For example, **Russia: .ru direct** sends Russian domains to Yandex DNS directly and everything else to Cloudflare and Google through the VPN, whichever node the person is on.
+
+*Rights*
 
 ## Who can do what
 
 Creating, editing and deleting presets are for the owner: a preset decides which resolvers people's traffic trusts. The owner and helpers choose the default for everyone and the presets offered for the apps on the link (both are subscription settings) and pick a preset for a user or a group. Every admin can see the presets. Choosing the presets a node offers is for the owner; resetting a person's choices on the page is for the owner and helpers; every admin can read them. MCP tokens cannot do any of this.
+
+Where to go next:
+
+- [Subscriptions](subscriptions.md): the link, formats and templates
+- [Client apps](client-apps.md): what each app can do
+- [User page](user-page.md): where a person picks their DNS

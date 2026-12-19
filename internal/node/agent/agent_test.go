@@ -14,6 +14,7 @@ import (
 	"time"
 
 	pb "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
+	"github.com/mistgate/mistgate/internal/agentcap"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/hostctl"
 	"github.com/mistgate/mistgate/internal/plugin"
@@ -31,10 +32,59 @@ func TestCapabilitiesAdvertiseWebSocketLink(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesAdvertiseTrustTunnelHTTP3OnlyWithEngine(t *testing.T) {
+	without := (&Agent{engines: map[string]engine.Engine{}}).capabilities()
+	if slices.Contains(without, agentcap.TrustTunnel) || slices.Contains(without, agentcap.TrustTunnelH3) {
+		t.Fatalf("TrustTunnel capabilities without engine = %v", without)
+	}
+	with := (&Agent{engines: map[string]engine.Engine{"trusttunnel": newFakeEngine("trusttunnel")}}).capabilities()
+	if !slices.Contains(with, agentcap.TrustTunnel) || !slices.Contains(with, agentcap.TrustTunnelH3) {
+		t.Fatalf("TrustTunnel capabilities = %v, want %s and %s", with, agentcap.TrustTunnel, agentcap.TrustTunnelH3)
+	}
+	if !slices.Contains(with, agentcap.TrustTunnelRefusals) ||
+		slices.Contains(without, agentcap.TrustTunnelRefusals) {
+		t.Fatalf("trusttunnel-refusals/1 must be listed with the engine and not without it: %v", with)
+	}
+	if !slices.Contains(with, agentcap.TrustTunnelTCPStalls) ||
+		slices.Contains(without, agentcap.TrustTunnelTCPStalls) {
+		t.Fatalf("trusttunnel-tcp-stalls/1 must be listed with the engine and not without it: %v", with)
+	}
+}
+
+func TestCapabilitiesAdvertiseDNSTunnelOnlyWithEngine(t *testing.T) {
+	without := (&Agent{engines: map[string]engine.Engine{}}).capabilities()
+	with := (&Agent{engines: map[string]engine.Engine{"dnstunnel": newFakeEngine("dnstunnel")}}).capabilities()
+	if slices.Contains(without, agentcap.DNSTunnel) || !slices.Contains(with, agentcap.DNSTunnel) {
+		t.Fatalf("dnstunnel/1 must be listed with the engine and not without it: without %v, with %v", without, with)
+	}
+}
+
+func TestCapabilitiesAdvertiseMistOnlyWithEngineAndCerts(t *testing.T) {
+	a := &Agent{engines: map[string]engine.Engine{"mist": newFakeEngine("mist")}}
+	if slices.Contains(a.capabilities(), agentcap.Mist) {
+		t.Fatal("Mist advertised without a certificate source")
+	}
+	a.cfg.Certs = &markCerts{}
+	if !slices.Contains(a.capabilities(), agentcap.Mist) {
+		t.Fatal("Mist missing with engine and certificate source")
+	}
+	delete(a.engines, "mist")
+	if slices.Contains(a.capabilities(), agentcap.Mist) {
+		t.Fatal("Mist advertised without the experimental engine")
+	}
+}
+
 func TestCapabilitiesAdvertiseVLESSWhenEngineIsRegistered(t *testing.T) {
 	a := &Agent{engines: map[string]engine.Engine{"vless": newFakeEngine("vless")}}
-	if !slices.Contains(a.capabilities(), "vless/1") {
-		t.Fatal("Hello.capabilities does not advertise vless/1 for a registered engine")
+	caps := a.capabilities()
+	if !slices.Contains(caps, "vless/1") || !slices.Contains(caps, agentcap.VLESSUnknownKeys) {
+		t.Fatalf("Hello.capabilities = %v, want vless/1 and %s for a registered engine", caps, agentcap.VLESSUnknownKeys)
+	}
+	if slices.Contains((&Agent{engines: map[string]engine.Engine{}}).capabilities(), agentcap.VLESSUnknownKeys) {
+		t.Fatal("VLESS unknown-key capability is advertised without a VLESS engine")
+	}
+	if !slices.Contains(caps, "vless-hello-kex/1") || slices.Contains((&Agent{engines: map[string]engine.Engine{}}).capabilities(), "vless-hello-kex/1") {
+		t.Fatalf("vless-hello-kex/1 must be listed with a VLESS engine and without it not: %v", caps)
 	}
 }
 
@@ -51,6 +101,17 @@ func TestCapabilitiesAdvertiseVLESSSelfWithACertificateSource(t *testing.T) {
 	}
 	if slices.Contains((&Agent{cfg: Config{Certs: &markCerts{}}, engines: map[string]engine.Engine{}}).capabilities(), "vless-self/1") {
 		t.Fatal("vless-self/1 is advertised without a VLESS engine")
+	}
+}
+
+// vless-target/1 says the engine takes a REALITY target set on its node (the other site's name in the TLS block, no certificate): it
+// needs no certificate source, only the VLESS engine.
+func TestCapabilitiesAdvertiseVLESSTargetWithTheVLESSEngine(t *testing.T) {
+	if slices.Contains((&Agent{engines: map[string]engine.Engine{}}).capabilities(), "vless-target/1") {
+		t.Fatal("vless-target/1 is advertised without a VLESS engine")
+	}
+	if !slices.Contains((&Agent{engines: map[string]engine.Engine{"vless": newFakeEngine("vless")}}).capabilities(), "vless-target/1") {
+		t.Fatal("vless-target/1 is missing with a VLESS engine and no certificate source")
 	}
 }
 
@@ -115,6 +176,76 @@ func TestEnrollStoresIdentity(t *testing.T) {
 	// A second enrollment must not silently replace the identity.
 	if _, err := Enroll(context.Background(), cfg); err == nil {
 		t.Error("re-enroll without --force succeeded")
+	}
+}
+
+func TestEnrollForceReplacesOldMetadata(t *testing.T) {
+	for _, name := range []string{"pending link", "cleared link revision", "malformed JSON"} {
+		t.Run(name, func(t *testing.T) {
+			oldPanel := newFakePanel(t)
+			dir := t.TempDir()
+			oldMeta, err := Enroll(context.Background(), EnrollConfig{
+				StateDir: dir, Panel: oldPanel.addr(), SNI: testSNI, CASHA256: oldPanel.fingerprint(), Token: oldPanel.token,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldID, err := loadIdentity(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Both a pending address and an explicit clear belong only to the old enrollment.
+			oldMeta.Link = "wss://old.example.com/abcdefghijklmnop/"
+			oldMeta.PrevLink = "wss://previous.example.com/abcdefghijklmnop/"
+			oldMeta.LinkSince = 123
+			oldMeta.LinkHealthy = true
+			oldMeta.NextLinkRevision = "old-identity-revision"
+			if name == "pending link" {
+				oldMeta.NextLink = "wss://pending.example.com/abcdefghijklmnop/"
+			}
+			raw, err := json.Marshal(oldMeta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "malformed JSON" {
+				raw = []byte(`{"node_id":`)
+			}
+			if err := os.WriteFile(filepath.Join(dir, fileMeta), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			panel := newFakePanel(t)
+			got, err := Enroll(context.Background(), EnrollConfig{
+				StateDir: dir, Panel: panel.addr(), SNI: testSNI, CASHA256: panel.fingerprint(), Token: panel.token, Force: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Meta{Panel: panel.addr(), SNI: testSNI, NodeID: "nod_test"}
+			if got != want {
+				t.Fatalf("returned metadata = %+v, want fresh %+v", got, want)
+			}
+			id, err := loadIdentity(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id.meta != want {
+				t.Fatalf("reloaded metadata = %+v, want fresh %+v", id.meta, want)
+			}
+			if !id.caCert.Equal(panel.caCert) {
+				t.Fatal("reloaded CA is not the new panel's CA")
+			}
+			if err := id.cert.Leaf.CheckSignatureFrom(panel.caCert); err != nil {
+				t.Fatalf("reloaded certificate does not belong to the new enrollment: %v", err)
+			}
+			if id.cert.Leaf.PublicKey.(*ecdsa.PublicKey).Equal(oldID.cert.Leaf.PublicKey) {
+				t.Fatal("forced enrollment retained the old identity key")
+			}
+			if uri := id.cert.Leaf.URIs[0].String(); uri != "mistgate://node/"+got.NodeID {
+				t.Fatalf("reloaded certificate URI = %q, metadata node = %q", uri, got.NodeID)
+			}
+		})
 	}
 }
 
@@ -456,13 +587,13 @@ func TestDesiredStateFullDeltaAndHash(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 
-	// 7. rejected: unknown protocol. Nothing changes.
+	// 7. an unknown protocol fails only its own inbound; the message is still applied partially.
 	bad := inb("inb_2", 0, 0, cred("crd_q"))
 	bad.Spec.Protocol = "nosuch"
 	h.panel.push(&pb.DesiredState{Revision: 12, BaseRevision: 11, Inbounds: []*pb.InboundState{bad}})
 	r = h.panel.nextApply()
-	if r.Status != pb.ApplyStatus_APPLY_STATUS_REJECTED || r.Error == "" || h.eng.has("inb_2") {
-		t.Fatalf("reject: %v", r)
+	if r.Status != pb.ApplyStatus_APPLY_STATUS_PARTIAL || len(r.Inbounds) != 2 || r.Inbounds[1].InboundId != "inb_2" || r.Inbounds[1].State != pb.InboundRunState_INBOUND_RUN_STATE_FAILED || h.eng.has("inb_2") {
+		t.Fatalf("partial parse failure: %v", r)
 	}
 
 	// 8. a full state without inb_1 removes it

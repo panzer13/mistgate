@@ -1,6 +1,7 @@
 package access
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,8 @@ func (f *relayFix) switchOn(id string) {
 	f.t.Helper()
 	f.sql(`UPDATE relay SET enabled = 1, state = 'active' WHERE id = ?`, id)
 	c := store.RelayCheck{At: 1, Leg: store.RelayStage{Status: "ok"}, Path: store.RelayStage{Status: "ok"}}
+	l := f.relayOf(id)
+	c.To, c.Network, c.Port = f.s.relayTo(f.ctx, l), l.Network, l.Port
 	c.Settle()
 	if err := f.st.SetRelayCheck(f.ctx, id, c); err != nil {
 		f.t.Fatal(err)
@@ -174,6 +177,18 @@ func TestNoTwinUnlessTheRelayIsUsableForThePerson(t *testing.T) {
 			t.Errorf("%s: %d servers", name, n)
 		}
 	}
+	unverifiable := store.RelayCheck{At: 1,
+		Leg:  store.RelayStage{Status: "skipped", Code: "unverifiable"},
+		Path: store.RelayStage{Status: "skipped", Code: "unverifiable"}}
+	l := f.relayOf(r.Id)
+	unverifiable.To, unverifiable.Network, unverifiable.Port = f.s.relayTo(f.ctx, l), l.Network, l.Port
+	unverifiable.Settle()
+	if err := f.st.SetRelayCheck(f.ctx, r.Id, unverifiable); err != nil {
+		t.Fatal(err)
+	}
+	if n := servers(); n != 2 {
+		t.Errorf("an enabled relay whose identity cannot be checked: %d servers", n)
+	}
 	f.switchOn(r.Id)
 	if n := servers(); n != 2 {
 		t.Fatalf("a proven relay: %d servers", n)
@@ -223,8 +238,7 @@ func TestNoTwinForAPersonWhoseNodesLeaveTheEntryOut(t *testing.T) {
 	}
 }
 
-// A server that cannot go through a relay never gets a twin, whatever the rows say (CreateRelay refuses it, but the rule is also
-// kept where the view is built): an AmneziaWG key has no twin in any format.
+// A relay row without its path credential never gets an AmneziaWG twin; direct access stays available in every format.
 func TestNoTwinForAnAmneziaWGServer(t *testing.T) {
 	f := newTwinFix(t)
 	awg := must(f.s.CreateProfile(f.ctx, req(&adminv1.CreateProfileRequest{Protocol: "awg", Name: "awg31"}))).Msg.Profile
@@ -240,4 +254,10 @@ func TestNoTwinForAnAmneziaWGServer(t *testing.T) {
 			}
 		}
 	}
+}
+
+func (e *env) passingRelayJSON(inbound, network string, port uint16) string {
+	c := store.RelayCheck{At: 1, Network: network, Port: port, To: e.s.relayTo(e.ctx, store.RelayLink{Relay: store.Relay{InboundID: inbound}}), Leg: store.RelayStage{Status: "ok"}, Path: store.RelayStage{Status: "ok"}}
+	c.Settle()
+	return string(must(json.Marshal(c)))
 }

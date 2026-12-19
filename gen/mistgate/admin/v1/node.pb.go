@@ -309,7 +309,33 @@ type Node struct {
 	// (User.speed_limit_bps). False: this node holds people to the smaller of their two limits per device instead.
 	UserRateLimitSupported bool `protobuf:"varint,34,opt,name=user_rate_limit_supported,json=userRateLimitSupported,proto3" json:"user_rate_limit_supported,omitempty"`
 	// The IPv6 entry of this node: unset only for a node message that was built without the doctor's view (never in the lists).
-	Ipv6          *NodeIpv6 `protobuf:"bytes,35,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
+	Ipv6 *NodeIpv6 `protobuf:"bytes,35,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
+	// Operator notes for the admin list. Not included in user pages or subscription names.
+	Notes string `protobuf:"bytes,36,opt,name=notes,proto3" json:"notes,omitempty"`
+	// The owner's short text for people, shown next to this server in the Mistgate app ("" = none). Up to 40 characters. The node's
+	// name is never shown to them.
+	PublicLabel string `protobuf:"bytes,37,opt,name=public_label,json=publicLabel,proto3" json:"public_label,omitempty"`
+	// The node has opened an encrypted link session at least once, so the panel no longer accepts an unencrypted one from it
+	// (re-enrolling the node clears this). False for a node that never used the link or only with an agent too old to encrypt.
+	LinkSealed bool `protobuf:"varint,38,opt,name=link_sealed,json=linkSealed,proto3" json:"link_sealed,omitempty"`
+	// Bytes this node passed on as a relay entry since 00:00 (the same day boundary as traffic_today_bytes). Until agents count the
+	// way back it is the direction towards the exits only.
+	RelayTodayBytes uint64 `protobuf:"varint,39,opt,name=relay_today_bytes,json=relayTodayBytes,proto3" json:"relay_today_bytes,omitempty"`
+	// The TCP port of this node's site that the bridge of a reverse relay arrives at when the node is an entry; 0 = 443 on the
+	// node's own site (the usual case). The path of the bridge is not shown: it is the panel's, like the key of a link.
+	BridgePort uint32 `protobuf:"varint,40,opt,name=bridge_port,json=bridgePort,proto3" json:"bridge_port,omitempty"`
+	// Why the bridge is not on 443: "" (it is, or no reverse relay needs it), "reality_external_target" (a VLESS inbound holds 443
+	// with a foreign REALITY target, so the bridge has a port of its own) or "port_443_taken" (another server of the node holds 443).
+	BridgePortReason string `protobuf:"bytes,41,opt,name=bridge_port_reason,json=bridgePortReason,proto3" json:"bridge_port_reason,omitempty"`
+	// The profile whose inbound holds 443 in those two cases, for the "open the profile" button; empty otherwise.
+	BridgePortProfileId string `protobuf:"bytes,42,opt,name=bridge_port_profile_id,json=bridgePortProfileId,proto3" json:"bridge_port_profile_id,omitempty"`
+	// The entry node whose bridge the agent of this node runs its control channel through, because it cannot reach the panel
+	// directly; empty = a direct connection (Hello.link_via_node_id; live state, not stored).
+	LinkViaNodeId string `protobuf:"bytes,43,opt,name=link_via_node_id,json=linkViaNodeId,proto3" json:"link_via_node_id,omitempty"`
+	// The library site this node serves (mode "own"); empty when none (DecoySiteService).
+	DecoySiteId string `protobuf:"bytes,44,opt,name=decoy_site_id,json=decoySiteId,proto3" json:"decoy_site_id,omitempty"`
+	// Who the node is handed out to; the groups that receive it are those whose Group.disabled_node_ids lacks this node. Always set.
+	Sharing       *NodeShareSummary `protobuf:"bytes,45,opt,name=sharing,proto3" json:"sharing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -589,6 +615,175 @@ func (x *Node) GetIpv6() *NodeIpv6 {
 	return nil
 }
 
+func (x *Node) GetNotes() string {
+	if x != nil {
+		return x.Notes
+	}
+	return ""
+}
+
+func (x *Node) GetPublicLabel() string {
+	if x != nil {
+		return x.PublicLabel
+	}
+	return ""
+}
+
+func (x *Node) GetLinkSealed() bool {
+	if x != nil {
+		return x.LinkSealed
+	}
+	return false
+}
+
+func (x *Node) GetRelayTodayBytes() uint64 {
+	if x != nil {
+		return x.RelayTodayBytes
+	}
+	return 0
+}
+
+func (x *Node) GetBridgePort() uint32 {
+	if x != nil {
+		return x.BridgePort
+	}
+	return 0
+}
+
+func (x *Node) GetBridgePortReason() string {
+	if x != nil {
+		return x.BridgePortReason
+	}
+	return ""
+}
+
+func (x *Node) GetBridgePortProfileId() string {
+	if x != nil {
+		return x.BridgePortProfileId
+	}
+	return ""
+}
+
+func (x *Node) GetLinkViaNodeId() string {
+	if x != nil {
+		return x.LinkViaNodeId
+	}
+	return ""
+}
+
+func (x *Node) GetDecoySiteId() string {
+	if x != nil {
+		return x.DecoySiteId
+	}
+	return ""
+}
+
+func (x *Node) GetSharing() *NodeShareSummary {
+	if x != nil {
+		return x.Sharing
+	}
+	return nil
+}
+
+// How a node is handed out, for the nodes list and the node's page.
+type NodeShareSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Mode  NodeShareMode          `protobuf:"varint,1,opt,name=mode,proto3,enum=mistgate.admin.v1.NodeShareMode" json:"mode,omitempty"`
+	// Groups that receive the node now, of all groups; a group made later counts in groups_total only.
+	GroupsReceiving uint32 `protobuf:"varint,2,opt,name=groups_receiving,json=groupsReceiving,proto3" json:"groups_receiving,omitempty"`
+	GroupsTotal     uint32 `protobuf:"varint,3,opt,name=groups_total,json=groupsTotal,proto3" json:"groups_total,omitempty"`
+	// When the owner last set the share (the node's creation until then). A group's own page does not move it.
+	ChangedUnix int64 `protobuf:"varint,4,opt,name=changed_unix,json=changedUnix,proto3" json:"changed_unix,omitempty"`
+	// NONE for more than a day on a node that is enrolled and has an enabled server: the label "nobody gets this node". Only a
+	// field, never an alert: handing a node to nobody is a state the owner may want.
+	Idle bool `protobuf:"varint,5,opt,name=idle,proto3" json:"idle,omitempty"`
+	// Active people who really get the node: one of their groups receives it AND (they use all nodes OR it is in their own list).
+	PeopleReceiving uint32 `protobuf:"varint,6,opt,name=people_receiving,json=peopleReceiving,proto3" json:"people_receiving,omitempty"`
+	// Active people in a group that receives the node whose own list lacks it (they do not use all nodes): held back by their list.
+	PeopleHeldByList uint32 `protobuf:"varint,7,opt,name=people_held_by_list,json=peopleHeldByList,proto3" json:"people_held_by_list,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *NodeShareSummary) Reset() {
+	*x = NodeShareSummary{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeShareSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeShareSummary) ProtoMessage() {}
+
+func (x *NodeShareSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeShareSummary.ProtoReflect.Descriptor instead.
+func (*NodeShareSummary) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *NodeShareSummary) GetMode() NodeShareMode {
+	if x != nil {
+		return x.Mode
+	}
+	return NodeShareMode_NODE_SHARE_MODE_UNSPECIFIED
+}
+
+func (x *NodeShareSummary) GetGroupsReceiving() uint32 {
+	if x != nil {
+		return x.GroupsReceiving
+	}
+	return 0
+}
+
+func (x *NodeShareSummary) GetGroupsTotal() uint32 {
+	if x != nil {
+		return x.GroupsTotal
+	}
+	return 0
+}
+
+func (x *NodeShareSummary) GetChangedUnix() int64 {
+	if x != nil {
+		return x.ChangedUnix
+	}
+	return 0
+}
+
+func (x *NodeShareSummary) GetIdle() bool {
+	if x != nil {
+		return x.Idle
+	}
+	return false
+}
+
+func (x *NodeShareSummary) GetPeopleReceiving() uint32 {
+	if x != nil {
+		return x.PeopleReceiving
+	}
+	return 0
+}
+
+func (x *NodeShareSummary) GetPeopleHeldByList() uint32 {
+	if x != nil {
+		return x.PeopleHeldByList
+	}
+	return 0
+}
+
 // The IPv6 entry: an extra way in for people whose network blocks this node's IPv4 address. It adds one server, "<node> · IPv6",
 // next to each of the node's servers in every subscription that has the node; it connects to an IPv6 address of the node with
 // the same names, keys and certificates as the main one, and apps without IPv6 skip it. It is not the same as "IPv6 for
@@ -617,7 +812,7 @@ type NodeIpv6 struct {
 
 func (x *NodeIpv6) Reset() {
 	*x = NodeIpv6{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[1]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +824,7 @@ func (x *NodeIpv6) String() string {
 func (*NodeIpv6) ProtoMessage() {}
 
 func (x *NodeIpv6) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[1]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +837,7 @@ func (x *NodeIpv6) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeIpv6.ProtoReflect.Descriptor instead.
 func (*NodeIpv6) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{1}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *NodeIpv6) GetEntry() string {
@@ -698,7 +893,7 @@ type Ipv6Address struct {
 
 func (x *Ipv6Address) Reset() {
 	*x = Ipv6Address{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[2]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -710,7 +905,7 @@ func (x *Ipv6Address) String() string {
 func (*Ipv6Address) ProtoMessage() {}
 
 func (x *Ipv6Address) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[2]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -723,7 +918,7 @@ func (x *Ipv6Address) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ipv6Address.ProtoReflect.Descriptor instead.
 func (*Ipv6Address) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{2}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Ipv6Address) GetAddress() string {
@@ -748,7 +943,7 @@ type AwgPrepare struct {
 	State     AwgPrepareState `protobuf:"varint,2,opt,name=state,proto3,enum=mistgate.admin.v1.AwgPrepareState" json:"state,omitempty"`
 	SinceUnix int64           `protobuf:"varint,3,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
 	// FAILED: a stable code (timeout, apt_lock, step_failed, source_moved, module_not_loaded, module_unusable,
-	// interrupted) and one short English sentence. Never package-manager output.
+	// module_build_failed, interrupted) and one short English sentence. Never package-manager output.
 	ReasonCode    string `protobuf:"bytes,4,opt,name=reason_code,json=reasonCode,proto3" json:"reason_code,omitempty"`
 	Reason        string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -757,7 +952,7 @@ type AwgPrepare struct {
 
 func (x *AwgPrepare) Reset() {
 	*x = AwgPrepare{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[3]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -769,7 +964,7 @@ func (x *AwgPrepare) String() string {
 func (*AwgPrepare) ProtoMessage() {}
 
 func (x *AwgPrepare) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[3]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -782,7 +977,7 @@ func (x *AwgPrepare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AwgPrepare.ProtoReflect.Descriptor instead.
 func (*AwgPrepare) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{3}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AwgPrepare) GetSupported() bool {
@@ -830,7 +1025,7 @@ type ListNodesRequest struct {
 
 func (x *ListNodesRequest) Reset() {
 	*x = ListNodesRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[4]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -842,7 +1037,7 @@ func (x *ListNodesRequest) String() string {
 func (*ListNodesRequest) ProtoMessage() {}
 
 func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[4]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -855,7 +1050,7 @@ func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListNodesRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{4}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListNodesRequest) GetIncludeRetired() bool {
@@ -870,13 +1065,15 @@ type ListNodesResponse struct {
 	Nodes []*Node                `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	// Newest agent version this panel ships; the UI marks older agents "outdated agent".
 	ExpectedAgentVersion string `protobuf:"bytes,2,opt,name=expected_agent_version,json=expectedAgentVersion,proto3" json:"expected_agent_version,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The saved order, including IDs that have since retired. Empty means automatic ordering.
+	SavedNodeOrder []string `protobuf:"bytes,3,rep,name=saved_node_order,json=savedNodeOrder,proto3" json:"saved_node_order,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListNodesResponse) Reset() {
 	*x = ListNodesResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[5]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -888,7 +1085,7 @@ func (x *ListNodesResponse) String() string {
 func (*ListNodesResponse) ProtoMessage() {}
 
 func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[5]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -901,7 +1098,7 @@ func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListNodesResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{5}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListNodesResponse) GetNodes() []*Node {
@@ -918,6 +1115,103 @@ func (x *ListNodesResponse) GetExpectedAgentVersion() string {
 	return ""
 }
 
+func (x *ListNodesResponse) GetSavedNodeOrder() []string {
+	if x != nil {
+		return x.SavedNodeOrder
+	}
+	return nil
+}
+
+type SetNodeOrderRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every non-retired node exactly once, or empty to restore automatic ordering.
+	NodeIds []string `protobuf:"bytes,1,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
+	// The exact saved order observed in ListNodes. A stale snapshot is rejected.
+	PreviousNodeIds []string `protobuf:"bytes,2,rep,name=previous_node_ids,json=previousNodeIds,proto3" json:"previous_node_ids,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetNodeOrderRequest) Reset() {
+	*x = SetNodeOrderRequest{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetNodeOrderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetNodeOrderRequest) ProtoMessage() {}
+
+func (x *SetNodeOrderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetNodeOrderRequest.ProtoReflect.Descriptor instead.
+func (*SetNodeOrderRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SetNodeOrderRequest) GetNodeIds() []string {
+	if x != nil {
+		return x.NodeIds
+	}
+	return nil
+}
+
+func (x *SetNodeOrderRequest) GetPreviousNodeIds() []string {
+	if x != nil {
+		return x.PreviousNodeIds
+	}
+	return nil
+}
+
+type SetNodeOrderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetNodeOrderResponse) Reset() {
+	*x = SetNodeOrderResponse{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetNodeOrderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetNodeOrderResponse) ProtoMessage() {}
+
+func (x *SetNodeOrderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetNodeOrderResponse.ProtoReflect.Descriptor instead.
+func (*SetNodeOrderResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{8}
+}
+
 type GetNodeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -927,7 +1221,7 @@ type GetNodeRequest struct {
 
 func (x *GetNodeRequest) Reset() {
 	*x = GetNodeRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[6]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -939,7 +1233,7 @@ func (x *GetNodeRequest) String() string {
 func (*GetNodeRequest) ProtoMessage() {}
 
 func (x *GetNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[6]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -952,7 +1246,7 @@ func (x *GetNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{6}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetNodeRequest) GetNodeId() string {
@@ -973,16 +1267,33 @@ type NodeMetrics struct {
 	DiskUsedBytes  uint64                 `protobuf:"varint,6,opt,name=disk_used_bytes,json=diskUsedBytes,proto3" json:"disk_used_bytes,omitempty"`
 	DiskTotalBytes uint64                 `protobuf:"varint,7,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
 	// Bits per second, main NIC.
-	NetRxBps      uint64 `protobuf:"varint,8,opt,name=net_rx_bps,json=netRxBps,proto3" json:"net_rx_bps,omitempty"`
-	NetTxBps      uint64 `protobuf:"varint,9,opt,name=net_tx_bps,json=netTxBps,proto3" json:"net_tx_bps,omitempty"`
-	AtUnix        int64  `protobuf:"varint,10,opt,name=at_unix,json=atUnix,proto3" json:"at_unix,omitempty"`
+	NetRxBps uint64 `protobuf:"varint,8,opt,name=net_rx_bps,json=netRxBps,proto3" json:"net_rx_bps,omitempty"`
+	NetTxBps uint64 `protobuf:"varint,9,opt,name=net_tx_bps,json=netTxBps,proto3" json:"net_tx_bps,omitempty"`
+	AtUnix   int64  `protobuf:"varint,10,opt,name=at_unix,json=atUnix,proto3" json:"at_unix,omitempty"`
+	// The fields below come from agents that send them (agent.proto HostMetrics 11 to 20); `agent` is absent otherwise, and then
+	// they are not known rather than zero.
+	// Parts of the machine's CPU in percent of all CPUs: steal (the hypervisor gave the time to other guests; inside cpu_pct) and
+	// I/O wait (not in cpu_pct).
+	StealPct       float32 `protobuf:"fixed32,11,opt,name=steal_pct,json=stealPct,proto3" json:"steal_pct,omitempty"`
+	IowaitPct      float32 `protobuf:"fixed32,12,opt,name=iowait_pct,json=iowaitPct,proto3" json:"iowait_pct,omitempty"`
+	SwapUsedBytes  uint64  `protobuf:"varint,13,opt,name=swap_used_bytes,json=swapUsedBytes,proto3" json:"swap_used_bytes,omitempty"`
+	SwapTotalBytes uint64  `protobuf:"varint,14,opt,name=swap_total_bytes,json=swapTotalBytes,proto3" json:"swap_total_bytes,omitempty"`
+	// Connection tracking entries and the limit (0 and 0 when conntrack is not loaded). A full table drops new connections.
+	ConntrackCount uint64 `protobuf:"varint,15,opt,name=conntrack_count,json=conntrackCount,proto3" json:"conntrack_count,omitempty"`
+	ConntrackMax   uint64 `protobuf:"varint,16,opt,name=conntrack_max,json=conntrackMax,proto3" json:"conntrack_max,omitempty"`
+	TcpSockets     uint32 `protobuf:"varint,17,opt,name=tcp_sockets,json=tcpSockets,proto3" json:"tcp_sockets,omitempty"`
+	UdpSockets     uint32 `protobuf:"varint,18,opt,name=udp_sockets,json=udpSockets,proto3" json:"udp_sockets,omitempty"`
+	// Main NIC link speed in Mbit/s; 0 = the driver does not say (most virtual NICs).
+	NicSpeedMbps uint32 `protobuf:"varint,19,opt,name=nic_speed_mbps,json=nicSpeedMbps,proto3" json:"nic_speed_mbps,omitempty"`
+	// The agent process, inside which every engine runs: what Mistgate costs the machine.
+	Agent         *ProcessUsage `protobuf:"bytes,20,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeMetrics) Reset() {
 	*x = NodeMetrics{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[7]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1305,7 @@ func (x *NodeMetrics) String() string {
 func (*NodeMetrics) ProtoMessage() {}
 
 func (x *NodeMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[7]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1318,7 @@ func (x *NodeMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeMetrics.ProtoReflect.Descriptor instead.
 func (*NodeMetrics) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{7}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NodeMetrics) GetCpuPct() float32 {
@@ -1080,6 +1391,179 @@ func (x *NodeMetrics) GetAtUnix() int64 {
 	return 0
 }
 
+func (x *NodeMetrics) GetStealPct() float32 {
+	if x != nil {
+		return x.StealPct
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetIowaitPct() float32 {
+	if x != nil {
+		return x.IowaitPct
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetSwapUsedBytes() uint64 {
+	if x != nil {
+		return x.SwapUsedBytes
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetSwapTotalBytes() uint64 {
+	if x != nil {
+		return x.SwapTotalBytes
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetConntrackCount() uint64 {
+	if x != nil {
+		return x.ConntrackCount
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetConntrackMax() uint64 {
+	if x != nil {
+		return x.ConntrackMax
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetTcpSockets() uint32 {
+	if x != nil {
+		return x.TcpSockets
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetUdpSockets() uint32 {
+	if x != nil {
+		return x.UdpSockets
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetNicSpeedMbps() uint32 {
+	if x != nil {
+		return x.NicSpeedMbps
+	}
+	return 0
+}
+
+func (x *NodeMetrics) GetAgent() *ProcessUsage {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
+// What one process uses. cpu_pct is in percent of the whole machine (all CPUs).
+type ProcessUsage struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	CpuPct   float32                `protobuf:"fixed32,1,opt,name=cpu_pct,json=cpuPct,proto3" json:"cpu_pct,omitempty"`
+	RssBytes uint64                 `protobuf:"varint,2,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
+	// The Go runtime: all memory it mapped from the OS, the part in heap objects, and its goroutines.
+	GoTotalBytes uint64 `protobuf:"varint,3,opt,name=go_total_bytes,json=goTotalBytes,proto3" json:"go_total_bytes,omitempty"`
+	GoHeapBytes  uint64 `protobuf:"varint,4,opt,name=go_heap_bytes,json=goHeapBytes,proto3" json:"go_heap_bytes,omitempty"`
+	Goroutines   uint32 `protobuf:"varint,5,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
+	Threads      uint32 `protobuf:"varint,6,opt,name=threads,proto3" json:"threads,omitempty"`
+	// Open file descriptors (sockets among them) and the soft limit (0 = not known).
+	OpenFds       uint32 `protobuf:"varint,7,opt,name=open_fds,json=openFds,proto3" json:"open_fds,omitempty"`
+	FdLimit       uint32 `protobuf:"varint,8,opt,name=fd_limit,json=fdLimit,proto3" json:"fd_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProcessUsage) Reset() {
+	*x = ProcessUsage{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProcessUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProcessUsage) ProtoMessage() {}
+
+func (x *ProcessUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProcessUsage.ProtoReflect.Descriptor instead.
+func (*ProcessUsage) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ProcessUsage) GetCpuPct() float32 {
+	if x != nil {
+		return x.CpuPct
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetRssBytes() uint64 {
+	if x != nil {
+		return x.RssBytes
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetGoTotalBytes() uint64 {
+	if x != nil {
+		return x.GoTotalBytes
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetGoHeapBytes() uint64 {
+	if x != nil {
+		return x.GoHeapBytes
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetGoroutines() uint32 {
+	if x != nil {
+		return x.Goroutines
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetThreads() uint32 {
+	if x != nil {
+		return x.Threads
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetOpenFds() uint32 {
+	if x != nil {
+		return x.OpenFds
+	}
+	return 0
+}
+
+func (x *ProcessUsage) GetFdLimit() uint32 {
+	if x != nil {
+		return x.FdLimit
+	}
+	return 0
+}
+
 // "Host facts" block. The full pre-check result comes with SSH provisioning.
 type NodeFacts struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -1101,7 +1585,7 @@ type NodeFacts struct {
 
 func (x *NodeFacts) Reset() {
 	*x = NodeFacts{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[8]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1113,7 +1597,7 @@ func (x *NodeFacts) String() string {
 func (*NodeFacts) ProtoMessage() {}
 
 func (x *NodeFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[8]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1126,7 +1610,7 @@ func (x *NodeFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeFacts.ProtoReflect.Descriptor instead.
 func (*NodeFacts) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{8}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *NodeFacts) GetHostname() string {
@@ -1221,7 +1705,7 @@ type NodeTimeouts struct {
 
 func (x *NodeTimeouts) Reset() {
 	*x = NodeTimeouts{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[9]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1233,7 +1717,7 @@ func (x *NodeTimeouts) String() string {
 func (*NodeTimeouts) ProtoMessage() {}
 
 func (x *NodeTimeouts) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[9]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1246,7 +1730,7 @@ func (x *NodeTimeouts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeTimeouts.ProtoReflect.Descriptor instead.
 func (*NodeTimeouts) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{9}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *NodeTimeouts) GetLivenessTimeoutS() uint32 {
@@ -1285,7 +1769,7 @@ type OnlineUser struct {
 
 func (x *OnlineUser) Reset() {
 	*x = OnlineUser{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[10]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1297,7 +1781,7 @@ func (x *OnlineUser) String() string {
 func (*OnlineUser) ProtoMessage() {}
 
 func (x *OnlineUser) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[10]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1310,7 +1794,7 @@ func (x *OnlineUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OnlineUser.ProtoReflect.Descriptor instead.
 func (*OnlineUser) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{10}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *OnlineUser) GetUserId() string {
@@ -1366,7 +1850,7 @@ type TopUser struct {
 
 func (x *TopUser) Reset() {
 	*x = TopUser{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[11]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1378,7 +1862,7 @@ func (x *TopUser) String() string {
 func (*TopUser) ProtoMessage() {}
 
 func (x *TopUser) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[11]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1391,7 +1875,7 @@ func (x *TopUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopUser.ProtoReflect.Descriptor instead.
 func (*TopUser) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{11}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TopUser) GetUserId() string {
@@ -1435,14 +1919,24 @@ type GetNodeResponse struct {
 	// Stored UDP delivery checks of this node's current address, by port.
 	PortChecks []*PortCheck `protobuf:"bytes,12,rep,name=port_checks,json=portChecks,proto3" json:"port_checks,omitempty"`
 	// Stored TCP checks of this node (the last run), by port.
-	TcpChecks     []*TcpCheck `protobuf:"bytes,13,rep,name=tcp_checks,json=tcpChecks,proto3" json:"tcp_checks,omitempty"`
+	TcpChecks []*TcpCheck `protobuf:"bytes,13,rep,name=tcp_checks,json=tcpChecks,proto3" json:"tcp_checks,omitempty"`
+	// Latest paired check that found source-side UDP filtering; 0 = none or a later check passed cleanly.
+	UdpFilteredUnix int64 `protobuf:"varint,14,opt,name=udp_filtered_unix,json=udpFilteredUnix,proto3" json:"udp_filtered_unix,omitempty"`
+	// The TCP ports of this node that services share by the SNI of the ClientHello (an agent with "tcp-share/1"), as the agent last
+	// reported them; empty when it shares none. The panel stores the snapshot when it changes and at most every 5 minutes, so the
+	// counters are as of shared_ports_unix (0 = none).
+	SharedPorts     []*SharedPort `protobuf:"bytes,15,rep,name=shared_ports,json=sharedPorts,proto3" json:"shared_ports,omitempty"`
+	SharedPortsUnix int64         `protobuf:"varint,16,opt,name=shared_ports_unix,json=sharedPortsUnix,proto3" json:"shared_ports_unix,omitempty"`
+	// Servers of this node that people stopped reaching (the silent-port detector, see SilentPort), as of the last hourly count.
+	// Only findings that are not "ok"; empty when everything is fine or nothing could be judged. No address is in it.
+	SilentPorts   []*SilentPort `protobuf:"bytes,17,rep,name=silent_ports,json=silentPorts,proto3" json:"silent_ports,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetNodeResponse) Reset() {
 	*x = GetNodeResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[12]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1454,7 +1948,7 @@ func (x *GetNodeResponse) String() string {
 func (*GetNodeResponse) ProtoMessage() {}
 
 func (x *GetNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[12]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1467,7 +1961,7 @@ func (x *GetNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeResponse.ProtoReflect.Descriptor instead.
 func (*GetNodeResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{12}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetNodeResponse) GetNode() *Node {
@@ -1561,6 +2055,683 @@ func (x *GetNodeResponse) GetTcpChecks() []*TcpCheck {
 	return nil
 }
 
+func (x *GetNodeResponse) GetUdpFilteredUnix() int64 {
+	if x != nil {
+		return x.UdpFilteredUnix
+	}
+	return 0
+}
+
+func (x *GetNodeResponse) GetSharedPorts() []*SharedPort {
+	if x != nil {
+		return x.SharedPorts
+	}
+	return nil
+}
+
+func (x *GetNodeResponse) GetSharedPortsUnix() int64 {
+	if x != nil {
+		return x.SharedPortsUnix
+	}
+	return 0
+}
+
+func (x *GetNodeResponse) GetSilentPorts() []*SilentPort {
+	if x != nil {
+		return x.SilentPorts
+	}
+	return nil
+}
+
+// One finding of the silent-port detector: devices that used this server in the last three days now connect through other
+// servers of the fleet, while this one serves nobody. Counted from the hourly link statistics; nothing here is probed. No
+// node address, IPv6 entry or client address is in it.
+type SilentPort struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server (inbound) id; empty = the node's whole address (every judged port is silent at once).
+	InboundId   string `protobuf:"bytes,1,opt,name=inbound_id,json=inboundId,proto3" json:"inbound_id,omitempty"`
+	ProfileName string `protobuf:"bytes,2,opt,name=profile_name,json=profileName,proto3" json:"profile_name,omitempty"`
+	Protocol    string `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Port        uint32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	// "tcp" or "udp".
+	Network string `protobuf:"bytes,5,opt,name=network,proto3" json:"network,omitempty"`
+	// "not_judged", "suspect" or "silent".
+	State string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	// Why: for not_judged agent_old, agent_reconnected, stats_gap, warming_up, few_devices; for suspect few_moved, one_person,
+	// partial, one_hour, node_quiet, profile_everywhere.
+	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	// "nothing_arrives" (no connection attempt reached the server), "handshakes_fail" (attempts start and do not finish) or
+	// empty (the engine does not show attempts).
+	Variant string `protobuf:"bytes,8,opt,name=variant,proto3" json:"variant,omitempty"`
+	// The hour the server went quiet, to the hour.
+	SinceUnix int64 `protobuf:"varint,9,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
+	// Devices that used this server before.
+	BaselineDevices uint32 `protobuf:"varint,10,opt,name=baseline_devices,json=baselineDevices,proto3" json:"baseline_devices,omitempty"`
+	// Of them, devices now served by something else.
+	MovedDevices uint32 `protobuf:"varint,11,opt,name=moved_devices,json=movedDevices,proto3" json:"moved_devices,omitempty"`
+	MovedPeople  uint32 `protobuf:"varint,12,opt,name=moved_people,json=movedPeople,proto3" json:"moved_people,omitempty"`
+	// Of them, devices this server still serves.
+	StayedDevices uint32 `protobuf:"varint,13,opt,name=stayed_devices,json=stayedDevices,proto3" json:"stayed_devices,omitempty"`
+	// "confirmed" (a probe or a check between nodes says closed), "refuted" (it says open) or empty (no such check).
+	Confirm  string            `protobuf:"bytes,14,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	Evidence []*SilentEvidence `protobuf:"bytes,15,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	// When the finding was last counted.
+	JudgedUnix int64 `protobuf:"varint,16,opt,name=judged_unix,json=judgedUnix,proto3" json:"judged_unix,omitempty"`
+	// The silent ports when this is the whole-address finding.
+	Ports []uint32 `protobuf:"varint,17,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	// The node has an IPv6 entry (the address itself is never given).
+	Ipv6Entry bool `protobuf:"varint,18,opt,name=ipv6_entry,json=ipv6Entry,proto3" json:"ipv6_entry,omitempty"`
+	// The last country-check verdict for IPv6, when such checks run.
+	Ipv6Verdict string `protobuf:"bytes,19,opt,name=ipv6_verdict,json=ipv6Verdict,proto3" json:"ipv6_verdict,omitempty"`
+	// Names of the entry nodes of relays that exit here (whole-address finding).
+	RelayEntries []string `protobuf:"bytes,20,rep,name=relay_entries,json=relayEntries,proto3" json:"relay_entries,omitempty"`
+	// Networks of the people who moved. Filled only with network statistics on (a later step); empty until then.
+	Networks      []*SilentNetwork `protobuf:"bytes,21,rep,name=networks,proto3" json:"networks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SilentPort) Reset() {
+	*x = SilentPort{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SilentPort) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SilentPort) ProtoMessage() {}
+
+func (x *SilentPort) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SilentPort.ProtoReflect.Descriptor instead.
+func (*SilentPort) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SilentPort) GetInboundId() string {
+	if x != nil {
+		return x.InboundId
+	}
+	return ""
+}
+
+func (x *SilentPort) GetProfileName() string {
+	if x != nil {
+		return x.ProfileName
+	}
+	return ""
+}
+
+func (x *SilentPort) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *SilentPort) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *SilentPort) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *SilentPort) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *SilentPort) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SilentPort) GetVariant() string {
+	if x != nil {
+		return x.Variant
+	}
+	return ""
+}
+
+func (x *SilentPort) GetSinceUnix() int64 {
+	if x != nil {
+		return x.SinceUnix
+	}
+	return 0
+}
+
+func (x *SilentPort) GetBaselineDevices() uint32 {
+	if x != nil {
+		return x.BaselineDevices
+	}
+	return 0
+}
+
+func (x *SilentPort) GetMovedDevices() uint32 {
+	if x != nil {
+		return x.MovedDevices
+	}
+	return 0
+}
+
+func (x *SilentPort) GetMovedPeople() uint32 {
+	if x != nil {
+		return x.MovedPeople
+	}
+	return 0
+}
+
+func (x *SilentPort) GetStayedDevices() uint32 {
+	if x != nil {
+		return x.StayedDevices
+	}
+	return 0
+}
+
+func (x *SilentPort) GetConfirm() string {
+	if x != nil {
+		return x.Confirm
+	}
+	return ""
+}
+
+func (x *SilentPort) GetEvidence() []*SilentEvidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *SilentPort) GetJudgedUnix() int64 {
+	if x != nil {
+		return x.JudgedUnix
+	}
+	return 0
+}
+
+func (x *SilentPort) GetPorts() []uint32 {
+	if x != nil {
+		return x.Ports
+	}
+	return nil
+}
+
+func (x *SilentPort) GetIpv6Entry() bool {
+	if x != nil {
+		return x.Ipv6Entry
+	}
+	return false
+}
+
+func (x *SilentPort) GetIpv6Verdict() string {
+	if x != nil {
+		return x.Ipv6Verdict
+	}
+	return ""
+}
+
+func (x *SilentPort) GetRelayEntries() []string {
+	if x != nil {
+		return x.RelayEntries
+	}
+	return nil
+}
+
+func (x *SilentPort) GetNetworks() []*SilentNetwork {
+	if x != nil {
+		return x.Networks
+	}
+	return nil
+}
+
+// A second source for a SilentPort: a stored check or report, not something the detector ran.
+type SilentEvidence struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "panel_check", "port_check", "tcp_check", "path_probe", "own_probe", "client_report" or "country_check".
+	Source string `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	// "open", "closed" or "other"; for client_report "no_answer", "tcp_blocked", "handshake_failed" or "ok".
+	Verdict string `protobuf:"bytes,2,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	// The sending node or probe name.
+	By            string `protobuf:"bytes,3,opt,name=by,proto3" json:"by,omitempty"`
+	AtUnix        int64  `protobuf:"varint,4,opt,name=at_unix,json=atUnix,proto3" json:"at_unix,omitempty"`
+	Count         uint32 `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SilentEvidence) Reset() {
+	*x = SilentEvidence{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SilentEvidence) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SilentEvidence) ProtoMessage() {}
+
+func (x *SilentEvidence) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SilentEvidence.ProtoReflect.Descriptor instead.
+func (*SilentEvidence) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SilentEvidence) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *SilentEvidence) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *SilentEvidence) GetBy() string {
+	if x != nil {
+		return x.By
+	}
+	return ""
+}
+
+func (x *SilentEvidence) GetAtUnix() int64 {
+	if x != nil {
+		return x.AtUnix
+	}
+	return 0
+}
+
+func (x *SilentEvidence) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+type SilentNetwork struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Asn           uint32                 `protobuf:"varint,2,opt,name=asn,proto3" json:"asn,omitempty"`
+	People        uint32                 `protobuf:"varint,3,opt,name=people,proto3" json:"people,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SilentNetwork) Reset() {
+	*x = SilentNetwork{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SilentNetwork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SilentNetwork) ProtoMessage() {}
+
+func (x *SilentNetwork) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SilentNetwork.ProtoReflect.Descriptor instead.
+func (*SilentNetwork) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SilentNetwork) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SilentNetwork) GetAsn() uint32 {
+	if x != nil {
+		return x.Asn
+	}
+	return 0
+}
+
+func (x *SilentNetwork) GetPeople() uint32 {
+	if x != nil {
+		return x.People
+	}
+	return 0
+}
+
+// One shared TCP port: counters since the agent started (StatsBatch.shared_ports of agent.proto, which says what each one counts).
+// No client address is in it, and the unknown names are what visitors asked for, at most 5.
+type SharedPort struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Port  uint32                 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
+	// The inbound that gets what no route claims; empty when the port has none.
+	DefaultInboundId string `protobuf:"bytes,2,opt,name=default_inbound_id,json=defaultInboundId,proto3" json:"default_inbound_id,omitempty"`
+	Accepted         uint64 `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	// By inbound id: connections handed to the service.
+	Routes []*SharedRoute `protobuf:"bytes,4,rep,name=routes,proto3" json:"routes,omitempty"`
+	// Why connections went to the default route.
+	DefaultNoSni         uint64 `protobuf:"varint,5,opt,name=default_no_sni,json=defaultNoSni,proto3" json:"default_no_sni,omitempty"`
+	DefaultUnknownName   uint64 `protobuf:"varint,6,opt,name=default_unknown_name,json=defaultUnknownName,proto3" json:"default_unknown_name,omitempty"`
+	DefaultNotTls        uint64 `protobuf:"varint,7,opt,name=default_not_tls,json=defaultNotTls,proto3" json:"default_not_tls,omitempty"`
+	DefaultBadHello      uint64 `protobuf:"varint,8,opt,name=default_bad_hello,json=defaultBadHello,proto3" json:"default_bad_hello,omitempty"`
+	DefaultHelloTooLarge uint64 `protobuf:"varint,9,opt,name=default_hello_too_large,json=defaultHelloTooLarge,proto3" json:"default_hello_too_large,omitempty"`
+	// ... and because the service of the name asked for is not running.
+	DefaultRouteDown uint64               `protobuf:"varint,10,opt,name=default_route_down,json=defaultRouteDown,proto3" json:"default_route_down,omitempty"`
+	Timeouts         uint64               `protobuf:"varint,11,opt,name=timeouts,proto3" json:"timeouts,omitempty"`
+	Evicted          uint64               `protobuf:"varint,12,opt,name=evicted,proto3" json:"evicted,omitempty"`
+	Refused          uint64               `protobuf:"varint,13,opt,name=refused,proto3" json:"refused,omitempty"`
+	NoRoute          uint64               `protobuf:"varint,14,opt,name=no_route,json=noRoute,proto3" json:"no_route,omitempty"`
+	UnknownNames     []*SharedUnknownName `protobuf:"bytes,15,rep,name=unknown_names,json=unknownNames,proto3" json:"unknown_names,omitempty"`
+	// Why the front is not up (the bind error of the port); empty when it is.
+	BindError string `protobuf:"bytes,16,opt,name=bind_error,json=bindError,proto3" json:"bind_error,omitempty"`
+	// The named service sent the connection back to the default route instead of serving it.
+	Diverted      uint64 `protobuf:"varint,17,opt,name=diverted,proto3" json:"diverted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SharedPort) Reset() {
+	*x = SharedPort{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SharedPort) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SharedPort) ProtoMessage() {}
+
+func (x *SharedPort) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SharedPort.ProtoReflect.Descriptor instead.
+func (*SharedPort) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SharedPort) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultInboundId() string {
+	if x != nil {
+		return x.DefaultInboundId
+	}
+	return ""
+}
+
+func (x *SharedPort) GetAccepted() uint64 {
+	if x != nil {
+		return x.Accepted
+	}
+	return 0
+}
+
+func (x *SharedPort) GetRoutes() []*SharedRoute {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
+}
+
+func (x *SharedPort) GetDefaultNoSni() uint64 {
+	if x != nil {
+		return x.DefaultNoSni
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultUnknownName() uint64 {
+	if x != nil {
+		return x.DefaultUnknownName
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultNotTls() uint64 {
+	if x != nil {
+		return x.DefaultNotTls
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultBadHello() uint64 {
+	if x != nil {
+		return x.DefaultBadHello
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultHelloTooLarge() uint64 {
+	if x != nil {
+		return x.DefaultHelloTooLarge
+	}
+	return 0
+}
+
+func (x *SharedPort) GetDefaultRouteDown() uint64 {
+	if x != nil {
+		return x.DefaultRouteDown
+	}
+	return 0
+}
+
+func (x *SharedPort) GetTimeouts() uint64 {
+	if x != nil {
+		return x.Timeouts
+	}
+	return 0
+}
+
+func (x *SharedPort) GetEvicted() uint64 {
+	if x != nil {
+		return x.Evicted
+	}
+	return 0
+}
+
+func (x *SharedPort) GetRefused() uint64 {
+	if x != nil {
+		return x.Refused
+	}
+	return 0
+}
+
+func (x *SharedPort) GetNoRoute() uint64 {
+	if x != nil {
+		return x.NoRoute
+	}
+	return 0
+}
+
+func (x *SharedPort) GetUnknownNames() []*SharedUnknownName {
+	if x != nil {
+		return x.UnknownNames
+	}
+	return nil
+}
+
+func (x *SharedPort) GetBindError() string {
+	if x != nil {
+		return x.BindError
+	}
+	return ""
+}
+
+func (x *SharedPort) GetDiverted() uint64 {
+	if x != nil {
+		return x.Diverted
+	}
+	return 0
+}
+
+type SharedRoute struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InboundId     string                 `protobuf:"bytes,1,opt,name=inbound_id,json=inboundId,proto3" json:"inbound_id,omitempty"`
+	Delivered     uint64                 `protobuf:"varint,2,opt,name=delivered,proto3" json:"delivered,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SharedRoute) Reset() {
+	*x = SharedRoute{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SharedRoute) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SharedRoute) ProtoMessage() {}
+
+func (x *SharedRoute) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SharedRoute.ProtoReflect.Descriptor instead.
+func (*SharedRoute) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *SharedRoute) GetInboundId() string {
+	if x != nil {
+		return x.InboundId
+	}
+	return ""
+}
+
+func (x *SharedRoute) GetDelivered() uint64 {
+	if x != nil {
+		return x.Delivered
+	}
+	return 0
+}
+
+type SharedUnknownName struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Count         uint64                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SharedUnknownName) Reset() {
+	*x = SharedUnknownName{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SharedUnknownName) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SharedUnknownName) ProtoMessage() {}
+
+func (x *SharedUnknownName) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SharedUnknownName.ProtoReflect.Descriptor instead.
+func (*SharedUnknownName) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SharedUnknownName) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SharedUnknownName) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 type CreateEnrollmentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty = create a new node. Set = re-enroll this node (its old certificate is revoked on success).
@@ -1573,14 +2744,17 @@ type CreateEnrollmentRequest struct {
 	Location    string `protobuf:"bytes,5,opt,name=location,proto3" json:"location,omitempty"`
 	Provider    string `protobuf:"bytes,6,opt,name=provider,proto3" json:"provider,omitempty"`
 	// Token lifetime. 0 = 3600. Max 86400.
-	TtlSeconds    uint32 `protobuf:"varint,7,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	TtlSeconds uint32 `protobuf:"varint,7,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	// Only for a new node (node_id empty; INVALID_ARGUMENT with node_id): who the node is handed out to. Unset or mode
+	// UNSPECIFIED = the panel decides: the first node of the panel goes to every group, a later one to none.
+	Sharing       *NodeSharing `protobuf:"bytes,8,opt,name=sharing,proto3" json:"sharing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateEnrollmentRequest) Reset() {
 	*x = CreateEnrollmentRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[13]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1592,7 +2766,7 @@ func (x *CreateEnrollmentRequest) String() string {
 func (*CreateEnrollmentRequest) ProtoMessage() {}
 
 func (x *CreateEnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[13]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1605,7 +2779,7 @@ func (x *CreateEnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*CreateEnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{13}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CreateEnrollmentRequest) GetNodeId() string {
@@ -1657,6 +2831,13 @@ func (x *CreateEnrollmentRequest) GetTtlSeconds() uint32 {
 	return 0
 }
 
+func (x *CreateEnrollmentRequest) GetSharing() *NodeSharing {
+	if x != nil {
+		return x.Sharing
+	}
+	return nil
+}
+
 type CreateEnrollmentResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Node  *Node                  `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -1678,7 +2859,7 @@ type CreateEnrollmentResponse struct {
 
 func (x *CreateEnrollmentResponse) Reset() {
 	*x = CreateEnrollmentResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[14]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1690,7 +2871,7 @@ func (x *CreateEnrollmentResponse) String() string {
 func (*CreateEnrollmentResponse) ProtoMessage() {}
 
 func (x *CreateEnrollmentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[14]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1703,7 +2884,7 @@ func (x *CreateEnrollmentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollmentResponse.ProtoReflect.Descriptor instead.
 func (*CreateEnrollmentResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{14}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateEnrollmentResponse) GetNode() *Node {
@@ -1762,14 +2943,16 @@ type UpdateNodeRequest struct {
 	BandwidthMbps *uint32 `protobuf:"varint,12,opt,name=bandwidth_mbps,json=bandwidthMbps,proto3,oneof" json:"bandwidth_mbps,omitempty"`
 	// "IPv6 for clients". Owner only (PERMISSION_DENIED for a helper). Requires an agent with "client-ipv6/1" when false
 	// (FAILED_PRECONDITION "agent too old" otherwise); turning it back on is always allowed.
-	ClientIpv6    *bool `protobuf:"varint,13,opt,name=client_ipv6,json=clientIpv6,proto3,oneof" json:"client_ipv6,omitempty"`
+	ClientIpv6 *bool `protobuf:"varint,13,opt,name=client_ipv6,json=clientIpv6,proto3,oneof" json:"client_ipv6,omitempty"`
+	// The text people see next to the server in the Mistgate app. Up to 40 characters, no control characters; "" = none.
+	PublicLabel   *string `protobuf:"bytes,14,opt,name=public_label,json=publicLabel,proto3,oneof" json:"public_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateNodeRequest) Reset() {
 	*x = UpdateNodeRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[15]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1781,7 +2964,7 @@ func (x *UpdateNodeRequest) String() string {
 func (*UpdateNodeRequest) ProtoMessage() {}
 
 func (x *UpdateNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[15]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1794,7 +2977,7 @@ func (x *UpdateNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNodeRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{15}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateNodeRequest) GetNodeId() string {
@@ -1888,6 +3071,13 @@ func (x *UpdateNodeRequest) GetClientIpv6() bool {
 	return false
 }
 
+func (x *UpdateNodeRequest) GetPublicLabel() string {
+	if x != nil && x.PublicLabel != nil {
+		return *x.PublicLabel
+	}
+	return ""
+}
+
 type DnsResolvers struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
@@ -1897,7 +3087,7 @@ type DnsResolvers struct {
 
 func (x *DnsResolvers) Reset() {
 	*x = DnsResolvers{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[16]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1909,7 +3099,7 @@ func (x *DnsResolvers) String() string {
 func (*DnsResolvers) ProtoMessage() {}
 
 func (x *DnsResolvers) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[16]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1922,7 +3112,7 @@ func (x *DnsResolvers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnsResolvers.ProtoReflect.Descriptor instead.
 func (*DnsResolvers) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{16}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DnsResolvers) GetValues() []string {
@@ -1941,7 +3131,7 @@ type UpdateNodeResponse struct {
 
 func (x *UpdateNodeResponse) Reset() {
 	*x = UpdateNodeResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[17]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1953,7 +3143,7 @@ func (x *UpdateNodeResponse) String() string {
 func (*UpdateNodeResponse) ProtoMessage() {}
 
 func (x *UpdateNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[17]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1966,7 +3156,7 @@ func (x *UpdateNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeResponse.ProtoReflect.Descriptor instead.
 func (*UpdateNodeResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{17}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *UpdateNodeResponse) GetNode() *Node {
@@ -1988,7 +3178,7 @@ type SetNodeDecoyModeRequest struct {
 
 func (x *SetNodeDecoyModeRequest) Reset() {
 	*x = SetNodeDecoyModeRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[18]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2000,7 +3190,7 @@ func (x *SetNodeDecoyModeRequest) String() string {
 func (*SetNodeDecoyModeRequest) ProtoMessage() {}
 
 func (x *SetNodeDecoyModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[18]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2013,7 +3203,7 @@ func (x *SetNodeDecoyModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDecoyModeRequest.ProtoReflect.Descriptor instead.
 func (*SetNodeDecoyModeRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{18}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SetNodeDecoyModeRequest) GetNodeId() string {
@@ -2046,7 +3236,7 @@ type SetNodeDecoyModeResponse struct {
 
 func (x *SetNodeDecoyModeResponse) Reset() {
 	*x = SetNodeDecoyModeResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[19]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2058,7 +3248,7 @@ func (x *SetNodeDecoyModeResponse) String() string {
 func (*SetNodeDecoyModeResponse) ProtoMessage() {}
 
 func (x *SetNodeDecoyModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[19]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2071,7 +3261,7 @@ func (x *SetNodeDecoyModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDecoyModeResponse.ProtoReflect.Descriptor instead.
 func (*SetNodeDecoyModeResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{19}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SetNodeDecoyModeResponse) GetNode() *Node {
@@ -2092,7 +3282,7 @@ type UploadNodeDecoyRequest struct {
 
 func (x *UploadNodeDecoyRequest) Reset() {
 	*x = UploadNodeDecoyRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[20]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2104,7 +3294,7 @@ func (x *UploadNodeDecoyRequest) String() string {
 func (*UploadNodeDecoyRequest) ProtoMessage() {}
 
 func (x *UploadNodeDecoyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[20]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2117,7 +3307,7 @@ func (x *UploadNodeDecoyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadNodeDecoyRequest.ProtoReflect.Descriptor instead.
 func (*UploadNodeDecoyRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{20}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UploadNodeDecoyRequest) GetNodeId() string {
@@ -2143,7 +3333,7 @@ type UploadNodeDecoyResponse struct {
 
 func (x *UploadNodeDecoyResponse) Reset() {
 	*x = UploadNodeDecoyResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[21]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2155,7 +3345,7 @@ func (x *UploadNodeDecoyResponse) String() string {
 func (*UploadNodeDecoyResponse) ProtoMessage() {}
 
 func (x *UploadNodeDecoyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[21]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2168,7 +3358,7 @@ func (x *UploadNodeDecoyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadNodeDecoyResponse.ProtoReflect.Descriptor instead.
 func (*UploadNodeDecoyResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{21}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UploadNodeDecoyResponse) GetNode() *Node {
@@ -2188,7 +3378,7 @@ type SetNodesDecoyModeRequest struct {
 
 func (x *SetNodesDecoyModeRequest) Reset() {
 	*x = SetNodesDecoyModeRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[22]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2200,7 +3390,7 @@ func (x *SetNodesDecoyModeRequest) String() string {
 func (*SetNodesDecoyModeRequest) ProtoMessage() {}
 
 func (x *SetNodesDecoyModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[22]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2213,7 +3403,7 @@ func (x *SetNodesDecoyModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodesDecoyModeRequest.ProtoReflect.Descriptor instead.
 func (*SetNodesDecoyModeRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{22}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SetNodesDecoyModeRequest) GetNodeIds() []string {
@@ -2239,7 +3429,7 @@ type SetNodesDecoyModeResponse struct {
 
 func (x *SetNodesDecoyModeResponse) Reset() {
 	*x = SetNodesDecoyModeResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[23]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2251,7 +3441,7 @@ func (x *SetNodesDecoyModeResponse) String() string {
 func (*SetNodesDecoyModeResponse) ProtoMessage() {}
 
 func (x *SetNodesDecoyModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[23]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2264,7 +3454,7 @@ func (x *SetNodesDecoyModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodesDecoyModeResponse.ProtoReflect.Descriptor instead.
 func (*SetNodesDecoyModeResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{23}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SetNodesDecoyModeResponse) GetNodes() []*Node {
@@ -2285,7 +3475,7 @@ type RestartInboundsRequest struct {
 
 func (x *RestartInboundsRequest) Reset() {
 	*x = RestartInboundsRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[24]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +3487,7 @@ func (x *RestartInboundsRequest) String() string {
 func (*RestartInboundsRequest) ProtoMessage() {}
 
 func (x *RestartInboundsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[24]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2310,7 +3500,7 @@ func (x *RestartInboundsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartInboundsRequest.ProtoReflect.Descriptor instead.
 func (*RestartInboundsRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{24}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RestartInboundsRequest) GetNodeId() string {
@@ -2337,7 +3527,7 @@ type RestartInboundsResponse struct {
 
 func (x *RestartInboundsResponse) Reset() {
 	*x = RestartInboundsResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[25]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2349,7 +3539,7 @@ func (x *RestartInboundsResponse) String() string {
 func (*RestartInboundsResponse) ProtoMessage() {}
 
 func (x *RestartInboundsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[25]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2362,7 +3552,7 @@ func (x *RestartInboundsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartInboundsResponse.ProtoReflect.Descriptor instead.
 func (*RestartInboundsResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{25}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RestartInboundsResponse) GetRestarted() uint32 {
@@ -2384,7 +3574,7 @@ type PrepareAwgKernelRequest struct {
 
 func (x *PrepareAwgKernelRequest) Reset() {
 	*x = PrepareAwgKernelRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[26]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2396,7 +3586,7 @@ func (x *PrepareAwgKernelRequest) String() string {
 func (*PrepareAwgKernelRequest) ProtoMessage() {}
 
 func (x *PrepareAwgKernelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[26]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2409,7 +3599,7 @@ func (x *PrepareAwgKernelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareAwgKernelRequest.ProtoReflect.Descriptor instead.
 func (*PrepareAwgKernelRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{26}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PrepareAwgKernelRequest) GetNodeId() string {
@@ -2439,7 +3629,7 @@ type PrepareAwgKernelResponse struct {
 
 func (x *PrepareAwgKernelResponse) Reset() {
 	*x = PrepareAwgKernelResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[27]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2451,7 +3641,7 @@ func (x *PrepareAwgKernelResponse) String() string {
 func (*PrepareAwgKernelResponse) ProtoMessage() {}
 
 func (x *PrepareAwgKernelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[27]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2464,7 +3654,7 @@ func (x *PrepareAwgKernelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareAwgKernelResponse.ProtoReflect.Descriptor instead.
 func (*PrepareAwgKernelResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{27}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PrepareAwgKernelResponse) GetOutcome() PrepareAwgOutcome {
@@ -2504,7 +3694,7 @@ type MeasureBandwidthRequest struct {
 
 func (x *MeasureBandwidthRequest) Reset() {
 	*x = MeasureBandwidthRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[28]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2516,7 +3706,7 @@ func (x *MeasureBandwidthRequest) String() string {
 func (*MeasureBandwidthRequest) ProtoMessage() {}
 
 func (x *MeasureBandwidthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[28]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2529,7 +3719,7 @@ func (x *MeasureBandwidthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MeasureBandwidthRequest.ProtoReflect.Descriptor instead.
 func (*MeasureBandwidthRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{28}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *MeasureBandwidthRequest) GetNodeId() string {
@@ -2571,7 +3761,7 @@ type MeasureBandwidthResponse struct {
 
 func (x *MeasureBandwidthResponse) Reset() {
 	*x = MeasureBandwidthResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[29]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2583,7 +3773,7 @@ func (x *MeasureBandwidthResponse) String() string {
 func (*MeasureBandwidthResponse) ProtoMessage() {}
 
 func (x *MeasureBandwidthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[29]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2596,7 +3786,7 @@ func (x *MeasureBandwidthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MeasureBandwidthResponse.ProtoReflect.Descriptor instead.
 func (*MeasureBandwidthResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{29}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *MeasureBandwidthResponse) GetDownMbps() uint32 {
@@ -2679,7 +3869,7 @@ func (x *MeasureBandwidthResponse) GetServerDetail() string {
 type CheckPortsRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	// At most 7; 443 is always added. Empty = the node's enabled inbound ports, then the free ports the picker prefers.
+	// At most 7; 443 is always added. Empty = the node's enabled UDP inbound ports.
 	Ports         []uint32 `protobuf:"varint,2,rep,packed,name=ports,proto3" json:"ports,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2687,7 +3877,7 @@ type CheckPortsRequest struct {
 
 func (x *CheckPortsRequest) Reset() {
 	*x = CheckPortsRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[30]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2699,7 +3889,7 @@ func (x *CheckPortsRequest) String() string {
 func (*CheckPortsRequest) ProtoMessage() {}
 
 func (x *CheckPortsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[30]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2712,7 +3902,7 @@ func (x *CheckPortsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckPortsRequest.ProtoReflect.Descriptor instead.
 func (*CheckPortsRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{30}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CheckPortsRequest) GetNodeId() string {
@@ -2740,14 +3930,16 @@ type CheckPortsResponse struct {
 	// site port, and the VLESS ports, at most 8, 80 first. Empty when the node has nothing to probe, is offline, or has no
 	// sender for the TCP part (no other node lists "tcpcheck/1" and the panel does not send); the UDP part's error_code
 	// does not decide it, except node_offline. A row that could not be probed has verdict "" and a reason.
-	Tcp           []*TcpCheck `protobuf:"bytes,4,rep,name=tcp,proto3" json:"tcp,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Tcp []*TcpCheck `protobuf:"bytes,4,rep,name=tcp,proto3" json:"tcp,omitempty"`
+	// Latest paired check that found source-side UDP filtering; 0 = none or a later check passed cleanly.
+	UdpFilteredUnix int64 `protobuf:"varint,5,opt,name=udp_filtered_unix,json=udpFilteredUnix,proto3" json:"udp_filtered_unix,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CheckPortsResponse) Reset() {
 	*x = CheckPortsResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[31]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2759,7 +3951,7 @@ func (x *CheckPortsResponse) String() string {
 func (*CheckPortsResponse) ProtoMessage() {}
 
 func (x *CheckPortsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[31]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2772,7 +3964,7 @@ func (x *CheckPortsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckPortsResponse.ProtoReflect.Descriptor instead.
 func (*CheckPortsResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{31}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CheckPortsResponse) GetPorts() []*PortCheck {
@@ -2803,6 +3995,13 @@ func (x *CheckPortsResponse) GetTcp() []*TcpCheck {
 	return nil
 }
 
+func (x *CheckPortsResponse) GetUdpFilteredUnix() int64 {
+	if x != nil {
+		return x.UdpFilteredUnix
+	}
+	return 0
+}
+
 type CheckIpv6Request struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
@@ -2814,7 +4013,7 @@ type CheckIpv6Request struct {
 
 func (x *CheckIpv6Request) Reset() {
 	*x = CheckIpv6Request{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[32]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +4025,7 @@ func (x *CheckIpv6Request) String() string {
 func (*CheckIpv6Request) ProtoMessage() {}
 
 func (x *CheckIpv6Request) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[32]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +4038,7 @@ func (x *CheckIpv6Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckIpv6Request.ProtoReflect.Descriptor instead.
 func (*CheckIpv6Request) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{32}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CheckIpv6Request) GetNodeId() string {
@@ -2871,7 +4070,7 @@ type Ipv6PortVerdict struct {
 
 func (x *Ipv6PortVerdict) Reset() {
 	*x = Ipv6PortVerdict{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[33]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2883,7 +4082,7 @@ func (x *Ipv6PortVerdict) String() string {
 func (*Ipv6PortVerdict) ProtoMessage() {}
 
 func (x *Ipv6PortVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[33]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2896,7 +4095,7 @@ func (x *Ipv6PortVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ipv6PortVerdict.ProtoReflect.Descriptor instead.
 func (*Ipv6PortVerdict) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{33}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Ipv6PortVerdict) GetNetwork() string {
@@ -2940,7 +4139,7 @@ type CheckIpv6Response struct {
 
 func (x *CheckIpv6Response) Reset() {
 	*x = CheckIpv6Response{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[34]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2952,7 +4151,7 @@ func (x *CheckIpv6Response) String() string {
 func (*CheckIpv6Response) ProtoMessage() {}
 
 func (x *CheckIpv6Response) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[34]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2965,7 +4164,7 @@ func (x *CheckIpv6Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckIpv6Response.ProtoReflect.Descriptor instead.
 func (*CheckIpv6Response) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{34}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CheckIpv6Response) GetAddress() string {
@@ -3023,7 +4222,7 @@ type UpdateIpv6EntryRequest struct {
 
 func (x *UpdateIpv6EntryRequest) Reset() {
 	*x = UpdateIpv6EntryRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[35]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3035,7 +4234,7 @@ func (x *UpdateIpv6EntryRequest) String() string {
 func (*UpdateIpv6EntryRequest) ProtoMessage() {}
 
 func (x *UpdateIpv6EntryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[35]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3048,7 +4247,7 @@ func (x *UpdateIpv6EntryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIpv6EntryRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIpv6EntryRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{35}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *UpdateIpv6EntryRequest) GetNodeId() string {
@@ -3087,7 +4286,7 @@ type UpdateIpv6EntryResponse struct {
 
 func (x *UpdateIpv6EntryResponse) Reset() {
 	*x = UpdateIpv6EntryResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[36]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3099,7 +4298,7 @@ func (x *UpdateIpv6EntryResponse) String() string {
 func (*UpdateIpv6EntryResponse) ProtoMessage() {}
 
 func (x *UpdateIpv6EntryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[36]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3112,7 +4311,7 @@ func (x *UpdateIpv6EntryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIpv6EntryResponse.ProtoReflect.Descriptor instead.
 func (*UpdateIpv6EntryResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{36}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *UpdateIpv6EntryResponse) GetNode() *Node {
@@ -3147,7 +4346,7 @@ type RetireNodeRequest struct {
 
 func (x *RetireNodeRequest) Reset() {
 	*x = RetireNodeRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[37]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3159,7 +4358,7 @@ func (x *RetireNodeRequest) String() string {
 func (*RetireNodeRequest) ProtoMessage() {}
 
 func (x *RetireNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[37]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3172,7 +4371,7 @@ func (x *RetireNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetireNodeRequest.ProtoReflect.Descriptor instead.
 func (*RetireNodeRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{37}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RetireNodeRequest) GetNodeId() string {
@@ -3199,7 +4398,7 @@ type RetireNodeResponse struct {
 
 func (x *RetireNodeResponse) Reset() {
 	*x = RetireNodeResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[38]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3211,7 +4410,7 @@ func (x *RetireNodeResponse) String() string {
 func (*RetireNodeResponse) ProtoMessage() {}
 
 func (x *RetireNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[38]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3224,7 +4423,7 @@ func (x *RetireNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetireNodeResponse.ProtoReflect.Descriptor instead.
 func (*RetireNodeResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{38}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RetireNodeResponse) GetAgentNotified() bool {
@@ -3247,7 +4446,7 @@ type GetNodeConnectionsRequest struct {
 
 func (x *GetNodeConnectionsRequest) Reset() {
 	*x = GetNodeConnectionsRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[39]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3259,7 +4458,7 @@ func (x *GetNodeConnectionsRequest) String() string {
 func (*GetNodeConnectionsRequest) ProtoMessage() {}
 
 func (x *GetNodeConnectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[39]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3272,7 +4471,7 @@ func (x *GetNodeConnectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeConnectionsRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeConnectionsRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{39}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GetNodeConnectionsRequest) GetNodeId() string {
@@ -3306,7 +4505,7 @@ type GetFleetConnectionsRequest struct {
 
 func (x *GetFleetConnectionsRequest) Reset() {
 	*x = GetFleetConnectionsRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[40]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3318,7 +4517,7 @@ func (x *GetFleetConnectionsRequest) String() string {
 func (*GetFleetConnectionsRequest) ProtoMessage() {}
 
 func (x *GetFleetConnectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[40]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3331,7 +4530,7 @@ func (x *GetFleetConnectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFleetConnectionsRequest.ProtoReflect.Descriptor instead.
 func (*GetFleetConnectionsRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{40}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GetFleetConnectionsRequest) GetHours() uint32 {
@@ -3355,7 +4554,7 @@ type NodeConnections struct {
 
 func (x *NodeConnections) Reset() {
 	*x = NodeConnections{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[41]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3367,7 +4566,7 @@ func (x *NodeConnections) String() string {
 func (*NodeConnections) ProtoMessage() {}
 
 func (x *NodeConnections) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[41]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3380,7 +4579,7 @@ func (x *NodeConnections) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeConnections.ProtoReflect.Descriptor instead.
 func (*NodeConnections) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{41}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *NodeConnections) GetNodeId() string {
@@ -3423,14 +4622,28 @@ type GetFleetConnectionsResponse struct {
 	SinceUnix int64                  `protobuf:"varint,1,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
 	NowUnix   int64                  `protobuf:"varint,2,opt,name=now_unix,json=nowUnix,proto3" json:"now_unix,omitempty"`
 	// Every node that is not retired, by name.
-	Nodes         []*NodeConnections `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Nodes []*NodeConnections `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// The key exchange of the ClientHellos that REALITY devices sent over the window (agents with "vless-hello-kex/1"), counted on
+	// the nodes on the current core. A device is pq when it sent only hellos with an X25519MLKEM768 share before any X25519 share
+	// (the condition a strict REALITY library demands), classic when it sent only hellos without it, mixed when it sent both
+	// (an app that switches fingerprints, or two apps on one key), unknown when none of its hellos could be read. The devices
+	// are counted once however many nodes and inbounds they used.
+	HelloKexPqOnly      uint32 `protobuf:"varint,4,opt,name=hello_kex_pq_only,json=helloKexPqOnly,proto3" json:"hello_kex_pq_only,omitempty"`
+	HelloKexClassicOnly uint32 `protobuf:"varint,5,opt,name=hello_kex_classic_only,json=helloKexClassicOnly,proto3" json:"hello_kex_classic_only,omitempty"`
+	HelloKexMixed       uint32 `protobuf:"varint,6,opt,name=hello_kex_mixed,json=helloKexMixed,proto3" json:"hello_kex_mixed,omitempty"`
+	HelloKexUnknownOnly uint32 `protobuf:"varint,7,opt,name=hello_kex_unknown_only,json=helloKexUnknownOnly,proto3" json:"hello_kex_unknown_only,omitempty"`
+	// The devices that sent at least one classic hello, most classic hellos first, at most 50.
+	HelloKexClassic []*HelloKexDevice `protobuf:"bytes,8,rep,name=hello_kex_classic,json=helloKexClassic,proto3" json:"hello_kex_classic,omitempty"`
+	// Nodes that serve a VLESS REALITY inbound whose agent does not list "vless-hello-kex/1": their devices are missing from the
+	// counts above.
+	HelloKexNodesWithout []string `protobuf:"bytes,9,rep,name=hello_kex_nodes_without,json=helloKexNodesWithout,proto3" json:"hello_kex_nodes_without,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *GetFleetConnectionsResponse) Reset() {
 	*x = GetFleetConnectionsResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[42]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3442,7 +4655,7 @@ func (x *GetFleetConnectionsResponse) String() string {
 func (*GetFleetConnectionsResponse) ProtoMessage() {}
 
 func (x *GetFleetConnectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[42]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3455,7 +4668,7 @@ func (x *GetFleetConnectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFleetConnectionsResponse.ProtoReflect.Descriptor instead.
 func (*GetFleetConnectionsResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{42}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetFleetConnectionsResponse) GetSinceUnix() int64 {
@@ -3479,6 +4692,467 @@ func (x *GetFleetConnectionsResponse) GetNodes() []*NodeConnections {
 	return nil
 }
 
+func (x *GetFleetConnectionsResponse) GetHelloKexPqOnly() uint32 {
+	if x != nil {
+		return x.HelloKexPqOnly
+	}
+	return 0
+}
+
+func (x *GetFleetConnectionsResponse) GetHelloKexClassicOnly() uint32 {
+	if x != nil {
+		return x.HelloKexClassicOnly
+	}
+	return 0
+}
+
+func (x *GetFleetConnectionsResponse) GetHelloKexMixed() uint32 {
+	if x != nil {
+		return x.HelloKexMixed
+	}
+	return 0
+}
+
+func (x *GetFleetConnectionsResponse) GetHelloKexUnknownOnly() uint32 {
+	if x != nil {
+		return x.HelloKexUnknownOnly
+	}
+	return 0
+}
+
+func (x *GetFleetConnectionsResponse) GetHelloKexClassic() []*HelloKexDevice {
+	if x != nil {
+		return x.HelloKexClassic
+	}
+	return nil
+}
+
+func (x *GetFleetConnectionsResponse) GetHelloKexNodesWithout() []string {
+	if x != nil {
+		return x.HelloKexNodesWithout
+	}
+	return nil
+}
+
+type GetNetworksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whole UTC hour buckets, 1 to 168. 0 means 24.
+	Hours uint32 `protobuf:"varint,1,opt,name=hours,proto3" json:"hours,omitempty"`
+	// Empty means every node that is not retired.
+	NodeId        string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetNetworksRequest) Reset() {
+	*x = GetNetworksRequest{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNetworksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNetworksRequest) ProtoMessage() {}
+
+func (x *GetNetworksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNetworksRequest.ProtoReflect.Descriptor instead.
+func (*GetNetworksRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *GetNetworksRequest) GetHours() uint32 {
+	if x != nil {
+		return x.Hours
+	}
+	return 0
+}
+
+func (x *GetNetworksRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+type NetworkNodeRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeName      string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetworkNodeRef) Reset() {
+	*x = NetworkNodeRef{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetworkNodeRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetworkNodeRef) ProtoMessage() {}
+
+func (x *NetworkNodeRef) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetworkNodeRef.ProtoReflect.Descriptor instead.
+func (*NetworkNodeRef) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *NetworkNodeRef) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NetworkNodeRef) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+type NetworkHourRow struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	NodeId             string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeName           string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	InboundId          string                 `protobuf:"bytes,3,opt,name=inbound_id,json=inboundId,proto3" json:"inbound_id,omitempty"`
+	ProfileName        string                 `protobuf:"bytes,4,opt,name=profile_name,json=profileName,proto3" json:"profile_name,omitempty"`
+	Protocol           string                 `protobuf:"bytes,5,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Asn                uint32                 `protobuf:"varint,6,opt,name=asn,proto3" json:"asn,omitempty"`
+	Country            string                 `protobuf:"bytes,7,opt,name=country,proto3" json:"country,omitempty"`
+	Name               string                 `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`
+	Operator           string                 `protobuf:"bytes,9,opt,name=operator,proto3" json:"operator,omitempty"`
+	Attempts           uint64                 `protobuf:"varint,10,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	Unfinished         uint64                 `protobuf:"varint,11,opt,name=unfinished,proto3" json:"unfinished,omitempty"`
+	Connects           uint64                 `protobuf:"varint,12,opt,name=connects,proto3" json:"connects,omitempty"`
+	Broken             uint64                 `protobuf:"varint,13,opt,name=broken,proto3" json:"broken,omitempty"`
+	PeakPeople         uint64                 `protobuf:"varint,14,opt,name=peak_people,json=peakPeople,proto3" json:"peak_people,omitempty"`
+	BaselineAttempts   uint64                 `protobuf:"varint,15,opt,name=baseline_attempts,json=baselineAttempts,proto3" json:"baseline_attempts,omitempty"`
+	BaselineUnfinished uint64                 `protobuf:"varint,16,opt,name=baseline_unfinished,json=baselineUnfinished,proto3" json:"baseline_unfinished,omitempty"`
+	BaselineConnects   uint64                 `protobuf:"varint,17,opt,name=baseline_connects,json=baselineConnects,proto3" json:"baseline_connects,omitempty"`
+	BaselineBroken     uint64                 `protobuf:"varint,18,opt,name=baseline_broken,json=baselineBroken,proto3" json:"baseline_broken,omitempty"`
+	BaselinePeakPeople uint64                 `protobuf:"varint,19,opt,name=baseline_peak_people,json=baselinePeakPeople,proto3" json:"baseline_peak_people,omitempty"`
+	Fleet              bool                   `protobuf:"varint,20,opt,name=fleet,proto3" json:"fleet,omitempty"`
+	Cdn                bool                   `protobuf:"varint,21,opt,name=cdn,proto3" json:"cdn,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *NetworkHourRow) Reset() {
+	*x = NetworkHourRow{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetworkHourRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetworkHourRow) ProtoMessage() {}
+
+func (x *NetworkHourRow) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetworkHourRow.ProtoReflect.Descriptor instead.
+func (*NetworkHourRow) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *NetworkHourRow) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetInboundId() string {
+	if x != nil {
+		return x.InboundId
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetProfileName() string {
+	if x != nil {
+		return x.ProfileName
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetAsn() uint32 {
+	if x != nil {
+		return x.Asn
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+func (x *NetworkHourRow) GetAttempts() uint64 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetUnfinished() uint64 {
+	if x != nil {
+		return x.Unfinished
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetConnects() uint64 {
+	if x != nil {
+		return x.Connects
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBroken() uint64 {
+	if x != nil {
+		return x.Broken
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetPeakPeople() uint64 {
+	if x != nil {
+		return x.PeakPeople
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBaselineAttempts() uint64 {
+	if x != nil {
+		return x.BaselineAttempts
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBaselineUnfinished() uint64 {
+	if x != nil {
+		return x.BaselineUnfinished
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBaselineConnects() uint64 {
+	if x != nil {
+		return x.BaselineConnects
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBaselineBroken() uint64 {
+	if x != nil {
+		return x.BaselineBroken
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetBaselinePeakPeople() uint64 {
+	if x != nil {
+		return x.BaselinePeakPeople
+	}
+	return 0
+}
+
+func (x *NetworkHourRow) GetFleet() bool {
+	if x != nil {
+		return x.Fleet
+	}
+	return false
+}
+
+func (x *NetworkHourRow) GetCdn() bool {
+	if x != nil {
+		return x.Cdn
+	}
+	return false
+}
+
+type GetNetworksResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SinceUnix int64                  `protobuf:"varint,1,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
+	NowUnix   int64                  `protobuf:"varint,2,opt,name=now_unix,json=nowUnix,proto3" json:"now_unix,omitempty"`
+	Hours     uint32                 `protobuf:"varint,3,opt,name=hours,proto3" json:"hours,omitempty"`
+	Mode      uint32                 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	// The build time of the trusted panel table, zero when it is absent or invalid.
+	TableBuiltUnix    int64             `protobuf:"varint,5,opt,name=table_built_unix,json=tableBuiltUnix,proto3" json:"table_built_unix,omitempty"`
+	Rows              []*NetworkHourRow `protobuf:"bytes,6,rep,name=rows,proto3" json:"rows,omitempty"`
+	NodesWithoutNets  []*NetworkNodeRef `protobuf:"bytes,7,rep,name=nodes_without_nets,json=nodesWithoutNets,proto3" json:"nodes_without_nets,omitempty"`
+	NodesWithoutTable []*NetworkNodeRef `protobuf:"bytes,8,rep,name=nodes_without_table,json=nodesWithoutTable,proto3" json:"nodes_without_table,omitempty"`
+	Truncated         bool              `protobuf:"varint,9,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *GetNetworksResponse) Reset() {
+	*x = GetNetworksResponse{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNetworksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNetworksResponse) ProtoMessage() {}
+
+func (x *GetNetworksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNetworksResponse.ProtoReflect.Descriptor instead.
+func (*GetNetworksResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *GetNetworksResponse) GetSinceUnix() int64 {
+	if x != nil {
+		return x.SinceUnix
+	}
+	return 0
+}
+
+func (x *GetNetworksResponse) GetNowUnix() int64 {
+	if x != nil {
+		return x.NowUnix
+	}
+	return 0
+}
+
+func (x *GetNetworksResponse) GetHours() uint32 {
+	if x != nil {
+		return x.Hours
+	}
+	return 0
+}
+
+func (x *GetNetworksResponse) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *GetNetworksResponse) GetTableBuiltUnix() int64 {
+	if x != nil {
+		return x.TableBuiltUnix
+	}
+	return 0
+}
+
+func (x *GetNetworksResponse) GetRows() []*NetworkHourRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *GetNetworksResponse) GetNodesWithoutNets() []*NetworkNodeRef {
+	if x != nil {
+		return x.NodesWithoutNets
+	}
+	return nil
+}
+
+func (x *GetNetworksResponse) GetNodesWithoutTable() []*NetworkNodeRef {
+	if x != nil {
+		return x.NodesWithoutTable
+	}
+	return nil
+}
+
+func (x *GetNetworksResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
 type GetNodeJournalRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "" = every node that is not retired.
@@ -3494,14 +5168,16 @@ type GetNodeJournalRequest struct {
 	// Case-insensitive substring of the message or of an attribute value; at most 100 characters. "" = all.
 	Query string `protobuf:"bytes,6,opt,name=query,proto3" json:"query,omitempty"`
 	// At most 200; 0 means 100.
-	Limit         uint32 `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit uint32 `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`
+	// "" = all; else only entries whose "code" attribute is exactly this (case-insensitive), such as "engine_failed".
+	Code          string `protobuf:"bytes,8,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetNodeJournalRequest) Reset() {
 	*x = GetNodeJournalRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[43]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3513,7 +5189,7 @@ func (x *GetNodeJournalRequest) String() string {
 func (*GetNodeJournalRequest) ProtoMessage() {}
 
 func (x *GetNodeJournalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[43]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3526,7 +5202,7 @@ func (x *GetNodeJournalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeJournalRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeJournalRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{43}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetNodeJournalRequest) GetNodeId() string {
@@ -3578,6 +5254,13 @@ func (x *GetNodeJournalRequest) GetLimit() uint32 {
 	return 0
 }
 
+func (x *GetNodeJournalRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
 // One kind of record of one node in one hour.
 type NodeJournalEntry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3604,7 +5287,7 @@ type NodeJournalEntry struct {
 
 func (x *NodeJournalEntry) Reset() {
 	*x = NodeJournalEntry{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[44]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3616,7 +5299,7 @@ func (x *NodeJournalEntry) String() string {
 func (*NodeJournalEntry) ProtoMessage() {}
 
 func (x *NodeJournalEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[44]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3629,7 +5312,7 @@ func (x *NodeJournalEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeJournalEntry.ProtoReflect.Descriptor instead.
 func (*NodeJournalEntry) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{44}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *NodeJournalEntry) GetNodeId() string {
@@ -3732,7 +5415,7 @@ type GetNodeJournalResponse struct {
 
 func (x *GetNodeJournalResponse) Reset() {
 	*x = GetNodeJournalResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[45]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3744,7 +5427,7 @@ func (x *GetNodeJournalResponse) String() string {
 func (*GetNodeJournalResponse) ProtoMessage() {}
 
 func (x *GetNodeJournalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[45]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3757,7 +5440,7 @@ func (x *GetNodeJournalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeJournalResponse.ProtoReflect.Descriptor instead.
 func (*GetNodeJournalResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{45}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetNodeJournalResponse) GetSinceUnix() int64 {
@@ -3821,6 +5504,20 @@ func (x *GetNodeJournalResponse) GetNodesWithoutJournal() []string {
 //   - hellos_foreign: ClientHellos for another server name (scanners).
 //   - rtt_ms (average smoothed RTT of connections that moved data, over rtt_samples samples) and loss_permille (packets
 //     the node declared lost per thousand it sent, over pkts_sent): how fast and clean the path was.
+//
+// Why handshakes fail, with agents that list "links/3" (agent.proto LinkCounters; unsupported names what this protocol,
+// transport or AWG backend cannot see):
+//   - hs_unfinished: the node answered a ClientHello and the handshake never finished (the answer did not reach the client,
+//     or it gave up).
+//   - tls_alerts_sent, tls_alerts_recv: handshakes the node, or the client, ended with a TLS alert; tls_cert_refused: of the
+//     client's, those that refused the node's certificate (a pin or certificate problem on our side).
+//   - reality_fallback (VLESS REALITY): connections sent to the target as not a client (scanners, probes, another name);
+//     auth_failed: of them, hellos with our name that failed REALITY authentication (a wrong key or short id).
+//   - tcp_stalls (VLESS; TrustTunnel with "trusttunnel-tcp-stalls/1", on the inbound only): connections whose data stopped being acknowledged; tcp_stalls_16k: of them, those that stalled
+//     after 8 to 32 KiB (the TSPU's freeze after the first bytes).
+//   - initiations, responses, responses_unmatched (AmneziaWG, userspace backend): handshake initiations of known keys, the
+//     node's answers, and answers the device never confirmed (lost on the way back).
+//   - VLESS with links/3 also counts hellos, hellos_foreign and connects.
 type InboundConnections struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	InboundId   string                 `protobuf:"bytes,1,opt,name=inbound_id,json=inboundId,proto3" json:"inbound_id,omitempty"`
@@ -3843,7 +5540,8 @@ type InboundConnections struct {
 	// The counters this protocol, or this node's agent, does not count (their zero means nothing): awg "rejects", "drops",
 	// "hellos", "handshakes" and every links/2 counter; vless every counter until its agent counts them; hysteria2 on an
 	// agent without "links/2" the links/2 counters (client_closes, freezes, quiet, accepted, hellos_foreign, rtt_ms,
-	// loss_permille, rtt_samples, pkts_sent).
+	// loss_permille, rtt_samples, pkts_sent); the links/3 counters an agent without "links/3" does not send, and those the
+	// protocol, its transport or the AWG backend cannot see (see above).
 	Unsupported []string `protobuf:"bytes,15,rep,name=unsupported,proto3" json:"unsupported,omitempty"`
 	// With by_hour: the hours of the window that have a counter, oldest first.
 	Hours []*LinkHour `protobuf:"bytes,16,rep,name=hours,proto3" json:"hours,omitempty"`
@@ -3851,23 +5549,54 @@ type InboundConnections struct {
 	// drops and stalls together, so a failing app is not pushed out), at most 8; keys whose device is gone are not in it.
 	Clients []*ClientConnections `protobuf:"bytes,17,rep,name=clients,proto3" json:"clients,omitempty"`
 	// AmneziaWG inbounds only: what the node's last health report says of its UDP port.
-	Awg           *AwgPackets `protobuf:"bytes,18,opt,name=awg,proto3" json:"awg,omitempty"`
-	ClientCloses  uint32      `protobuf:"varint,19,opt,name=client_closes,json=clientCloses,proto3" json:"client_closes,omitempty"`
-	Freezes       uint32      `protobuf:"varint,20,opt,name=freezes,proto3" json:"freezes,omitempty"`
-	Quiet         uint32      `protobuf:"varint,21,opt,name=quiet,proto3" json:"quiet,omitempty"`
-	Accepted      uint32      `protobuf:"varint,22,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	HellosForeign uint32      `protobuf:"varint,23,opt,name=hellos_foreign,json=hellosForeign,proto3" json:"hellos_foreign,omitempty"`
-	RttMs         uint32      `protobuf:"varint,24,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`
-	LossPermille  uint32      `protobuf:"varint,25,opt,name=loss_permille,json=lossPermille,proto3" json:"loss_permille,omitempty"`
-	RttSamples    uint32      `protobuf:"varint,26,opt,name=rtt_samples,json=rttSamples,proto3" json:"rtt_samples,omitempty"`
-	PktsSent      uint64      `protobuf:"varint,27,opt,name=pkts_sent,json=pktsSent,proto3" json:"pkts_sent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Awg                *AwgPackets `protobuf:"bytes,18,opt,name=awg,proto3" json:"awg,omitempty"`
+	ClientCloses       uint32      `protobuf:"varint,19,opt,name=client_closes,json=clientCloses,proto3" json:"client_closes,omitempty"`
+	Freezes            uint32      `protobuf:"varint,20,opt,name=freezes,proto3" json:"freezes,omitempty"`
+	Quiet              uint32      `protobuf:"varint,21,opt,name=quiet,proto3" json:"quiet,omitempty"`
+	Accepted           uint32      `protobuf:"varint,22,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	HellosForeign      uint32      `protobuf:"varint,23,opt,name=hellos_foreign,json=hellosForeign,proto3" json:"hellos_foreign,omitempty"`
+	RttMs              uint32      `protobuf:"varint,24,opt,name=rtt_ms,json=rttMs,proto3" json:"rtt_ms,omitempty"`
+	LossPermille       uint32      `protobuf:"varint,25,opt,name=loss_permille,json=lossPermille,proto3" json:"loss_permille,omitempty"`
+	RttSamples         uint32      `protobuf:"varint,26,opt,name=rtt_samples,json=rttSamples,proto3" json:"rtt_samples,omitempty"`
+	PktsSent           uint64      `protobuf:"varint,27,opt,name=pkts_sent,json=pktsSent,proto3" json:"pkts_sent,omitempty"`
+	HsUnfinished       uint32      `protobuf:"varint,28,opt,name=hs_unfinished,json=hsUnfinished,proto3" json:"hs_unfinished,omitempty"`
+	TlsAlertsSent      uint32      `protobuf:"varint,29,opt,name=tls_alerts_sent,json=tlsAlertsSent,proto3" json:"tls_alerts_sent,omitempty"`
+	TlsAlertsRecv      uint32      `protobuf:"varint,30,opt,name=tls_alerts_recv,json=tlsAlertsRecv,proto3" json:"tls_alerts_recv,omitempty"`
+	TlsCertRefused     uint32      `protobuf:"varint,31,opt,name=tls_cert_refused,json=tlsCertRefused,proto3" json:"tls_cert_refused,omitempty"`
+	RealityFallback    uint32      `protobuf:"varint,32,opt,name=reality_fallback,json=realityFallback,proto3" json:"reality_fallback,omitempty"`
+	AuthFailed         uint32      `protobuf:"varint,33,opt,name=auth_failed,json=authFailed,proto3" json:"auth_failed,omitempty"`
+	TcpStalls          uint32      `protobuf:"varint,34,opt,name=tcp_stalls,json=tcpStalls,proto3" json:"tcp_stalls,omitempty"`
+	TcpStalls_16K      uint32      `protobuf:"varint,35,opt,name=tcp_stalls_16k,json=tcpStalls16k,proto3" json:"tcp_stalls_16k,omitempty"`
+	Initiations        uint32      `protobuf:"varint,36,opt,name=initiations,proto3" json:"initiations,omitempty"`
+	Responses          uint32      `protobuf:"varint,37,opt,name=responses,proto3" json:"responses,omitempty"`
+	ResponsesUnmatched uint32      `protobuf:"varint,38,opt,name=responses_unmatched,json=responsesUnmatched,proto3" json:"responses_unmatched,omitempty"`
+	// TrustTunnel agents that list "trusttunnel-refusals/1" (agent.proto LinkCounters tunnel_*): the tunnel requests the engine
+	// refused after the credential had authenticated, by reason, counted on the inbound and never on a person or a device.
+	// tunnel_no_ipv4 and tunnel_blocked are ordinary traffic (an app that asks for an IPv6 address on a node without IPv6, one
+	// that asks for a private address); tunnel_conn_* and tunnel_timeout are a fault of the node only in numbers (a dead uplink or
+	// route makes every connect fail); tunnel_other_deadlines, tunnel_other_dial and tunnel_stream_* point at the node or at
+	// a credential that was just removed. unsupported names them for other protocols and for agents without the capability.
+	TunnelBlocked         uint32 `protobuf:"varint,39,opt,name=tunnel_blocked,json=tunnelBlocked,proto3" json:"tunnel_blocked,omitempty"`
+	TunnelNoIpv4          uint32 `protobuf:"varint,40,opt,name=tunnel_no_ipv4,json=tunnelNoIpv4,proto3" json:"tunnel_no_ipv4,omitempty"`
+	TunnelConnRefused     uint32 `protobuf:"varint,41,opt,name=tunnel_conn_refused,json=tunnelConnRefused,proto3" json:"tunnel_conn_refused,omitempty"`
+	TunnelConnUnreachable uint32 `protobuf:"varint,42,opt,name=tunnel_conn_unreachable,json=tunnelConnUnreachable,proto3" json:"tunnel_conn_unreachable,omitempty"`
+	TunnelConnDns         uint32 `protobuf:"varint,43,opt,name=tunnel_conn_dns,json=tunnelConnDns,proto3" json:"tunnel_conn_dns,omitempty"`
+	TunnelConnOther       uint32 `protobuf:"varint,44,opt,name=tunnel_conn_other,json=tunnelConnOther,proto3" json:"tunnel_conn_other,omitempty"`
+	TunnelTimeout         uint32 `protobuf:"varint,45,opt,name=tunnel_timeout,json=tunnelTimeout,proto3" json:"tunnel_timeout,omitempty"`
+	TunnelOtherDeadlines  uint32 `protobuf:"varint,46,opt,name=tunnel_other_deadlines,json=tunnelOtherDeadlines,proto3" json:"tunnel_other_deadlines,omitempty"`
+	TunnelOtherAuthority  uint32 `protobuf:"varint,47,opt,name=tunnel_other_authority,json=tunnelOtherAuthority,proto3" json:"tunnel_other_authority,omitempty"`
+	TunnelOtherIcmp       uint32 `protobuf:"varint,48,opt,name=tunnel_other_icmp,json=tunnelOtherIcmp,proto3" json:"tunnel_other_icmp,omitempty"`
+	TunnelOtherDial       uint32 `protobuf:"varint,49,opt,name=tunnel_other_dial,json=tunnelOtherDial,proto3" json:"tunnel_other_dial,omitempty"`
+	TunnelStreamClosed    uint32 `protobuf:"varint,50,opt,name=tunnel_stream_closed,json=tunnelStreamClosed,proto3" json:"tunnel_stream_closed,omitempty"`
+	TunnelStreamCredGone  uint32 `protobuf:"varint,51,opt,name=tunnel_stream_cred_gone,json=tunnelStreamCredGone,proto3" json:"tunnel_stream_cred_gone,omitempty"`
+	TunnelStreamConnLimit uint32 `protobuf:"varint,52,opt,name=tunnel_stream_conn_limit,json=tunnelStreamConnLimit,proto3" json:"tunnel_stream_conn_limit,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *InboundConnections) Reset() {
 	*x = InboundConnections{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[46]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3879,7 +5608,7 @@ func (x *InboundConnections) String() string {
 func (*InboundConnections) ProtoMessage() {}
 
 func (x *InboundConnections) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[46]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3892,7 +5621,7 @@ func (x *InboundConnections) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundConnections.ProtoReflect.Descriptor instead.
 func (*InboundConnections) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{46}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *InboundConnections) GetInboundId() string {
@@ -4084,6 +5813,181 @@ func (x *InboundConnections) GetPktsSent() uint64 {
 	return 0
 }
 
+func (x *InboundConnections) GetHsUnfinished() uint32 {
+	if x != nil {
+		return x.HsUnfinished
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTlsAlertsSent() uint32 {
+	if x != nil {
+		return x.TlsAlertsSent
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTlsAlertsRecv() uint32 {
+	if x != nil {
+		return x.TlsAlertsRecv
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTlsCertRefused() uint32 {
+	if x != nil {
+		return x.TlsCertRefused
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetRealityFallback() uint32 {
+	if x != nil {
+		return x.RealityFallback
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetAuthFailed() uint32 {
+	if x != nil {
+		return x.AuthFailed
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTcpStalls() uint32 {
+	if x != nil {
+		return x.TcpStalls
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTcpStalls_16K() uint32 {
+	if x != nil {
+		return x.TcpStalls_16K
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetInitiations() uint32 {
+	if x != nil {
+		return x.Initiations
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetResponses() uint32 {
+	if x != nil {
+		return x.Responses
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetResponsesUnmatched() uint32 {
+	if x != nil {
+		return x.ResponsesUnmatched
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelBlocked() uint32 {
+	if x != nil {
+		return x.TunnelBlocked
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelNoIpv4() uint32 {
+	if x != nil {
+		return x.TunnelNoIpv4
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelConnRefused() uint32 {
+	if x != nil {
+		return x.TunnelConnRefused
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelConnUnreachable() uint32 {
+	if x != nil {
+		return x.TunnelConnUnreachable
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelConnDns() uint32 {
+	if x != nil {
+		return x.TunnelConnDns
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelConnOther() uint32 {
+	if x != nil {
+		return x.TunnelConnOther
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelTimeout() uint32 {
+	if x != nil {
+		return x.TunnelTimeout
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelOtherDeadlines() uint32 {
+	if x != nil {
+		return x.TunnelOtherDeadlines
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelOtherAuthority() uint32 {
+	if x != nil {
+		return x.TunnelOtherAuthority
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelOtherIcmp() uint32 {
+	if x != nil {
+		return x.TunnelOtherIcmp
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelOtherDial() uint32 {
+	if x != nil {
+		return x.TunnelOtherDial
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelStreamClosed() uint32 {
+	if x != nil {
+		return x.TunnelStreamClosed
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelStreamCredGone() uint32 {
+	if x != nil {
+		return x.TunnelStreamCredGone
+	}
+	return 0
+}
+
+func (x *InboundConnections) GetTunnelStreamConnLimit() uint32 {
+	if x != nil {
+		return x.TunnelStreamConnLimit
+	}
+	return 0
+}
+
 type ClientConnections struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// As the device reported it ("Happ/6.1.0"); "" unknown.
@@ -4105,7 +6009,7 @@ type ClientConnections struct {
 
 func (x *ClientConnections) Reset() {
 	*x = ClientConnections{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[47]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4117,7 +6021,7 @@ func (x *ClientConnections) String() string {
 func (*ClientConnections) ProtoMessage() {}
 
 func (x *ClientConnections) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[47]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4130,7 +6034,7 @@ func (x *ClientConnections) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientConnections.ProtoReflect.Descriptor instead.
 func (*ClientConnections) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{47}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ClientConnections) GetClient() string {
@@ -4233,7 +6137,7 @@ type AwgPackets struct {
 
 func (x *AwgPackets) Reset() {
 	*x = AwgPackets{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[48]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4245,7 +6149,7 @@ func (x *AwgPackets) String() string {
 func (*AwgPackets) ProtoMessage() {}
 
 func (x *AwgPackets) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[48]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4258,7 +6162,7 @@ func (x *AwgPackets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AwgPackets.ProtoReflect.Descriptor instead.
 func (*AwgPackets) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{48}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *AwgPackets) GetUdpRxPackets() uint64 {
@@ -4303,7 +6207,7 @@ type GetNodeConnectionsResponse struct {
 
 func (x *GetNodeConnectionsResponse) Reset() {
 	*x = GetNodeConnectionsResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[49]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4315,7 +6219,7 @@ func (x *GetNodeConnectionsResponse) String() string {
 func (*GetNodeConnectionsResponse) ProtoMessage() {}
 
 func (x *GetNodeConnectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[49]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4328,7 +6232,7 @@ func (x *GetNodeConnectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeConnectionsResponse.ProtoReflect.Descriptor instead.
 func (*GetNodeConnectionsResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{49}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *GetNodeConnectionsResponse) GetSupported() bool {
@@ -4374,7 +6278,7 @@ type StreamLogsRequest struct {
 
 func (x *StreamLogsRequest) Reset() {
 	*x = StreamLogsRequest{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[50]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4386,7 +6290,7 @@ func (x *StreamLogsRequest) String() string {
 func (*StreamLogsRequest) ProtoMessage() {}
 
 func (x *StreamLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[50]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4399,7 +6303,7 @@ func (x *StreamLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamLogsRequest.ProtoReflect.Descriptor instead.
 func (*StreamLogsRequest) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{50}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *StreamLogsRequest) GetNodeId() string {
@@ -4449,7 +6353,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[51]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4461,7 +6365,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[51]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4474,7 +6378,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{51}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *LogLine) GetTimeUnixMs() int64 {
@@ -4517,7 +6421,7 @@ type StreamLogsResponse struct {
 
 func (x *StreamLogsResponse) Reset() {
 	*x = StreamLogsResponse{}
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[52]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4529,7 +6433,7 @@ func (x *StreamLogsResponse) String() string {
 func (*StreamLogsResponse) ProtoMessage() {}
 
 func (x *StreamLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mistgate_admin_v1_node_proto_msgTypes[52]
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4542,7 +6446,7 @@ func (x *StreamLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamLogsResponse.ProtoReflect.Descriptor instead.
 func (*StreamLogsResponse) Descriptor() ([]byte, []int) {
-	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{52}
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *StreamLogsResponse) GetLines() []*LogLine {
@@ -4573,11 +6477,1109 @@ func (x *StreamLogsResponse) GetError() string {
 	return ""
 }
 
+type GetNodeRuntimeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "" = every node that is not retired.
+	NodeId        string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetNodeRuntimeRequest) Reset() {
+	*x = GetNodeRuntimeRequest{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNodeRuntimeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNodeRuntimeRequest) ProtoMessage() {}
+
+func (x *GetNodeRuntimeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNodeRuntimeRequest.ProtoReflect.Descriptor instead.
+func (*GetNodeRuntimeRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *GetNodeRuntimeRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+// One inbound of the node: the panel's side and the node's last report. "Applied" means the node confirmed it in an apply
+// result; an inbound the panel no longer wants (enabled = false) that still has an applied spec hash and a running state is
+// what an orphan looks like: the panel took it out of the desired state and the node has not confirmed it stopped. Compare
+// live_state too: a node that still lists a not-enabled inbound as active runs something the panel does not want.
+type InboundRuntime struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	InboundId   string                 `protobuf:"bytes,1,opt,name=inbound_id,json=inboundId,proto3" json:"inbound_id,omitempty"`
+	ProfileName string                 `protobuf:"bytes,2,opt,name=profile_name,json=profileName,proto3" json:"profile_name,omitempty"`
+	Protocol    string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// The panel's desired state: true = in the desired state sent to the node.
+	Enabled bool `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// Goes into the spec sent to the node; bumped with the profile version and overrides.
+	SpecVersion int64 `protobuf:"varint,5,opt,name=spec_version,json=specVersion,proto3" json:"spec_version,omitempty"`
+	// The first 12 characters of the spec hash the node reported for the inbound; "" = it never reported one.
+	AppliedSpecHash string `protobuf:"bytes,6,opt,name=applied_spec_hash,json=appliedSpecHash,proto3" json:"applied_spec_hash,omitempty"`
+	// The panel's stored state of it, from the node's last apply result: "active" (running), "failed", "pending" (not confirmed
+	// running yet) or "disabled" (the panel took it out of the desired state and recorded it as stopped).
+	AppliedState string `protobuf:"bytes,7,opt,name=applied_state,json=appliedState,proto3" json:"applied_state,omitempty"`
+	// The node's last error for it, cut short; "" = none.
+	LastError string `protobuf:"bytes,8,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	// Certificate expiry of what the inbound serves (0 = none or not reported). The pin is never returned.
+	CertNotAfterUnix int64 `protobuf:"varint,9,opt,name=cert_not_after_unix,json=certNotAfterUnix,proto3" json:"cert_not_after_unix,omitempty"`
+	// What the node's latest stats batch (every 10 s) says this inbound is doing: "active", "failed" or "pending" (starting or
+	// stopped); "" = the node did not list it (not connected, or the node does not run it).
+	LiveState     string `protobuf:"bytes,10,opt,name=live_state,json=liveState,proto3" json:"live_state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InboundRuntime) Reset() {
+	*x = InboundRuntime{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InboundRuntime) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InboundRuntime) ProtoMessage() {}
+
+func (x *InboundRuntime) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InboundRuntime.ProtoReflect.Descriptor instead.
+func (*InboundRuntime) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *InboundRuntime) GetInboundId() string {
+	if x != nil {
+		return x.InboundId
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetProfileName() string {
+	if x != nil {
+		return x.ProfileName
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *InboundRuntime) GetSpecVersion() int64 {
+	if x != nil {
+		return x.SpecVersion
+	}
+	return 0
+}
+
+func (x *InboundRuntime) GetAppliedSpecHash() string {
+	if x != nil {
+		return x.AppliedSpecHash
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetAppliedState() string {
+	if x != nil {
+		return x.AppliedState
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
+func (x *InboundRuntime) GetCertNotAfterUnix() int64 {
+	if x != nil {
+		return x.CertNotAfterUnix
+	}
+	return 0
+}
+
+func (x *InboundRuntime) GetLiveState() string {
+	if x != nil {
+		return x.LiveState
+	}
+	return ""
+}
+
+type NodeRuntime struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	NodeId   string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeName string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	// "pending" or "active" (retired nodes are not listed).
+	State           string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Connected       bool   `protobuf:"varint,4,opt,name=connected,proto3" json:"connected,omitempty"`
+	DesiredRevision uint64 `protobuf:"varint,5,opt,name=desired_revision,json=desiredRevision,proto3" json:"desired_revision,omitempty"`
+	// The first 12 characters of the hash of the desired state; "" = nothing was computed yet.
+	DesiredHash     string `protobuf:"bytes,6,opt,name=desired_hash,json=desiredHash,proto3" json:"desired_hash,omitempty"`
+	AppliedRevision uint64 `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
+	AppliedHash     string `protobuf:"bytes,8,opt,name=applied_hash,json=appliedHash,proto3" json:"applied_hash,omitempty"`
+	// The desired and applied hashes are equal, non-empty, and the node is not drifting.
+	InSync bool `protobuf:"varint,9,opt,name=in_sync,json=inSync,proto3" json:"in_sync,omitempty"`
+	// The node applied a state other than the one sent, twice in a row; since when (0 = no drift).
+	Drift          bool  `protobuf:"varint,10,opt,name=drift,proto3" json:"drift,omitempty"`
+	DriftSinceUnix int64 `protobuf:"varint,11,opt,name=drift_since_unix,json=driftSinceUnix,proto3" json:"drift_since_unix,omitempty"`
+	// When the node last reported an apply result or a Hello that matched (0 = never since this feature) and how it ended:
+	// "applied", "partial" or "in_sync".
+	LastApplyUnix   int64             `protobuf:"varint,12,opt,name=last_apply_unix,json=lastApplyUnix,proto3" json:"last_apply_unix,omitempty"`
+	LastApplyStatus string            `protobuf:"bytes,13,opt,name=last_apply_status,json=lastApplyStatus,proto3" json:"last_apply_status,omitempty"`
+	LastApplyMs     uint32            `protobuf:"varint,14,opt,name=last_apply_ms,json=lastApplyMs,proto3" json:"last_apply_ms,omitempty"`
+	Inbounds        []*InboundRuntime `protobuf:"bytes,15,rep,name=inbounds,proto3" json:"inbounds,omitempty"`
+	// Inbound ids the node's latest stats batch lists as running or starting that the panel has no inbound row for at all: a
+	// node running something the panel does not know. Empty for a node that is not connected.
+	UnknownRunningInboundIds []string `protobuf:"bytes,16,rep,name=unknown_running_inbound_ids,json=unknownRunningInboundIds,proto3" json:"unknown_running_inbound_ids,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *NodeRuntime) Reset() {
+	*x = NodeRuntime{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeRuntime) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeRuntime) ProtoMessage() {}
+
+func (x *NodeRuntime) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeRuntime.ProtoReflect.Descriptor instead.
+func (*NodeRuntime) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *NodeRuntime) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
+func (x *NodeRuntime) GetDesiredRevision() uint64 {
+	if x != nil {
+		return x.DesiredRevision
+	}
+	return 0
+}
+
+func (x *NodeRuntime) GetDesiredHash() string {
+	if x != nil {
+		return x.DesiredHash
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetAppliedRevision() uint64 {
+	if x != nil {
+		return x.AppliedRevision
+	}
+	return 0
+}
+
+func (x *NodeRuntime) GetAppliedHash() string {
+	if x != nil {
+		return x.AppliedHash
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetInSync() bool {
+	if x != nil {
+		return x.InSync
+	}
+	return false
+}
+
+func (x *NodeRuntime) GetDrift() bool {
+	if x != nil {
+		return x.Drift
+	}
+	return false
+}
+
+func (x *NodeRuntime) GetDriftSinceUnix() int64 {
+	if x != nil {
+		return x.DriftSinceUnix
+	}
+	return 0
+}
+
+func (x *NodeRuntime) GetLastApplyUnix() int64 {
+	if x != nil {
+		return x.LastApplyUnix
+	}
+	return 0
+}
+
+func (x *NodeRuntime) GetLastApplyStatus() string {
+	if x != nil {
+		return x.LastApplyStatus
+	}
+	return ""
+}
+
+func (x *NodeRuntime) GetLastApplyMs() uint32 {
+	if x != nil {
+		return x.LastApplyMs
+	}
+	return 0
+}
+
+func (x *NodeRuntime) GetInbounds() []*InboundRuntime {
+	if x != nil {
+		return x.Inbounds
+	}
+	return nil
+}
+
+func (x *NodeRuntime) GetUnknownRunningInboundIds() []string {
+	if x != nil {
+		return x.UnknownRunningInboundIds
+	}
+	return nil
+}
+
+type GetNodeRuntimeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NowUnix       int64                  `protobuf:"varint,1,opt,name=now_unix,json=nowUnix,proto3" json:"now_unix,omitempty"`
+	Nodes         []*NodeRuntime         `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetNodeRuntimeResponse) Reset() {
+	*x = GetNodeRuntimeResponse{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNodeRuntimeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNodeRuntimeResponse) ProtoMessage() {}
+
+func (x *GetNodeRuntimeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNodeRuntimeResponse.ProtoReflect.Descriptor instead.
+func (*GetNodeRuntimeResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *GetNodeRuntimeResponse) GetNowUnix() int64 {
+	if x != nil {
+		return x.NowUnix
+	}
+	return 0
+}
+
+func (x *GetNodeRuntimeResponse) GetNodes() []*NodeRuntime {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+type GetNodeHostHistoryRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Hours back from now, 1 to 720. 0 means 24; more is cut to 720.
+	Hours         uint32 `protobuf:"varint,2,opt,name=hours,proto3" json:"hours,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetNodeHostHistoryRequest) Reset() {
+	*x = GetNodeHostHistoryRequest{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNodeHostHistoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNodeHostHistoryRequest) ProtoMessage() {}
+
+func (x *GetNodeHostHistoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNodeHostHistoryRequest.ProtoReflect.Descriptor instead.
+func (*GetNodeHostHistoryRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *GetNodeHostHistoryRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *GetNodeHostHistoryRequest) GetHours() uint32 {
+	if x != nil {
+		return x.Hours
+	}
+	return 0
+}
+
+// One hour of host load. Means are over the hour's stats batches (one per 10 s); peaks are the highest batch.
+type HostHour struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	HourStartUnix   int64                  `protobuf:"varint,1,opt,name=hour_start_unix,json=hourStartUnix,proto3" json:"hour_start_unix,omitempty"`
+	Samples         uint32                 `protobuf:"varint,2,opt,name=samples,proto3" json:"samples,omitempty"`
+	CpuAvgPct       float32                `protobuf:"fixed32,3,opt,name=cpu_avg_pct,json=cpuAvgPct,proto3" json:"cpu_avg_pct,omitempty"`
+	CpuMaxPct       float32                `protobuf:"fixed32,4,opt,name=cpu_max_pct,json=cpuMaxPct,proto3" json:"cpu_max_pct,omitempty"`
+	SoftirqMaxPct   float32                `protobuf:"fixed32,5,opt,name=softirq_max_pct,json=softirqMaxPct,proto3" json:"softirq_max_pct,omitempty"`
+	Load1Max        float32                `protobuf:"fixed32,6,opt,name=load1_max,json=load1Max,proto3" json:"load1_max,omitempty"`
+	RamUsedMaxBytes uint64                 `protobuf:"varint,7,opt,name=ram_used_max_bytes,json=ramUsedMaxBytes,proto3" json:"ram_used_max_bytes,omitempty"`
+	RamTotalBytes   uint64                 `protobuf:"varint,8,opt,name=ram_total_bytes,json=ramTotalBytes,proto3" json:"ram_total_bytes,omitempty"`
+	RxAvgBps        uint64                 `protobuf:"varint,9,opt,name=rx_avg_bps,json=rxAvgBps,proto3" json:"rx_avg_bps,omitempty"`
+	RxMaxBps        uint64                 `protobuf:"varint,10,opt,name=rx_max_bps,json=rxMaxBps,proto3" json:"rx_max_bps,omitempty"`
+	TxAvgBps        uint64                 `protobuf:"varint,11,opt,name=tx_avg_bps,json=txAvgBps,proto3" json:"tx_avg_bps,omitempty"`
+	TxMaxBps        uint64                 `protobuf:"varint,12,opt,name=tx_max_bps,json=txMaxBps,proto3" json:"tx_max_bps,omitempty"`
+	SessionsMax     uint32                 `protobuf:"varint,13,opt,name=sessions_max,json=sessionsMax,proto3" json:"sessions_max,omitempty"`
+	// Mean people online over the hour's samples.
+	SessionsAvg float32 `protobuf:"fixed32,14,opt,name=sessions_avg,json=sessionsAvg,proto3" json:"sessions_avg,omitempty"`
+	// How many of the hour's samples carried the resource fields below (agents that send HostMetrics.agent). 0 = none did, and
+	// the fields are not known rather than zero.
+	ExtSamples       uint32  `protobuf:"varint,15,opt,name=ext_samples,json=extSamples,proto3" json:"ext_samples,omitempty"`
+	StealAvgPct      float32 `protobuf:"fixed32,16,opt,name=steal_avg_pct,json=stealAvgPct,proto3" json:"steal_avg_pct,omitempty"`
+	StealMaxPct      float32 `protobuf:"fixed32,17,opt,name=steal_max_pct,json=stealMaxPct,proto3" json:"steal_max_pct,omitempty"`
+	IowaitMaxPct     float32 `protobuf:"fixed32,18,opt,name=iowait_max_pct,json=iowaitMaxPct,proto3" json:"iowait_max_pct,omitempty"`
+	SwapUsedMaxBytes uint64  `protobuf:"varint,19,opt,name=swap_used_max_bytes,json=swapUsedMaxBytes,proto3" json:"swap_used_max_bytes,omitempty"`
+	// Peak connection-tracking entries and the latest limit.
+	ConntrackMax   uint64 `protobuf:"varint,20,opt,name=conntrack_max,json=conntrackMax,proto3" json:"conntrack_max,omitempty"`
+	ConntrackLimit uint64 `protobuf:"varint,21,opt,name=conntrack_limit,json=conntrackLimit,proto3" json:"conntrack_limit,omitempty"`
+	TcpSocketsMax  uint32 `protobuf:"varint,22,opt,name=tcp_sockets_max,json=tcpSocketsMax,proto3" json:"tcp_sockets_max,omitempty"`
+	// The latest link speed of the main NIC the agent reported; 0 = not known.
+	NicSpeedMbps uint32 `protobuf:"varint,23,opt,name=nic_speed_mbps,json=nicSpeedMbps,proto3" json:"nic_speed_mbps,omitempty"`
+	// The agent process: mean and peak CPU in percent of the machine, peak resident memory.
+	AgentCpuAvgPct   float32 `protobuf:"fixed32,24,opt,name=agent_cpu_avg_pct,json=agentCpuAvgPct,proto3" json:"agent_cpu_avg_pct,omitempty"`
+	AgentCpuMaxPct   float32 `protobuf:"fixed32,25,opt,name=agent_cpu_max_pct,json=agentCpuMaxPct,proto3" json:"agent_cpu_max_pct,omitempty"`
+	AgentRssMaxBytes uint64  `protobuf:"varint,26,opt,name=agent_rss_max_bytes,json=agentRssMaxBytes,proto3" json:"agent_rss_max_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HostHour) Reset() {
+	*x = HostHour{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostHour) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostHour) ProtoMessage() {}
+
+func (x *HostHour) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostHour.ProtoReflect.Descriptor instead.
+func (*HostHour) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *HostHour) GetHourStartUnix() int64 {
+	if x != nil {
+		return x.HourStartUnix
+	}
+	return 0
+}
+
+func (x *HostHour) GetSamples() uint32 {
+	if x != nil {
+		return x.Samples
+	}
+	return 0
+}
+
+func (x *HostHour) GetCpuAvgPct() float32 {
+	if x != nil {
+		return x.CpuAvgPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetCpuMaxPct() float32 {
+	if x != nil {
+		return x.CpuMaxPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetSoftirqMaxPct() float32 {
+	if x != nil {
+		return x.SoftirqMaxPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetLoad1Max() float32 {
+	if x != nil {
+		return x.Load1Max
+	}
+	return 0
+}
+
+func (x *HostHour) GetRamUsedMaxBytes() uint64 {
+	if x != nil {
+		return x.RamUsedMaxBytes
+	}
+	return 0
+}
+
+func (x *HostHour) GetRamTotalBytes() uint64 {
+	if x != nil {
+		return x.RamTotalBytes
+	}
+	return 0
+}
+
+func (x *HostHour) GetRxAvgBps() uint64 {
+	if x != nil {
+		return x.RxAvgBps
+	}
+	return 0
+}
+
+func (x *HostHour) GetRxMaxBps() uint64 {
+	if x != nil {
+		return x.RxMaxBps
+	}
+	return 0
+}
+
+func (x *HostHour) GetTxAvgBps() uint64 {
+	if x != nil {
+		return x.TxAvgBps
+	}
+	return 0
+}
+
+func (x *HostHour) GetTxMaxBps() uint64 {
+	if x != nil {
+		return x.TxMaxBps
+	}
+	return 0
+}
+
+func (x *HostHour) GetSessionsMax() uint32 {
+	if x != nil {
+		return x.SessionsMax
+	}
+	return 0
+}
+
+func (x *HostHour) GetSessionsAvg() float32 {
+	if x != nil {
+		return x.SessionsAvg
+	}
+	return 0
+}
+
+func (x *HostHour) GetExtSamples() uint32 {
+	if x != nil {
+		return x.ExtSamples
+	}
+	return 0
+}
+
+func (x *HostHour) GetStealAvgPct() float32 {
+	if x != nil {
+		return x.StealAvgPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetStealMaxPct() float32 {
+	if x != nil {
+		return x.StealMaxPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetIowaitMaxPct() float32 {
+	if x != nil {
+		return x.IowaitMaxPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetSwapUsedMaxBytes() uint64 {
+	if x != nil {
+		return x.SwapUsedMaxBytes
+	}
+	return 0
+}
+
+func (x *HostHour) GetConntrackMax() uint64 {
+	if x != nil {
+		return x.ConntrackMax
+	}
+	return 0
+}
+
+func (x *HostHour) GetConntrackLimit() uint64 {
+	if x != nil {
+		return x.ConntrackLimit
+	}
+	return 0
+}
+
+func (x *HostHour) GetTcpSocketsMax() uint32 {
+	if x != nil {
+		return x.TcpSocketsMax
+	}
+	return 0
+}
+
+func (x *HostHour) GetNicSpeedMbps() uint32 {
+	if x != nil {
+		return x.NicSpeedMbps
+	}
+	return 0
+}
+
+func (x *HostHour) GetAgentCpuAvgPct() float32 {
+	if x != nil {
+		return x.AgentCpuAvgPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetAgentCpuMaxPct() float32 {
+	if x != nil {
+		return x.AgentCpuMaxPct
+	}
+	return 0
+}
+
+func (x *HostHour) GetAgentRssMaxBytes() uint64 {
+	if x != nil {
+		return x.AgentRssMaxBytes
+	}
+	return 0
+}
+
+type GetNodeHostHistoryResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	NodeId    string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeName  string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	SinceUnix int64                  `protobuf:"varint,3,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
+	NowUnix   int64                  `protobuf:"varint,4,opt,name=now_unix,json=nowUnix,proto3" json:"now_unix,omitempty"`
+	// Oldest first; an hour without a sample is absent.
+	Hours         []*HostHour `protobuf:"bytes,5,rep,name=hours,proto3" json:"hours,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetNodeHostHistoryResponse) Reset() {
+	*x = GetNodeHostHistoryResponse{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetNodeHostHistoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetNodeHostHistoryResponse) ProtoMessage() {}
+
+func (x *GetNodeHostHistoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetNodeHostHistoryResponse.ProtoReflect.Descriptor instead.
+func (*GetNodeHostHistoryResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *GetNodeHostHistoryResponse) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *GetNodeHostHistoryResponse) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *GetNodeHostHistoryResponse) GetSinceUnix() int64 {
+	if x != nil {
+		return x.SinceUnix
+	}
+	return 0
+}
+
+func (x *GetNodeHostHistoryResponse) GetNowUnix() int64 {
+	if x != nil {
+		return x.NowUnix
+	}
+	return 0
+}
+
+func (x *GetNodeHostHistoryResponse) GetHours() []*HostHour {
+	if x != nil {
+		return x.Hours
+	}
+	return nil
+}
+
+type GetPathLossRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only paths checked in the last hours, 1 to 720. 0 means 24 (the alert's own window is 30).
+	Hours         uint32 `protobuf:"varint,1,opt,name=hours,proto3" json:"hours,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPathLossRequest) Reset() {
+	*x = GetPathLossRequest{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPathLossRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPathLossRequest) ProtoMessage() {}
+
+func (x *GetPathLossRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPathLossRequest.ProtoReflect.Descriptor instead.
+func (*GetPathLossRequest) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *GetPathLossRequest) GetHours() uint32 {
+	if x != nil {
+		return x.Hours
+	}
+	return 0
+}
+
+// One lossy path: packets of the sender did not arrive at the target while another sender's did.
+type PathLossRow struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	FromNodeId string                 `protobuf:"bytes,1,opt,name=from_node_id,json=fromNodeId,proto3" json:"from_node_id,omitempty"`
+	FromName   string                 `protobuf:"bytes,2,opt,name=from_name,json=fromName,proto3" json:"from_name,omitempty"`
+	ToNodeId   string                 `protobuf:"bytes,3,opt,name=to_node_id,json=toNodeId,proto3" json:"to_node_id,omitempty"`
+	ToName     string                 `protobuf:"bytes,4,opt,name=to_name,json=toName,proto3" json:"to_name,omitempty"`
+	// The UDP ports of the run, comma separated.
+	Ports string `protobuf:"bytes,5,opt,name=ports,proto3" json:"ports,omitempty"`
+	Sent  uint32 `protobuf:"varint,6,opt,name=sent,proto3" json:"sent,omitempty"`
+	Got   uint32 `protobuf:"varint,7,opt,name=got,proto3" json:"got,omitempty"`
+	// 100 * (sent - got) / sent.
+	LossPct float32 `protobuf:"fixed32,8,opt,name=loss_pct,json=lossPct,proto3" json:"loss_pct,omitempty"`
+	// The second sender that got packets through to the same target, and how many.
+	OtherName string `protobuf:"bytes,9,opt,name=other_name,json=otherName,proto3" json:"other_name,omitempty"`
+	OtherGot  uint32 `protobuf:"varint,10,opt,name=other_got,json=otherGot,proto3" json:"other_got,omitempty"`
+	// Ports the sender delivered whole while the lost ones got nothing: a filter on the way, not a lossy line. "" = none.
+	OpenPorts     string `protobuf:"bytes,11,opt,name=open_ports,json=openPorts,proto3" json:"open_ports,omitempty"`
+	CheckedUnix   int64  `protobuf:"varint,12,opt,name=checked_unix,json=checkedUnix,proto3" json:"checked_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PathLossRow) Reset() {
+	*x = PathLossRow{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PathLossRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PathLossRow) ProtoMessage() {}
+
+func (x *PathLossRow) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PathLossRow.ProtoReflect.Descriptor instead.
+func (*PathLossRow) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *PathLossRow) GetFromNodeId() string {
+	if x != nil {
+		return x.FromNodeId
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetFromName() string {
+	if x != nil {
+		return x.FromName
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetToNodeId() string {
+	if x != nil {
+		return x.ToNodeId
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetToName() string {
+	if x != nil {
+		return x.ToName
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetPorts() string {
+	if x != nil {
+		return x.Ports
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetSent() uint32 {
+	if x != nil {
+		return x.Sent
+	}
+	return 0
+}
+
+func (x *PathLossRow) GetGot() uint32 {
+	if x != nil {
+		return x.Got
+	}
+	return 0
+}
+
+func (x *PathLossRow) GetLossPct() float32 {
+	if x != nil {
+		return x.LossPct
+	}
+	return 0
+}
+
+func (x *PathLossRow) GetOtherName() string {
+	if x != nil {
+		return x.OtherName
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetOtherGot() uint32 {
+	if x != nil {
+		return x.OtherGot
+	}
+	return 0
+}
+
+func (x *PathLossRow) GetOpenPorts() string {
+	if x != nil {
+		return x.OpenPorts
+	}
+	return ""
+}
+
+func (x *PathLossRow) GetCheckedUnix() int64 {
+	if x != nil {
+		return x.CheckedUnix
+	}
+	return 0
+}
+
+// Per target: how many senders lose packets on the way to it. One sender: the path of that sender. Several: look at the target.
+type PathLossTarget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	LossySenders  uint32                 `protobuf:"varint,3,opt,name=lossy_senders,json=lossySenders,proto3" json:"lossy_senders,omitempty"`
+	WorstLossPct  float32                `protobuf:"fixed32,4,opt,name=worst_loss_pct,json=worstLossPct,proto3" json:"worst_loss_pct,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PathLossTarget) Reset() {
+	*x = PathLossTarget{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PathLossTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PathLossTarget) ProtoMessage() {}
+
+func (x *PathLossTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PathLossTarget.ProtoReflect.Descriptor instead.
+func (*PathLossTarget) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *PathLossTarget) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *PathLossTarget) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PathLossTarget) GetLossySenders() uint32 {
+	if x != nil {
+		return x.LossySenders
+	}
+	return 0
+}
+
+func (x *PathLossTarget) GetWorstLossPct() float32 {
+	if x != nil {
+		return x.WorstLossPct
+	}
+	return 0
+}
+
+type GetPathLossResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SinceUnix     int64                  `protobuf:"varint,1,opt,name=since_unix,json=sinceUnix,proto3" json:"since_unix,omitempty"`
+	NowUnix       int64                  `protobuf:"varint,2,opt,name=now_unix,json=nowUnix,proto3" json:"now_unix,omitempty"`
+	Rows          []*PathLossRow         `protobuf:"bytes,3,rep,name=rows,proto3" json:"rows,omitempty"`
+	Targets       []*PathLossTarget      `protobuf:"bytes,4,rep,name=targets,proto3" json:"targets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPathLossResponse) Reset() {
+	*x = GetPathLossResponse{}
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPathLossResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPathLossResponse) ProtoMessage() {}
+
+func (x *GetPathLossResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mistgate_admin_v1_node_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPathLossResponse.ProtoReflect.Descriptor instead.
+func (*GetPathLossResponse) Descriptor() ([]byte, []int) {
+	return file_mistgate_admin_v1_node_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *GetPathLossResponse) GetSinceUnix() int64 {
+	if x != nil {
+		return x.SinceUnix
+	}
+	return 0
+}
+
+func (x *GetPathLossResponse) GetNowUnix() int64 {
+	if x != nil {
+		return x.NowUnix
+	}
+	return 0
+}
+
+func (x *GetPathLossResponse) GetRows() []*PathLossRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *GetPathLossResponse) GetTargets() []*PathLossTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
 var File_mistgate_admin_v1_node_proto protoreflect.FileDescriptor
 
 const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmistgate/admin/v1/node.proto\x12\x11mistgate.admin.v1\x1a\x1emistgate/admin/v1/common.proto\x1a\x1dmistgate/admin/v1/fleet.proto\"\xad\v\n" +
+	"\x1cmistgate/admin/v1/node.proto\x12\x11mistgate.admin.v1\x1a\x1emistgate/admin/v1/common.proto\x1a\x1dmistgate/admin/v1/fleet.proto\"\xc7\x0e\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
@@ -4619,7 +7621,27 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\x10decoy_agent_mode\x18  \x01(\tR\x0edecoyAgentMode\x12,\n" +
 	"\x12decoy_agent_sha256\x18! \x01(\tR\x10decoyAgentSha256\x129\n" +
 	"\x19user_rate_limit_supported\x18\" \x01(\bR\x16userRateLimitSupported\x12/\n" +
-	"\x04ipv6\x18# \x01(\v2\x1b.mistgate.admin.v1.NodeIpv6R\x04ipv6\"\x8d\x02\n" +
+	"\x04ipv6\x18# \x01(\v2\x1b.mistgate.admin.v1.NodeIpv6R\x04ipv6\x12\x14\n" +
+	"\x05notes\x18$ \x01(\tR\x05notes\x12!\n" +
+	"\fpublic_label\x18% \x01(\tR\vpublicLabel\x12\x1f\n" +
+	"\vlink_sealed\x18& \x01(\bR\n" +
+	"linkSealed\x12.\n" +
+	"\x11relay_today_bytes\x18' \x01(\x04B\x020\x02R\x0frelayTodayBytes\x12\x1f\n" +
+	"\vbridge_port\x18( \x01(\rR\n" +
+	"bridgePort\x12,\n" +
+	"\x12bridge_port_reason\x18) \x01(\tR\x10bridgePortReason\x123\n" +
+	"\x16bridge_port_profile_id\x18* \x01(\tR\x13bridgePortProfileId\x12'\n" +
+	"\x10link_via_node_id\x18+ \x01(\tR\rlinkViaNodeId\x12\"\n" +
+	"\rdecoy_site_id\x18, \x01(\tR\vdecoySiteId\x12=\n" +
+	"\asharing\x18- \x01(\v2#.mistgate.admin.v1.NodeShareSummaryR\asharing\"\xab\x02\n" +
+	"\x10NodeShareSummary\x124\n" +
+	"\x04mode\x18\x01 \x01(\x0e2 .mistgate.admin.v1.NodeShareModeR\x04mode\x12)\n" +
+	"\x10groups_receiving\x18\x02 \x01(\rR\x0fgroupsReceiving\x12!\n" +
+	"\fgroups_total\x18\x03 \x01(\rR\vgroupsTotal\x12%\n" +
+	"\fchanged_unix\x18\x04 \x01(\x03B\x020\x02R\vchangedUnix\x12\x12\n" +
+	"\x04idle\x18\x05 \x01(\bR\x04idle\x12)\n" +
+	"\x10people_receiving\x18\x06 \x01(\rR\x0fpeopleReceiving\x12-\n" +
+	"\x13people_held_by_list\x18\a \x01(\rR\x10peopleHeldByList\"\x8d\x02\n" +
 	"\bNodeIpv6\x12\x14\n" +
 	"\x05entry\x18\x01 \x01(\tR\x05entry\x12'\n" +
 	"\x0fentry_supported\x18\x02 \x01(\bR\x0eentrySupported\x12-\n" +
@@ -4642,12 +7664,17 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"reasonCode\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\";\n" +
 	"\x10ListNodesRequest\x12'\n" +
-	"\x0finclude_retired\x18\x01 \x01(\bR\x0eincludeRetired\"x\n" +
+	"\x0finclude_retired\x18\x01 \x01(\bR\x0eincludeRetired\"\xa2\x01\n" +
 	"\x11ListNodesResponse\x12-\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x17.mistgate.admin.v1.NodeR\x05nodes\x124\n" +
-	"\x16expected_agent_version\x18\x02 \x01(\tR\x14expectedAgentVersion\")\n" +
+	"\x16expected_agent_version\x18\x02 \x01(\tR\x14expectedAgentVersion\x12(\n" +
+	"\x10saved_node_order\x18\x03 \x03(\tR\x0esavedNodeOrder\"\\\n" +
+	"\x13SetNodeOrderRequest\x12\x19\n" +
+	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\x12*\n" +
+	"\x11previous_node_ids\x18\x02 \x03(\tR\x0fpreviousNodeIds\"\x16\n" +
+	"\x14SetNodeOrderResponse\")\n" +
 	"\x0eGetNodeRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xee\x02\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xf9\x05\n" +
 	"\vNodeMetrics\x12\x17\n" +
 	"\acpu_pct\x18\x01 \x01(\x02R\x06cpuPct\x12\x1f\n" +
 	"\vsoftirq_pct\x18\x02 \x01(\x02R\n" +
@@ -4662,7 +7689,31 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"net_tx_bps\x18\t \x01(\x04B\x020\x02R\bnetTxBps\x12\x1b\n" +
 	"\aat_unix\x18\n" +
-	" \x01(\x03B\x020\x02R\x06atUnix\"\xc4\x02\n" +
+	" \x01(\x03B\x020\x02R\x06atUnix\x12\x1b\n" +
+	"\tsteal_pct\x18\v \x01(\x02R\bstealPct\x12\x1d\n" +
+	"\n" +
+	"iowait_pct\x18\f \x01(\x02R\tiowaitPct\x12*\n" +
+	"\x0fswap_used_bytes\x18\r \x01(\x04B\x020\x02R\rswapUsedBytes\x12,\n" +
+	"\x10swap_total_bytes\x18\x0e \x01(\x04B\x020\x02R\x0eswapTotalBytes\x12+\n" +
+	"\x0fconntrack_count\x18\x0f \x01(\x04B\x020\x02R\x0econntrackCount\x12'\n" +
+	"\rconntrack_max\x18\x10 \x01(\x04B\x020\x02R\fconntrackMax\x12\x1f\n" +
+	"\vtcp_sockets\x18\x11 \x01(\rR\n" +
+	"tcpSockets\x12\x1f\n" +
+	"\vudp_sockets\x18\x12 \x01(\rR\n" +
+	"udpSockets\x12$\n" +
+	"\x0enic_speed_mbps\x18\x13 \x01(\rR\fnicSpeedMbps\x125\n" +
+	"\x05agent\x18\x14 \x01(\v2\x1f.mistgate.admin.v1.ProcessUsageR\x05agent\"\x8a\x02\n" +
+	"\fProcessUsage\x12\x17\n" +
+	"\acpu_pct\x18\x01 \x01(\x02R\x06cpuPct\x12\x1f\n" +
+	"\trss_bytes\x18\x02 \x01(\x04B\x020\x02R\brssBytes\x12(\n" +
+	"\x0ego_total_bytes\x18\x03 \x01(\x04B\x020\x02R\fgoTotalBytes\x12&\n" +
+	"\rgo_heap_bytes\x18\x04 \x01(\x04B\x020\x02R\vgoHeapBytes\x12\x1e\n" +
+	"\n" +
+	"goroutines\x18\x05 \x01(\rR\n" +
+	"goroutines\x12\x18\n" +
+	"\athreads\x18\x06 \x01(\rR\athreads\x12\x19\n" +
+	"\bopen_fds\x18\a \x01(\rR\aopenFds\x12\x19\n" +
+	"\bfd_limit\x18\b \x01(\rR\afdLimit\"\xc4\x02\n" +
 	"\tNodeFacts\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x16\n" +
@@ -4691,7 +7742,7 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\aTopUser\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12\x18\n" +
-	"\x05bytes\x18\x03 \x01(\x04B\x020\x02R\x05bytes\"\xb5\x05\n" +
+	"\x05bytes\x18\x03 \x01(\x04B\x020\x02R\x05bytes\"\x99\a\n" +
 	"\x0fGetNodeResponse\x12+\n" +
 	"\x04node\x18\x01 \x01(\v2\x17.mistgate.admin.v1.NodeR\x04node\x128\n" +
 	"\ametrics\x18\x02 \x01(\v2\x1e.mistgate.admin.v1.NodeMetricsR\ametrics\x122\n" +
@@ -4708,7 +7759,77 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\vport_checks\x18\f \x03(\v2\x1c.mistgate.admin.v1.PortCheckR\n" +
 	"portChecks\x12:\n" +
 	"\n" +
-	"tcp_checks\x18\r \x03(\v2\x1b.mistgate.admin.v1.TcpCheckR\ttcpChecks\"\xdc\x01\n" +
+	"tcp_checks\x18\r \x03(\v2\x1b.mistgate.admin.v1.TcpCheckR\ttcpChecks\x12.\n" +
+	"\x11udp_filtered_unix\x18\x0e \x01(\x03B\x020\x02R\x0fudpFilteredUnix\x12@\n" +
+	"\fshared_ports\x18\x0f \x03(\v2\x1d.mistgate.admin.v1.SharedPortR\vsharedPorts\x12.\n" +
+	"\x11shared_ports_unix\x18\x10 \x01(\x03B\x020\x02R\x0fsharedPortsUnix\x12@\n" +
+	"\fsilent_ports\x18\x11 \x03(\v2\x1d.mistgate.admin.v1.SilentPortR\vsilentPorts\"\xd6\x05\n" +
+	"\n" +
+	"SilentPort\x12\x1d\n" +
+	"\n" +
+	"inbound_id\x18\x01 \x01(\tR\tinboundId\x12!\n" +
+	"\fprofile_name\x18\x02 \x01(\tR\vprofileName\x12\x1a\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\rR\x04port\x12\x18\n" +
+	"\anetwork\x18\x05 \x01(\tR\anetwork\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\x12\x18\n" +
+	"\avariant\x18\b \x01(\tR\avariant\x12!\n" +
+	"\n" +
+	"since_unix\x18\t \x01(\x03B\x020\x02R\tsinceUnix\x12)\n" +
+	"\x10baseline_devices\x18\n" +
+	" \x01(\rR\x0fbaselineDevices\x12#\n" +
+	"\rmoved_devices\x18\v \x01(\rR\fmovedDevices\x12!\n" +
+	"\fmoved_people\x18\f \x01(\rR\vmovedPeople\x12%\n" +
+	"\x0estayed_devices\x18\r \x01(\rR\rstayedDevices\x12\x18\n" +
+	"\aconfirm\x18\x0e \x01(\tR\aconfirm\x12=\n" +
+	"\bevidence\x18\x0f \x03(\v2!.mistgate.admin.v1.SilentEvidenceR\bevidence\x12#\n" +
+	"\vjudged_unix\x18\x10 \x01(\x03B\x020\x02R\n" +
+	"judgedUnix\x12\x14\n" +
+	"\x05ports\x18\x11 \x03(\rR\x05ports\x12\x1d\n" +
+	"\n" +
+	"ipv6_entry\x18\x12 \x01(\bR\tipv6Entry\x12!\n" +
+	"\fipv6_verdict\x18\x13 \x01(\tR\vipv6Verdict\x12#\n" +
+	"\rrelay_entries\x18\x14 \x03(\tR\frelayEntries\x12<\n" +
+	"\bnetworks\x18\x15 \x03(\v2 .mistgate.admin.v1.SilentNetworkR\bnetworks\"\x85\x01\n" +
+	"\x0eSilentEvidence\x12\x16\n" +
+	"\x06source\x18\x01 \x01(\tR\x06source\x12\x18\n" +
+	"\averdict\x18\x02 \x01(\tR\averdict\x12\x0e\n" +
+	"\x02by\x18\x03 \x01(\tR\x02by\x12\x1b\n" +
+	"\aat_unix\x18\x04 \x01(\x03B\x020\x02R\x06atUnix\x12\x14\n" +
+	"\x05count\x18\x05 \x01(\rR\x05count\"M\n" +
+	"\rSilentNetwork\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03asn\x18\x02 \x01(\rR\x03asn\x12\x16\n" +
+	"\x06people\x18\x03 \x01(\rR\x06people\"\xa4\x05\n" +
+	"\n" +
+	"SharedPort\x12\x12\n" +
+	"\x04port\x18\x01 \x01(\rR\x04port\x12,\n" +
+	"\x12default_inbound_id\x18\x02 \x01(\tR\x10defaultInboundId\x12\x1a\n" +
+	"\baccepted\x18\x03 \x01(\x04R\baccepted\x126\n" +
+	"\x06routes\x18\x04 \x03(\v2\x1e.mistgate.admin.v1.SharedRouteR\x06routes\x12$\n" +
+	"\x0edefault_no_sni\x18\x05 \x01(\x04R\fdefaultNoSni\x120\n" +
+	"\x14default_unknown_name\x18\x06 \x01(\x04R\x12defaultUnknownName\x12&\n" +
+	"\x0fdefault_not_tls\x18\a \x01(\x04R\rdefaultNotTls\x12*\n" +
+	"\x11default_bad_hello\x18\b \x01(\x04R\x0fdefaultBadHello\x125\n" +
+	"\x17default_hello_too_large\x18\t \x01(\x04R\x14defaultHelloTooLarge\x12,\n" +
+	"\x12default_route_down\x18\n" +
+	" \x01(\x04R\x10defaultRouteDown\x12\x1a\n" +
+	"\btimeouts\x18\v \x01(\x04R\btimeouts\x12\x18\n" +
+	"\aevicted\x18\f \x01(\x04R\aevicted\x12\x18\n" +
+	"\arefused\x18\r \x01(\x04R\arefused\x12\x19\n" +
+	"\bno_route\x18\x0e \x01(\x04R\anoRoute\x12I\n" +
+	"\runknown_names\x18\x0f \x03(\v2$.mistgate.admin.v1.SharedUnknownNameR\funknownNames\x12\x1d\n" +
+	"\n" +
+	"bind_error\x18\x10 \x01(\tR\tbindError\x12\x1a\n" +
+	"\bdiverted\x18\x11 \x01(\x04R\bdiverted\"J\n" +
+	"\vSharedRoute\x12\x1d\n" +
+	"\n" +
+	"inbound_id\x18\x01 \x01(\tR\tinboundId\x12\x1c\n" +
+	"\tdelivered\x18\x02 \x01(\x04R\tdelivered\"=\n" +
+	"\x11SharedUnknownName\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x04R\x05count\"\x96\x02\n" +
 	"\x17CreateEnrollmentRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -4717,13 +7838,14 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\blocation\x18\x05 \x01(\tR\blocation\x12\x1a\n" +
 	"\bprovider\x18\x06 \x01(\tR\bprovider\x12\x1f\n" +
 	"\vttl_seconds\x18\a \x01(\rR\n" +
-	"ttlSeconds\"\xe1\x01\n" +
+	"ttlSeconds\x128\n" +
+	"\asharing\x18\b \x01(\v2\x1e.mistgate.admin.v1.NodeSharingR\asharing\"\xe1\x01\n" +
 	"\x18CreateEnrollmentResponse\x12+\n" +
 	"\x04node\x18\x01 \x01(\v2\x17.mistgate.admin.v1.NodeR\x04node\x12'\n" +
 	"\x0finstall_command\x18\x02 \x01(\tR\x0einstallCommand\x12%\n" +
 	"\x0eca_fingerprint\x18\x03 \x01(\tR\rcaFingerprint\x12%\n" +
 	"\fexpires_unix\x18\x04 \x01(\x03B\x020\x02R\vexpiresUnix\x12!\n" +
-	"\fcopy_command\x18\x05 \x01(\tR\vcopyCommand\"\xe3\x05\n" +
+	"\fcopy_command\x18\x05 \x01(\tR\vcopyCommand\"\x9c\x06\n" +
 	"\x11UpdateNodeRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1d\n" +
@@ -4741,7 +7863,8 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\x0ebandwidth_mbps\x18\f \x01(\rH\n" +
 	"R\rbandwidthMbps\x88\x01\x01\x12$\n" +
 	"\vclient_ipv6\x18\r \x01(\bH\vR\n" +
-	"clientIpv6\x88\x01\x01B\a\n" +
+	"clientIpv6\x88\x01\x01\x12&\n" +
+	"\fpublic_label\x18\x0e \x01(\tH\fR\vpublicLabel\x88\x01\x01B\a\n" +
 	"\x05_nameB\n" +
 	"\n" +
 	"\b_addressB\x0f\n" +
@@ -4754,7 +7877,8 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\f_awg_backendB\x1a\n" +
 	"\x18_torrent_blocker_enabledB\x11\n" +
 	"\x0f_bandwidth_mbpsB\x0e\n" +
-	"\f_client_ipv6\"&\n" +
+	"\f_client_ipv6B\x0f\n" +
+	"\r_public_label\"&\n" +
 	"\fDnsResolvers\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\tR\x06values\"A\n" +
 	"\x12UpdateNodeResponse\x12+\n" +
@@ -4809,13 +7933,14 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\rserver_detail\x18\v \x01(\tR\fserverDetail\"B\n" +
 	"\x11CheckPortsRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
-	"\x05ports\x18\x02 \x03(\rR\x05ports\"\xae\x01\n" +
+	"\x05ports\x18\x02 \x03(\rR\x05ports\"\xde\x01\n" +
 	"\x12CheckPortsResponse\x122\n" +
 	"\x05ports\x18\x01 \x03(\v2\x1c.mistgate.admin.v1.PortCheckR\x05ports\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\x02 \x01(\tR\terrorCode\x12\x16\n" +
 	"\x06sender\x18\x03 \x01(\tR\x06sender\x12-\n" +
-	"\x03tcp\x18\x04 \x03(\v2\x1b.mistgate.admin.v1.TcpCheckR\x03tcp\"E\n" +
+	"\x03tcp\x18\x04 \x03(\v2\x1b.mistgate.admin.v1.TcpCheckR\x03tcp\x12.\n" +
+	"\x11udp_filtered_unix\x18\x05 \x01(\x03B\x020\x02R\x0fudpFilteredUnix\"E\n" +
 	"\x10CheckIpv6Request\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"Y\n" +
@@ -4856,12 +7981,62 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12!\n" +
 	"\fcountry_code\x18\x03 \x01(\tR\vcountryCode\x12\x1c\n" +
 	"\tsupported\x18\x04 \x01(\bR\tsupported\x12A\n" +
-	"\binbounds\x18\x05 \x03(\v2%.mistgate.admin.v1.InboundConnectionsR\binbounds\"\x99\x01\n" +
+	"\binbounds\x18\x05 \x03(\v2%.mistgate.admin.v1.InboundConnectionsR\binbounds\"\xdc\x03\n" +
 	"\x1bGetFleetConnectionsResponse\x12!\n" +
 	"\n" +
 	"since_unix\x18\x01 \x01(\x03B\x020\x02R\tsinceUnix\x12\x1d\n" +
 	"\bnow_unix\x18\x02 \x01(\x03B\x020\x02R\anowUnix\x128\n" +
-	"\x05nodes\x18\x03 \x03(\v2\".mistgate.admin.v1.NodeConnectionsR\x05nodes\"\xe8\x01\n" +
+	"\x05nodes\x18\x03 \x03(\v2\".mistgate.admin.v1.NodeConnectionsR\x05nodes\x12)\n" +
+	"\x11hello_kex_pq_only\x18\x04 \x01(\rR\x0ehelloKexPqOnly\x123\n" +
+	"\x16hello_kex_classic_only\x18\x05 \x01(\rR\x13helloKexClassicOnly\x12&\n" +
+	"\x0fhello_kex_mixed\x18\x06 \x01(\rR\rhelloKexMixed\x123\n" +
+	"\x16hello_kex_unknown_only\x18\a \x01(\rR\x13helloKexUnknownOnly\x12M\n" +
+	"\x11hello_kex_classic\x18\b \x03(\v2!.mistgate.admin.v1.HelloKexDeviceR\x0fhelloKexClassic\x125\n" +
+	"\x17hello_kex_nodes_without\x18\t \x03(\tR\x14helloKexNodesWithout\"C\n" +
+	"\x12GetNetworksRequest\x12\x14\n" +
+	"\x05hours\x18\x01 \x01(\rR\x05hours\x12\x17\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"F\n" +
+	"\x0eNetworkNodeRef\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName\"\xc7\x05\n" +
+	"\x0eNetworkHourRow\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x1d\n" +
+	"\n" +
+	"inbound_id\x18\x03 \x01(\tR\tinboundId\x12!\n" +
+	"\fprofile_name\x18\x04 \x01(\tR\vprofileName\x12\x1a\n" +
+	"\bprotocol\x18\x05 \x01(\tR\bprotocol\x12\x10\n" +
+	"\x03asn\x18\x06 \x01(\rR\x03asn\x12\x18\n" +
+	"\acountry\x18\a \x01(\tR\acountry\x12\x12\n" +
+	"\x04name\x18\b \x01(\tR\x04name\x12\x1a\n" +
+	"\boperator\x18\t \x01(\tR\boperator\x12\x1e\n" +
+	"\battempts\x18\n" +
+	" \x01(\x04B\x020\x02R\battempts\x12\"\n" +
+	"\n" +
+	"unfinished\x18\v \x01(\x04B\x020\x02R\n" +
+	"unfinished\x12\x1e\n" +
+	"\bconnects\x18\f \x01(\x04B\x020\x02R\bconnects\x12\x1a\n" +
+	"\x06broken\x18\r \x01(\x04B\x020\x02R\x06broken\x12#\n" +
+	"\vpeak_people\x18\x0e \x01(\x04B\x020\x02R\n" +
+	"peakPeople\x12/\n" +
+	"\x11baseline_attempts\x18\x0f \x01(\x04B\x020\x02R\x10baselineAttempts\x123\n" +
+	"\x13baseline_unfinished\x18\x10 \x01(\x04B\x020\x02R\x12baselineUnfinished\x12/\n" +
+	"\x11baseline_connects\x18\x11 \x01(\x04B\x020\x02R\x10baselineConnects\x12+\n" +
+	"\x0fbaseline_broken\x18\x12 \x01(\x04B\x020\x02R\x0ebaselineBroken\x124\n" +
+	"\x14baseline_peak_people\x18\x13 \x01(\x04B\x020\x02R\x12baselinePeakPeople\x12\x14\n" +
+	"\x05fleet\x18\x14 \x01(\bR\x05fleet\x12\x10\n" +
+	"\x03cdn\x18\x15 \x01(\bR\x03cdn\"\xa8\x03\n" +
+	"\x13GetNetworksResponse\x12!\n" +
+	"\n" +
+	"since_unix\x18\x01 \x01(\x03B\x020\x02R\tsinceUnix\x12\x1d\n" +
+	"\bnow_unix\x18\x02 \x01(\x03B\x020\x02R\anowUnix\x12\x14\n" +
+	"\x05hours\x18\x03 \x01(\rR\x05hours\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\rR\x04mode\x12,\n" +
+	"\x10table_built_unix\x18\x05 \x01(\x03B\x020\x02R\x0etableBuiltUnix\x125\n" +
+	"\x04rows\x18\x06 \x03(\v2!.mistgate.admin.v1.NetworkHourRowR\x04rows\x12O\n" +
+	"\x12nodes_without_nets\x18\a \x03(\v2!.mistgate.admin.v1.NetworkNodeRefR\x10nodesWithoutNets\x12Q\n" +
+	"\x13nodes_without_table\x18\b \x03(\v2!.mistgate.admin.v1.NetworkNodeRefR\x11nodesWithoutTable\x12\x1c\n" +
+	"\ttruncated\x18\t \x01(\bR\ttruncated\"\xfc\x01\n" +
 	"\x15GetNodeJournalRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05hours\x18\x02 \x01(\rR\x05hours\x12=\n" +
@@ -4870,7 +8045,8 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"inbound_id\x18\x05 \x01(\tR\tinboundId\x12\x14\n" +
 	"\x05query\x18\x06 \x01(\tR\x05query\x12\x14\n" +
-	"\x05limit\x18\a \x01(\rR\x05limit\"\xfa\x03\n" +
+	"\x05limit\x18\a \x01(\rR\x05limit\x12\x12\n" +
+	"\x04code\x18\b \x01(\tR\x04code\"\xfa\x03\n" +
 	"\x10NodeJournalEntry\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12*\n" +
@@ -4897,7 +8073,7 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\bnow_unix\x18\x02 \x01(\x03B\x020\x02R\anowUnix\x12=\n" +
 	"\aentries\x18\x03 \x03(\v2#.mistgate.admin.v1.NodeJournalEntryR\aentries\x12\x1c\n" +
 	"\ttruncated\x18\x04 \x01(\bR\ttruncated\x122\n" +
-	"\x15nodes_without_journal\x18\x05 \x03(\tR\x13nodesWithoutJournal\"\x8d\a\n" +
+	"\x15nodes_without_journal\x18\x05 \x03(\tR\x13nodesWithoutJournal\"\xc4\x0f\n" +
 	"\x12InboundConnections\x12\x1d\n" +
 	"\n" +
 	"inbound_id\x18\x01 \x01(\tR\tinboundId\x12\x1d\n" +
@@ -4932,7 +8108,34 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\rloss_permille\x18\x19 \x01(\rR\flossPermille\x12\x1f\n" +
 	"\vrtt_samples\x18\x1a \x01(\rR\n" +
 	"rttSamples\x12\x1f\n" +
-	"\tpkts_sent\x18\x1b \x01(\x04B\x020\x02R\bpktsSent\"\xd0\x02\n" +
+	"\tpkts_sent\x18\x1b \x01(\x04B\x020\x02R\bpktsSent\x12#\n" +
+	"\rhs_unfinished\x18\x1c \x01(\rR\fhsUnfinished\x12&\n" +
+	"\x0ftls_alerts_sent\x18\x1d \x01(\rR\rtlsAlertsSent\x12&\n" +
+	"\x0ftls_alerts_recv\x18\x1e \x01(\rR\rtlsAlertsRecv\x12(\n" +
+	"\x10tls_cert_refused\x18\x1f \x01(\rR\x0etlsCertRefused\x12)\n" +
+	"\x10reality_fallback\x18  \x01(\rR\x0frealityFallback\x12\x1f\n" +
+	"\vauth_failed\x18! \x01(\rR\n" +
+	"authFailed\x12\x1d\n" +
+	"\n" +
+	"tcp_stalls\x18\" \x01(\rR\ttcpStalls\x12$\n" +
+	"\x0etcp_stalls_16k\x18# \x01(\rR\ftcpStalls16k\x12 \n" +
+	"\vinitiations\x18$ \x01(\rR\vinitiations\x12\x1c\n" +
+	"\tresponses\x18% \x01(\rR\tresponses\x12/\n" +
+	"\x13responses_unmatched\x18& \x01(\rR\x12responsesUnmatched\x12%\n" +
+	"\x0etunnel_blocked\x18' \x01(\rR\rtunnelBlocked\x12$\n" +
+	"\x0etunnel_no_ipv4\x18( \x01(\rR\ftunnelNoIpv4\x12.\n" +
+	"\x13tunnel_conn_refused\x18) \x01(\rR\x11tunnelConnRefused\x126\n" +
+	"\x17tunnel_conn_unreachable\x18* \x01(\rR\x15tunnelConnUnreachable\x12&\n" +
+	"\x0ftunnel_conn_dns\x18+ \x01(\rR\rtunnelConnDns\x12*\n" +
+	"\x11tunnel_conn_other\x18, \x01(\rR\x0ftunnelConnOther\x12%\n" +
+	"\x0etunnel_timeout\x18- \x01(\rR\rtunnelTimeout\x124\n" +
+	"\x16tunnel_other_deadlines\x18. \x01(\rR\x14tunnelOtherDeadlines\x124\n" +
+	"\x16tunnel_other_authority\x18/ \x01(\rR\x14tunnelOtherAuthority\x12*\n" +
+	"\x11tunnel_other_icmp\x180 \x01(\rR\x0ftunnelOtherIcmp\x12*\n" +
+	"\x11tunnel_other_dial\x181 \x01(\rR\x0ftunnelOtherDial\x120\n" +
+	"\x14tunnel_stream_closed\x182 \x01(\rR\x12tunnelStreamClosed\x125\n" +
+	"\x17tunnel_stream_cred_gone\x183 \x01(\rR\x14tunnelStreamCredGone\x127\n" +
+	"\x18tunnel_stream_conn_limit\x184 \x01(\rR\x15tunnelStreamConnLimit\"\xd0\x02\n" +
 	"\x11ClientConnections\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12\x1a\n" +
 	"\bplatform\x18\x02 \x01(\tR\bplatform\x12\x18\n" +
@@ -4976,7 +8179,119 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\x05lines\x18\x01 \x03(\v2\x1a.mistgate.admin.v1.LogLineR\x05lines\x12\x10\n" +
 	"\x03eof\x18\x02 \x01(\bR\x03eof\x12\x18\n" +
 	"\adropped\x18\x03 \x01(\rR\adropped\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error*\x86\x01\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"0\n" +
+	"\x15GetNodeRuntimeRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xf1\x02\n" +
+	"\x0eInboundRuntime\x12\x1d\n" +
+	"\n" +
+	"inbound_id\x18\x01 \x01(\tR\tinboundId\x12!\n" +
+	"\fprofile_name\x18\x02 \x01(\tR\vprofileName\x12\x1a\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\x12\x18\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\x12%\n" +
+	"\fspec_version\x18\x05 \x01(\x03B\x020\x02R\vspecVersion\x12*\n" +
+	"\x11applied_spec_hash\x18\x06 \x01(\tR\x0fappliedSpecHash\x12#\n" +
+	"\rapplied_state\x18\a \x01(\tR\fappliedState\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\b \x01(\tR\tlastError\x121\n" +
+	"\x13cert_not_after_unix\x18\t \x01(\x03B\x020\x02R\x10certNotAfterUnix\x12\x1d\n" +
+	"\n" +
+	"live_state\x18\n" +
+	" \x01(\tR\tliveState\"\xf2\x04\n" +
+	"\vNodeRuntime\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x1c\n" +
+	"\tconnected\x18\x04 \x01(\bR\tconnected\x12-\n" +
+	"\x10desired_revision\x18\x05 \x01(\x04B\x020\x02R\x0fdesiredRevision\x12!\n" +
+	"\fdesired_hash\x18\x06 \x01(\tR\vdesiredHash\x12-\n" +
+	"\x10applied_revision\x18\a \x01(\x04B\x020\x02R\x0fappliedRevision\x12!\n" +
+	"\fapplied_hash\x18\b \x01(\tR\vappliedHash\x12\x17\n" +
+	"\ain_sync\x18\t \x01(\bR\x06inSync\x12\x14\n" +
+	"\x05drift\x18\n" +
+	" \x01(\bR\x05drift\x12,\n" +
+	"\x10drift_since_unix\x18\v \x01(\x03B\x020\x02R\x0edriftSinceUnix\x12*\n" +
+	"\x0flast_apply_unix\x18\f \x01(\x03B\x020\x02R\rlastApplyUnix\x12*\n" +
+	"\x11last_apply_status\x18\r \x01(\tR\x0flastApplyStatus\x12\"\n" +
+	"\rlast_apply_ms\x18\x0e \x01(\rR\vlastApplyMs\x12=\n" +
+	"\binbounds\x18\x0f \x03(\v2!.mistgate.admin.v1.InboundRuntimeR\binbounds\x12=\n" +
+	"\x1bunknown_running_inbound_ids\x18\x10 \x03(\tR\x18unknownRunningInboundIds\"m\n" +
+	"\x16GetNodeRuntimeResponse\x12\x1d\n" +
+	"\bnow_unix\x18\x01 \x01(\x03B\x020\x02R\anowUnix\x124\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x1e.mistgate.admin.v1.NodeRuntimeR\x05nodes\"J\n" +
+	"\x19GetNodeHostHistoryRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
+	"\x05hours\x18\x02 \x01(\rR\x05hours\"\xef\a\n" +
+	"\bHostHour\x12*\n" +
+	"\x0fhour_start_unix\x18\x01 \x01(\x03B\x020\x02R\rhourStartUnix\x12\x18\n" +
+	"\asamples\x18\x02 \x01(\rR\asamples\x12\x1e\n" +
+	"\vcpu_avg_pct\x18\x03 \x01(\x02R\tcpuAvgPct\x12\x1e\n" +
+	"\vcpu_max_pct\x18\x04 \x01(\x02R\tcpuMaxPct\x12&\n" +
+	"\x0fsoftirq_max_pct\x18\x05 \x01(\x02R\rsoftirqMaxPct\x12\x1b\n" +
+	"\tload1_max\x18\x06 \x01(\x02R\bload1Max\x12/\n" +
+	"\x12ram_used_max_bytes\x18\a \x01(\x04B\x020\x02R\x0framUsedMaxBytes\x12*\n" +
+	"\x0fram_total_bytes\x18\b \x01(\x04B\x020\x02R\rramTotalBytes\x12 \n" +
+	"\n" +
+	"rx_avg_bps\x18\t \x01(\x04B\x020\x02R\brxAvgBps\x12 \n" +
+	"\n" +
+	"rx_max_bps\x18\n" +
+	" \x01(\x04B\x020\x02R\brxMaxBps\x12 \n" +
+	"\n" +
+	"tx_avg_bps\x18\v \x01(\x04B\x020\x02R\btxAvgBps\x12 \n" +
+	"\n" +
+	"tx_max_bps\x18\f \x01(\x04B\x020\x02R\btxMaxBps\x12!\n" +
+	"\fsessions_max\x18\r \x01(\rR\vsessionsMax\x12!\n" +
+	"\fsessions_avg\x18\x0e \x01(\x02R\vsessionsAvg\x12\x1f\n" +
+	"\vext_samples\x18\x0f \x01(\rR\n" +
+	"extSamples\x12\"\n" +
+	"\rsteal_avg_pct\x18\x10 \x01(\x02R\vstealAvgPct\x12\"\n" +
+	"\rsteal_max_pct\x18\x11 \x01(\x02R\vstealMaxPct\x12$\n" +
+	"\x0eiowait_max_pct\x18\x12 \x01(\x02R\fiowaitMaxPct\x121\n" +
+	"\x13swap_used_max_bytes\x18\x13 \x01(\x04B\x020\x02R\x10swapUsedMaxBytes\x12'\n" +
+	"\rconntrack_max\x18\x14 \x01(\x04B\x020\x02R\fconntrackMax\x12+\n" +
+	"\x0fconntrack_limit\x18\x15 \x01(\x04B\x020\x02R\x0econntrackLimit\x12&\n" +
+	"\x0ftcp_sockets_max\x18\x16 \x01(\rR\rtcpSocketsMax\x12$\n" +
+	"\x0enic_speed_mbps\x18\x17 \x01(\rR\fnicSpeedMbps\x12)\n" +
+	"\x11agent_cpu_avg_pct\x18\x18 \x01(\x02R\x0eagentCpuAvgPct\x12)\n" +
+	"\x11agent_cpu_max_pct\x18\x19 \x01(\x02R\x0eagentCpuMaxPct\x121\n" +
+	"\x13agent_rss_max_bytes\x18\x1a \x01(\x04B\x020\x02R\x10agentRssMaxBytes\"\xc7\x01\n" +
+	"\x1aGetNodeHostHistoryResponse\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12!\n" +
+	"\n" +
+	"since_unix\x18\x03 \x01(\x03B\x020\x02R\tsinceUnix\x12\x1d\n" +
+	"\bnow_unix\x18\x04 \x01(\x03B\x020\x02R\anowUnix\x121\n" +
+	"\x05hours\x18\x05 \x03(\v2\x1b.mistgate.admin.v1.HostHourR\x05hours\"*\n" +
+	"\x12GetPathLossRequest\x12\x14\n" +
+	"\x05hours\x18\x01 \x01(\rR\x05hours\"\xdc\x02\n" +
+	"\vPathLossRow\x12 \n" +
+	"\ffrom_node_id\x18\x01 \x01(\tR\n" +
+	"fromNodeId\x12\x1b\n" +
+	"\tfrom_name\x18\x02 \x01(\tR\bfromName\x12\x1c\n" +
+	"\n" +
+	"to_node_id\x18\x03 \x01(\tR\btoNodeId\x12\x17\n" +
+	"\ato_name\x18\x04 \x01(\tR\x06toName\x12\x14\n" +
+	"\x05ports\x18\x05 \x01(\tR\x05ports\x12\x12\n" +
+	"\x04sent\x18\x06 \x01(\rR\x04sent\x12\x10\n" +
+	"\x03got\x18\a \x01(\rR\x03got\x12\x19\n" +
+	"\bloss_pct\x18\b \x01(\x02R\alossPct\x12\x1d\n" +
+	"\n" +
+	"other_name\x18\t \x01(\tR\totherName\x12\x1b\n" +
+	"\tother_got\x18\n" +
+	" \x01(\rR\botherGot\x12\x1d\n" +
+	"\n" +
+	"open_ports\x18\v \x01(\tR\topenPorts\x12%\n" +
+	"\fchecked_unix\x18\f \x01(\x03B\x020\x02R\vcheckedUnix\"\x88\x01\n" +
+	"\x0ePathLossTarget\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
+	"\rlossy_senders\x18\x03 \x01(\rR\flossySenders\x12$\n" +
+	"\x0eworst_loss_pct\x18\x04 \x01(\x02R\fworstLossPct\"\xc8\x01\n" +
+	"\x13GetPathLossResponse\x12!\n" +
+	"\n" +
+	"since_unix\x18\x01 \x01(\x03B\x020\x02R\tsinceUnix\x12\x1d\n" +
+	"\bnow_unix\x18\x02 \x01(\x03B\x020\x02R\anowUnix\x122\n" +
+	"\x04rows\x18\x03 \x03(\v2\x1e.mistgate.admin.v1.PathLossRowR\x04rows\x12;\n" +
+	"\atargets\x18\x04 \x03(\v2!.mistgate.admin.v1.PathLossTargetR\atargets*\x86\x01\n" +
 	"\x0fAwgPrepareState\x12\x1a\n" +
 	"\x16AWG_PREPARE_STATE_NONE\x10\x00\x12\x1d\n" +
 	"\x19AWG_PREPARE_STATE_RUNNING\x10\x01\x12\x1a\n" +
@@ -4997,9 +8312,10 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x032\xaf\x0e\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x032\xa6\x12\n" +
 	"\vNodeService\x12V\n" +
-	"\tListNodes\x12#.mistgate.admin.v1.ListNodesRequest\x1a$.mistgate.admin.v1.ListNodesResponse\x12P\n" +
+	"\tListNodes\x12#.mistgate.admin.v1.ListNodesRequest\x1a$.mistgate.admin.v1.ListNodesResponse\x12_\n" +
+	"\fSetNodeOrder\x12&.mistgate.admin.v1.SetNodeOrderRequest\x1a'.mistgate.admin.v1.SetNodeOrderResponse\x12P\n" +
 	"\aGetNode\x12!.mistgate.admin.v1.GetNodeRequest\x1a\".mistgate.admin.v1.GetNodeResponse\x12k\n" +
 	"\x10CreateEnrollment\x12*.mistgate.admin.v1.CreateEnrollmentRequest\x1a+.mistgate.admin.v1.CreateEnrollmentResponse\x12Y\n" +
 	"\n" +
@@ -5020,7 +8336,11 @@ const file_mistgate_admin_v1_node_proto_rawDesc = "" +
 	"StreamLogs\x12$.mistgate.admin.v1.StreamLogsRequest\x1a%.mistgate.admin.v1.StreamLogsResponse0\x01\x12q\n" +
 	"\x12GetNodeConnections\x12,.mistgate.admin.v1.GetNodeConnectionsRequest\x1a-.mistgate.admin.v1.GetNodeConnectionsResponse\x12e\n" +
 	"\x0eGetNodeJournal\x12(.mistgate.admin.v1.GetNodeJournalRequest\x1a).mistgate.admin.v1.GetNodeJournalResponse\x12t\n" +
-	"\x13GetFleetConnections\x12-.mistgate.admin.v1.GetFleetConnectionsRequest\x1a..mistgate.admin.v1.GetFleetConnectionsResponseB\xc4\x01\n" +
+	"\x13GetFleetConnections\x12-.mistgate.admin.v1.GetFleetConnectionsRequest\x1a..mistgate.admin.v1.GetFleetConnectionsResponse\x12\\\n" +
+	"\vGetNetworks\x12%.mistgate.admin.v1.GetNetworksRequest\x1a&.mistgate.admin.v1.GetNetworksResponse\x12e\n" +
+	"\x0eGetNodeRuntime\x12(.mistgate.admin.v1.GetNodeRuntimeRequest\x1a).mistgate.admin.v1.GetNodeRuntimeResponse\x12q\n" +
+	"\x12GetNodeHostHistory\x12,.mistgate.admin.v1.GetNodeHostHistoryRequest\x1a-.mistgate.admin.v1.GetNodeHostHistoryResponse\x12\\\n" +
+	"\vGetPathLoss\x12%.mistgate.admin.v1.GetPathLossRequest\x1a&.mistgate.admin.v1.GetPathLossResponseB\xc4\x01\n" +
 	"\x15com.mistgate.admin.v1B\tNodeProtoP\x01Z:github.com/mistgate/mistgate/gen/mistgate/admin/v1;adminv1\xa2\x02\x03MAX\xaa\x02\x11Mistgate.Admin.V1\xca\x02\x11Mistgate\\Admin\\V1\xe2\x02\x1dMistgate\\Admin\\V1\\GPBMetadata\xea\x02\x13Mistgate::Admin::V1b\x06proto3"
 
 var (
@@ -5036,165 +8356,222 @@ func file_mistgate_admin_v1_node_proto_rawDescGZIP() []byte {
 }
 
 var file_mistgate_admin_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_mistgate_admin_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_mistgate_admin_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 79)
 var file_mistgate_admin_v1_node_proto_goTypes = []any{
 	(AwgPrepareState)(0),                // 0: mistgate.admin.v1.AwgPrepareState
 	(PrepareAwgOutcome)(0),              // 1: mistgate.admin.v1.PrepareAwgOutcome
 	(Ipv6EntryAction)(0),                // 2: mistgate.admin.v1.Ipv6EntryAction
 	(LogLevel)(0),                       // 3: mistgate.admin.v1.LogLevel
 	(*Node)(nil),                        // 4: mistgate.admin.v1.Node
-	(*NodeIpv6)(nil),                    // 5: mistgate.admin.v1.NodeIpv6
-	(*Ipv6Address)(nil),                 // 6: mistgate.admin.v1.Ipv6Address
-	(*AwgPrepare)(nil),                  // 7: mistgate.admin.v1.AwgPrepare
-	(*ListNodesRequest)(nil),            // 8: mistgate.admin.v1.ListNodesRequest
-	(*ListNodesResponse)(nil),           // 9: mistgate.admin.v1.ListNodesResponse
-	(*GetNodeRequest)(nil),              // 10: mistgate.admin.v1.GetNodeRequest
-	(*NodeMetrics)(nil),                 // 11: mistgate.admin.v1.NodeMetrics
-	(*NodeFacts)(nil),                   // 12: mistgate.admin.v1.NodeFacts
-	(*NodeTimeouts)(nil),                // 13: mistgate.admin.v1.NodeTimeouts
-	(*OnlineUser)(nil),                  // 14: mistgate.admin.v1.OnlineUser
-	(*TopUser)(nil),                     // 15: mistgate.admin.v1.TopUser
-	(*GetNodeResponse)(nil),             // 16: mistgate.admin.v1.GetNodeResponse
-	(*CreateEnrollmentRequest)(nil),     // 17: mistgate.admin.v1.CreateEnrollmentRequest
-	(*CreateEnrollmentResponse)(nil),    // 18: mistgate.admin.v1.CreateEnrollmentResponse
-	(*UpdateNodeRequest)(nil),           // 19: mistgate.admin.v1.UpdateNodeRequest
-	(*DnsResolvers)(nil),                // 20: mistgate.admin.v1.DnsResolvers
-	(*UpdateNodeResponse)(nil),          // 21: mistgate.admin.v1.UpdateNodeResponse
-	(*SetNodeDecoyModeRequest)(nil),     // 22: mistgate.admin.v1.SetNodeDecoyModeRequest
-	(*SetNodeDecoyModeResponse)(nil),    // 23: mistgate.admin.v1.SetNodeDecoyModeResponse
-	(*UploadNodeDecoyRequest)(nil),      // 24: mistgate.admin.v1.UploadNodeDecoyRequest
-	(*UploadNodeDecoyResponse)(nil),     // 25: mistgate.admin.v1.UploadNodeDecoyResponse
-	(*SetNodesDecoyModeRequest)(nil),    // 26: mistgate.admin.v1.SetNodesDecoyModeRequest
-	(*SetNodesDecoyModeResponse)(nil),   // 27: mistgate.admin.v1.SetNodesDecoyModeResponse
-	(*RestartInboundsRequest)(nil),      // 28: mistgate.admin.v1.RestartInboundsRequest
-	(*RestartInboundsResponse)(nil),     // 29: mistgate.admin.v1.RestartInboundsResponse
-	(*PrepareAwgKernelRequest)(nil),     // 30: mistgate.admin.v1.PrepareAwgKernelRequest
-	(*PrepareAwgKernelResponse)(nil),    // 31: mistgate.admin.v1.PrepareAwgKernelResponse
-	(*MeasureBandwidthRequest)(nil),     // 32: mistgate.admin.v1.MeasureBandwidthRequest
-	(*MeasureBandwidthResponse)(nil),    // 33: mistgate.admin.v1.MeasureBandwidthResponse
-	(*CheckPortsRequest)(nil),           // 34: mistgate.admin.v1.CheckPortsRequest
-	(*CheckPortsResponse)(nil),          // 35: mistgate.admin.v1.CheckPortsResponse
-	(*CheckIpv6Request)(nil),            // 36: mistgate.admin.v1.CheckIpv6Request
-	(*Ipv6PortVerdict)(nil),             // 37: mistgate.admin.v1.Ipv6PortVerdict
-	(*CheckIpv6Response)(nil),           // 38: mistgate.admin.v1.CheckIpv6Response
-	(*UpdateIpv6EntryRequest)(nil),      // 39: mistgate.admin.v1.UpdateIpv6EntryRequest
-	(*UpdateIpv6EntryResponse)(nil),     // 40: mistgate.admin.v1.UpdateIpv6EntryResponse
-	(*RetireNodeRequest)(nil),           // 41: mistgate.admin.v1.RetireNodeRequest
-	(*RetireNodeResponse)(nil),          // 42: mistgate.admin.v1.RetireNodeResponse
-	(*GetNodeConnectionsRequest)(nil),   // 43: mistgate.admin.v1.GetNodeConnectionsRequest
-	(*GetFleetConnectionsRequest)(nil),  // 44: mistgate.admin.v1.GetFleetConnectionsRequest
-	(*NodeConnections)(nil),             // 45: mistgate.admin.v1.NodeConnections
-	(*GetFleetConnectionsResponse)(nil), // 46: mistgate.admin.v1.GetFleetConnectionsResponse
-	(*GetNodeJournalRequest)(nil),       // 47: mistgate.admin.v1.GetNodeJournalRequest
-	(*NodeJournalEntry)(nil),            // 48: mistgate.admin.v1.NodeJournalEntry
-	(*GetNodeJournalResponse)(nil),      // 49: mistgate.admin.v1.GetNodeJournalResponse
-	(*InboundConnections)(nil),          // 50: mistgate.admin.v1.InboundConnections
-	(*ClientConnections)(nil),           // 51: mistgate.admin.v1.ClientConnections
-	(*AwgPackets)(nil),                  // 52: mistgate.admin.v1.AwgPackets
-	(*GetNodeConnectionsResponse)(nil),  // 53: mistgate.admin.v1.GetNodeConnectionsResponse
-	(*StreamLogsRequest)(nil),           // 54: mistgate.admin.v1.StreamLogsRequest
-	(*LogLine)(nil),                     // 55: mistgate.admin.v1.LogLine
-	(*StreamLogsResponse)(nil),          // 56: mistgate.admin.v1.StreamLogsResponse
-	nil,                                 // 57: mistgate.admin.v1.NodeJournalEntry.AttrsEntry
-	(NodeStatus)(0),                     // 58: mistgate.admin.v1.NodeStatus
-	(*StatusReason)(nil),                // 59: mistgate.admin.v1.StatusReason
-	(*ProtocolCount)(nil),               // 60: mistgate.admin.v1.ProtocolCount
-	(*WarpSummary)(nil),                 // 61: mistgate.admin.v1.WarpSummary
-	(*Inbound)(nil),                     // 62: mistgate.admin.v1.Inbound
-	(*PortCheck)(nil),                   // 63: mistgate.admin.v1.PortCheck
-	(*TcpCheck)(nil),                    // 64: mistgate.admin.v1.TcpCheck
-	(EventSeverity)(0),                  // 65: mistgate.admin.v1.EventSeverity
-	(*LinkHour)(nil),                    // 66: mistgate.admin.v1.LinkHour
+	(*NodeShareSummary)(nil),            // 5: mistgate.admin.v1.NodeShareSummary
+	(*NodeIpv6)(nil),                    // 6: mistgate.admin.v1.NodeIpv6
+	(*Ipv6Address)(nil),                 // 7: mistgate.admin.v1.Ipv6Address
+	(*AwgPrepare)(nil),                  // 8: mistgate.admin.v1.AwgPrepare
+	(*ListNodesRequest)(nil),            // 9: mistgate.admin.v1.ListNodesRequest
+	(*ListNodesResponse)(nil),           // 10: mistgate.admin.v1.ListNodesResponse
+	(*SetNodeOrderRequest)(nil),         // 11: mistgate.admin.v1.SetNodeOrderRequest
+	(*SetNodeOrderResponse)(nil),        // 12: mistgate.admin.v1.SetNodeOrderResponse
+	(*GetNodeRequest)(nil),              // 13: mistgate.admin.v1.GetNodeRequest
+	(*NodeMetrics)(nil),                 // 14: mistgate.admin.v1.NodeMetrics
+	(*ProcessUsage)(nil),                // 15: mistgate.admin.v1.ProcessUsage
+	(*NodeFacts)(nil),                   // 16: mistgate.admin.v1.NodeFacts
+	(*NodeTimeouts)(nil),                // 17: mistgate.admin.v1.NodeTimeouts
+	(*OnlineUser)(nil),                  // 18: mistgate.admin.v1.OnlineUser
+	(*TopUser)(nil),                     // 19: mistgate.admin.v1.TopUser
+	(*GetNodeResponse)(nil),             // 20: mistgate.admin.v1.GetNodeResponse
+	(*SilentPort)(nil),                  // 21: mistgate.admin.v1.SilentPort
+	(*SilentEvidence)(nil),              // 22: mistgate.admin.v1.SilentEvidence
+	(*SilentNetwork)(nil),               // 23: mistgate.admin.v1.SilentNetwork
+	(*SharedPort)(nil),                  // 24: mistgate.admin.v1.SharedPort
+	(*SharedRoute)(nil),                 // 25: mistgate.admin.v1.SharedRoute
+	(*SharedUnknownName)(nil),           // 26: mistgate.admin.v1.SharedUnknownName
+	(*CreateEnrollmentRequest)(nil),     // 27: mistgate.admin.v1.CreateEnrollmentRequest
+	(*CreateEnrollmentResponse)(nil),    // 28: mistgate.admin.v1.CreateEnrollmentResponse
+	(*UpdateNodeRequest)(nil),           // 29: mistgate.admin.v1.UpdateNodeRequest
+	(*DnsResolvers)(nil),                // 30: mistgate.admin.v1.DnsResolvers
+	(*UpdateNodeResponse)(nil),          // 31: mistgate.admin.v1.UpdateNodeResponse
+	(*SetNodeDecoyModeRequest)(nil),     // 32: mistgate.admin.v1.SetNodeDecoyModeRequest
+	(*SetNodeDecoyModeResponse)(nil),    // 33: mistgate.admin.v1.SetNodeDecoyModeResponse
+	(*UploadNodeDecoyRequest)(nil),      // 34: mistgate.admin.v1.UploadNodeDecoyRequest
+	(*UploadNodeDecoyResponse)(nil),     // 35: mistgate.admin.v1.UploadNodeDecoyResponse
+	(*SetNodesDecoyModeRequest)(nil),    // 36: mistgate.admin.v1.SetNodesDecoyModeRequest
+	(*SetNodesDecoyModeResponse)(nil),   // 37: mistgate.admin.v1.SetNodesDecoyModeResponse
+	(*RestartInboundsRequest)(nil),      // 38: mistgate.admin.v1.RestartInboundsRequest
+	(*RestartInboundsResponse)(nil),     // 39: mistgate.admin.v1.RestartInboundsResponse
+	(*PrepareAwgKernelRequest)(nil),     // 40: mistgate.admin.v1.PrepareAwgKernelRequest
+	(*PrepareAwgKernelResponse)(nil),    // 41: mistgate.admin.v1.PrepareAwgKernelResponse
+	(*MeasureBandwidthRequest)(nil),     // 42: mistgate.admin.v1.MeasureBandwidthRequest
+	(*MeasureBandwidthResponse)(nil),    // 43: mistgate.admin.v1.MeasureBandwidthResponse
+	(*CheckPortsRequest)(nil),           // 44: mistgate.admin.v1.CheckPortsRequest
+	(*CheckPortsResponse)(nil),          // 45: mistgate.admin.v1.CheckPortsResponse
+	(*CheckIpv6Request)(nil),            // 46: mistgate.admin.v1.CheckIpv6Request
+	(*Ipv6PortVerdict)(nil),             // 47: mistgate.admin.v1.Ipv6PortVerdict
+	(*CheckIpv6Response)(nil),           // 48: mistgate.admin.v1.CheckIpv6Response
+	(*UpdateIpv6EntryRequest)(nil),      // 49: mistgate.admin.v1.UpdateIpv6EntryRequest
+	(*UpdateIpv6EntryResponse)(nil),     // 50: mistgate.admin.v1.UpdateIpv6EntryResponse
+	(*RetireNodeRequest)(nil),           // 51: mistgate.admin.v1.RetireNodeRequest
+	(*RetireNodeResponse)(nil),          // 52: mistgate.admin.v1.RetireNodeResponse
+	(*GetNodeConnectionsRequest)(nil),   // 53: mistgate.admin.v1.GetNodeConnectionsRequest
+	(*GetFleetConnectionsRequest)(nil),  // 54: mistgate.admin.v1.GetFleetConnectionsRequest
+	(*NodeConnections)(nil),             // 55: mistgate.admin.v1.NodeConnections
+	(*GetFleetConnectionsResponse)(nil), // 56: mistgate.admin.v1.GetFleetConnectionsResponse
+	(*GetNetworksRequest)(nil),          // 57: mistgate.admin.v1.GetNetworksRequest
+	(*NetworkNodeRef)(nil),              // 58: mistgate.admin.v1.NetworkNodeRef
+	(*NetworkHourRow)(nil),              // 59: mistgate.admin.v1.NetworkHourRow
+	(*GetNetworksResponse)(nil),         // 60: mistgate.admin.v1.GetNetworksResponse
+	(*GetNodeJournalRequest)(nil),       // 61: mistgate.admin.v1.GetNodeJournalRequest
+	(*NodeJournalEntry)(nil),            // 62: mistgate.admin.v1.NodeJournalEntry
+	(*GetNodeJournalResponse)(nil),      // 63: mistgate.admin.v1.GetNodeJournalResponse
+	(*InboundConnections)(nil),          // 64: mistgate.admin.v1.InboundConnections
+	(*ClientConnections)(nil),           // 65: mistgate.admin.v1.ClientConnections
+	(*AwgPackets)(nil),                  // 66: mistgate.admin.v1.AwgPackets
+	(*GetNodeConnectionsResponse)(nil),  // 67: mistgate.admin.v1.GetNodeConnectionsResponse
+	(*StreamLogsRequest)(nil),           // 68: mistgate.admin.v1.StreamLogsRequest
+	(*LogLine)(nil),                     // 69: mistgate.admin.v1.LogLine
+	(*StreamLogsResponse)(nil),          // 70: mistgate.admin.v1.StreamLogsResponse
+	(*GetNodeRuntimeRequest)(nil),       // 71: mistgate.admin.v1.GetNodeRuntimeRequest
+	(*InboundRuntime)(nil),              // 72: mistgate.admin.v1.InboundRuntime
+	(*NodeRuntime)(nil),                 // 73: mistgate.admin.v1.NodeRuntime
+	(*GetNodeRuntimeResponse)(nil),      // 74: mistgate.admin.v1.GetNodeRuntimeResponse
+	(*GetNodeHostHistoryRequest)(nil),   // 75: mistgate.admin.v1.GetNodeHostHistoryRequest
+	(*HostHour)(nil),                    // 76: mistgate.admin.v1.HostHour
+	(*GetNodeHostHistoryResponse)(nil),  // 77: mistgate.admin.v1.GetNodeHostHistoryResponse
+	(*GetPathLossRequest)(nil),          // 78: mistgate.admin.v1.GetPathLossRequest
+	(*PathLossRow)(nil),                 // 79: mistgate.admin.v1.PathLossRow
+	(*PathLossTarget)(nil),              // 80: mistgate.admin.v1.PathLossTarget
+	(*GetPathLossResponse)(nil),         // 81: mistgate.admin.v1.GetPathLossResponse
+	nil,                                 // 82: mistgate.admin.v1.NodeJournalEntry.AttrsEntry
+	(NodeStatus)(0),                     // 83: mistgate.admin.v1.NodeStatus
+	(*StatusReason)(nil),                // 84: mistgate.admin.v1.StatusReason
+	(*ProtocolCount)(nil),               // 85: mistgate.admin.v1.ProtocolCount
+	(*WarpSummary)(nil),                 // 86: mistgate.admin.v1.WarpSummary
+	(NodeShareMode)(0),                  // 87: mistgate.admin.v1.NodeShareMode
+	(*Inbound)(nil),                     // 88: mistgate.admin.v1.Inbound
+	(*PortCheck)(nil),                   // 89: mistgate.admin.v1.PortCheck
+	(*TcpCheck)(nil),                    // 90: mistgate.admin.v1.TcpCheck
+	(*NodeSharing)(nil),                 // 91: mistgate.admin.v1.NodeSharing
+	(*HelloKexDevice)(nil),              // 92: mistgate.admin.v1.HelloKexDevice
+	(EventSeverity)(0),                  // 93: mistgate.admin.v1.EventSeverity
+	(*LinkHour)(nil),                    // 94: mistgate.admin.v1.LinkHour
 }
 var file_mistgate_admin_v1_node_proto_depIdxs = []int32{
-	58, // 0: mistgate.admin.v1.Node.status:type_name -> mistgate.admin.v1.NodeStatus
-	59, // 1: mistgate.admin.v1.Node.reason:type_name -> mistgate.admin.v1.StatusReason
-	60, // 2: mistgate.admin.v1.Node.online:type_name -> mistgate.admin.v1.ProtocolCount
-	61, // 3: mistgate.admin.v1.Node.warp:type_name -> mistgate.admin.v1.WarpSummary
-	7,  // 4: mistgate.admin.v1.Node.awg_prepare:type_name -> mistgate.admin.v1.AwgPrepare
-	5,  // 5: mistgate.admin.v1.Node.ipv6:type_name -> mistgate.admin.v1.NodeIpv6
-	6,  // 6: mistgate.admin.v1.NodeIpv6.addresses:type_name -> mistgate.admin.v1.Ipv6Address
-	38, // 7: mistgate.admin.v1.NodeIpv6.last_check:type_name -> mistgate.admin.v1.CheckIpv6Response
-	0,  // 8: mistgate.admin.v1.AwgPrepare.state:type_name -> mistgate.admin.v1.AwgPrepareState
-	4,  // 9: mistgate.admin.v1.ListNodesResponse.nodes:type_name -> mistgate.admin.v1.Node
-	4,  // 10: mistgate.admin.v1.GetNodeResponse.node:type_name -> mistgate.admin.v1.Node
-	11, // 11: mistgate.admin.v1.GetNodeResponse.metrics:type_name -> mistgate.admin.v1.NodeMetrics
-	12, // 12: mistgate.admin.v1.GetNodeResponse.facts:type_name -> mistgate.admin.v1.NodeFacts
-	62, // 13: mistgate.admin.v1.GetNodeResponse.inbounds:type_name -> mistgate.admin.v1.Inbound
-	14, // 14: mistgate.admin.v1.GetNodeResponse.online_users:type_name -> mistgate.admin.v1.OnlineUser
-	15, // 15: mistgate.admin.v1.GetNodeResponse.top_today:type_name -> mistgate.admin.v1.TopUser
-	13, // 16: mistgate.admin.v1.GetNodeResponse.timeouts:type_name -> mistgate.admin.v1.NodeTimeouts
-	63, // 17: mistgate.admin.v1.GetNodeResponse.port_checks:type_name -> mistgate.admin.v1.PortCheck
-	64, // 18: mistgate.admin.v1.GetNodeResponse.tcp_checks:type_name -> mistgate.admin.v1.TcpCheck
-	4,  // 19: mistgate.admin.v1.CreateEnrollmentResponse.node:type_name -> mistgate.admin.v1.Node
-	20, // 20: mistgate.admin.v1.UpdateNodeRequest.dns_resolvers:type_name -> mistgate.admin.v1.DnsResolvers
-	13, // 21: mistgate.admin.v1.UpdateNodeRequest.timeouts:type_name -> mistgate.admin.v1.NodeTimeouts
-	4,  // 22: mistgate.admin.v1.UpdateNodeResponse.node:type_name -> mistgate.admin.v1.Node
-	4,  // 23: mistgate.admin.v1.SetNodeDecoyModeResponse.node:type_name -> mistgate.admin.v1.Node
-	4,  // 24: mistgate.admin.v1.UploadNodeDecoyResponse.node:type_name -> mistgate.admin.v1.Node
-	4,  // 25: mistgate.admin.v1.SetNodesDecoyModeResponse.nodes:type_name -> mistgate.admin.v1.Node
-	1,  // 26: mistgate.admin.v1.PrepareAwgKernelResponse.outcome:type_name -> mistgate.admin.v1.PrepareAwgOutcome
-	4,  // 27: mistgate.admin.v1.PrepareAwgKernelResponse.node:type_name -> mistgate.admin.v1.Node
-	63, // 28: mistgate.admin.v1.CheckPortsResponse.ports:type_name -> mistgate.admin.v1.PortCheck
-	64, // 29: mistgate.admin.v1.CheckPortsResponse.tcp:type_name -> mistgate.admin.v1.TcpCheck
-	37, // 30: mistgate.admin.v1.CheckIpv6Response.verdicts:type_name -> mistgate.admin.v1.Ipv6PortVerdict
-	2,  // 31: mistgate.admin.v1.UpdateIpv6EntryRequest.action:type_name -> mistgate.admin.v1.Ipv6EntryAction
-	4,  // 32: mistgate.admin.v1.UpdateIpv6EntryResponse.node:type_name -> mistgate.admin.v1.Node
-	38, // 33: mistgate.admin.v1.UpdateIpv6EntryResponse.check:type_name -> mistgate.admin.v1.CheckIpv6Response
-	50, // 34: mistgate.admin.v1.NodeConnections.inbounds:type_name -> mistgate.admin.v1.InboundConnections
-	45, // 35: mistgate.admin.v1.GetFleetConnectionsResponse.nodes:type_name -> mistgate.admin.v1.NodeConnections
-	65, // 36: mistgate.admin.v1.GetNodeJournalRequest.min_level:type_name -> mistgate.admin.v1.EventSeverity
-	65, // 37: mistgate.admin.v1.NodeJournalEntry.level:type_name -> mistgate.admin.v1.EventSeverity
-	57, // 38: mistgate.admin.v1.NodeJournalEntry.attrs:type_name -> mistgate.admin.v1.NodeJournalEntry.AttrsEntry
-	48, // 39: mistgate.admin.v1.GetNodeJournalResponse.entries:type_name -> mistgate.admin.v1.NodeJournalEntry
-	66, // 40: mistgate.admin.v1.InboundConnections.hours:type_name -> mistgate.admin.v1.LinkHour
-	51, // 41: mistgate.admin.v1.InboundConnections.clients:type_name -> mistgate.admin.v1.ClientConnections
-	52, // 42: mistgate.admin.v1.InboundConnections.awg:type_name -> mistgate.admin.v1.AwgPackets
-	50, // 43: mistgate.admin.v1.GetNodeConnectionsResponse.inbounds:type_name -> mistgate.admin.v1.InboundConnections
-	3,  // 44: mistgate.admin.v1.StreamLogsRequest.min_level:type_name -> mistgate.admin.v1.LogLevel
-	3,  // 45: mistgate.admin.v1.LogLine.level:type_name -> mistgate.admin.v1.LogLevel
-	55, // 46: mistgate.admin.v1.StreamLogsResponse.lines:type_name -> mistgate.admin.v1.LogLine
-	8,  // 47: mistgate.admin.v1.NodeService.ListNodes:input_type -> mistgate.admin.v1.ListNodesRequest
-	10, // 48: mistgate.admin.v1.NodeService.GetNode:input_type -> mistgate.admin.v1.GetNodeRequest
-	17, // 49: mistgate.admin.v1.NodeService.CreateEnrollment:input_type -> mistgate.admin.v1.CreateEnrollmentRequest
-	19, // 50: mistgate.admin.v1.NodeService.UpdateNode:input_type -> mistgate.admin.v1.UpdateNodeRequest
-	22, // 51: mistgate.admin.v1.NodeService.SetNodeDecoyMode:input_type -> mistgate.admin.v1.SetNodeDecoyModeRequest
-	24, // 52: mistgate.admin.v1.NodeService.UploadNodeDecoy:input_type -> mistgate.admin.v1.UploadNodeDecoyRequest
-	26, // 53: mistgate.admin.v1.NodeService.SetNodesDecoyMode:input_type -> mistgate.admin.v1.SetNodesDecoyModeRequest
-	28, // 54: mistgate.admin.v1.NodeService.RestartInbounds:input_type -> mistgate.admin.v1.RestartInboundsRequest
-	30, // 55: mistgate.admin.v1.NodeService.PrepareAwgKernel:input_type -> mistgate.admin.v1.PrepareAwgKernelRequest
-	32, // 56: mistgate.admin.v1.NodeService.MeasureBandwidth:input_type -> mistgate.admin.v1.MeasureBandwidthRequest
-	34, // 57: mistgate.admin.v1.NodeService.CheckPorts:input_type -> mistgate.admin.v1.CheckPortsRequest
-	36, // 58: mistgate.admin.v1.NodeService.CheckIpv6:input_type -> mistgate.admin.v1.CheckIpv6Request
-	39, // 59: mistgate.admin.v1.NodeService.UpdateIpv6Entry:input_type -> mistgate.admin.v1.UpdateIpv6EntryRequest
-	41, // 60: mistgate.admin.v1.NodeService.RetireNode:input_type -> mistgate.admin.v1.RetireNodeRequest
-	54, // 61: mistgate.admin.v1.NodeService.StreamLogs:input_type -> mistgate.admin.v1.StreamLogsRequest
-	43, // 62: mistgate.admin.v1.NodeService.GetNodeConnections:input_type -> mistgate.admin.v1.GetNodeConnectionsRequest
-	47, // 63: mistgate.admin.v1.NodeService.GetNodeJournal:input_type -> mistgate.admin.v1.GetNodeJournalRequest
-	44, // 64: mistgate.admin.v1.NodeService.GetFleetConnections:input_type -> mistgate.admin.v1.GetFleetConnectionsRequest
-	9,  // 65: mistgate.admin.v1.NodeService.ListNodes:output_type -> mistgate.admin.v1.ListNodesResponse
-	16, // 66: mistgate.admin.v1.NodeService.GetNode:output_type -> mistgate.admin.v1.GetNodeResponse
-	18, // 67: mistgate.admin.v1.NodeService.CreateEnrollment:output_type -> mistgate.admin.v1.CreateEnrollmentResponse
-	21, // 68: mistgate.admin.v1.NodeService.UpdateNode:output_type -> mistgate.admin.v1.UpdateNodeResponse
-	23, // 69: mistgate.admin.v1.NodeService.SetNodeDecoyMode:output_type -> mistgate.admin.v1.SetNodeDecoyModeResponse
-	25, // 70: mistgate.admin.v1.NodeService.UploadNodeDecoy:output_type -> mistgate.admin.v1.UploadNodeDecoyResponse
-	27, // 71: mistgate.admin.v1.NodeService.SetNodesDecoyMode:output_type -> mistgate.admin.v1.SetNodesDecoyModeResponse
-	29, // 72: mistgate.admin.v1.NodeService.RestartInbounds:output_type -> mistgate.admin.v1.RestartInboundsResponse
-	31, // 73: mistgate.admin.v1.NodeService.PrepareAwgKernel:output_type -> mistgate.admin.v1.PrepareAwgKernelResponse
-	33, // 74: mistgate.admin.v1.NodeService.MeasureBandwidth:output_type -> mistgate.admin.v1.MeasureBandwidthResponse
-	35, // 75: mistgate.admin.v1.NodeService.CheckPorts:output_type -> mistgate.admin.v1.CheckPortsResponse
-	38, // 76: mistgate.admin.v1.NodeService.CheckIpv6:output_type -> mistgate.admin.v1.CheckIpv6Response
-	40, // 77: mistgate.admin.v1.NodeService.UpdateIpv6Entry:output_type -> mistgate.admin.v1.UpdateIpv6EntryResponse
-	42, // 78: mistgate.admin.v1.NodeService.RetireNode:output_type -> mistgate.admin.v1.RetireNodeResponse
-	56, // 79: mistgate.admin.v1.NodeService.StreamLogs:output_type -> mistgate.admin.v1.StreamLogsResponse
-	53, // 80: mistgate.admin.v1.NodeService.GetNodeConnections:output_type -> mistgate.admin.v1.GetNodeConnectionsResponse
-	49, // 81: mistgate.admin.v1.NodeService.GetNodeJournal:output_type -> mistgate.admin.v1.GetNodeJournalResponse
-	46, // 82: mistgate.admin.v1.NodeService.GetFleetConnections:output_type -> mistgate.admin.v1.GetFleetConnectionsResponse
-	65, // [65:83] is the sub-list for method output_type
-	47, // [47:65] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	83, // 0: mistgate.admin.v1.Node.status:type_name -> mistgate.admin.v1.NodeStatus
+	84, // 1: mistgate.admin.v1.Node.reason:type_name -> mistgate.admin.v1.StatusReason
+	85, // 2: mistgate.admin.v1.Node.online:type_name -> mistgate.admin.v1.ProtocolCount
+	86, // 3: mistgate.admin.v1.Node.warp:type_name -> mistgate.admin.v1.WarpSummary
+	8,  // 4: mistgate.admin.v1.Node.awg_prepare:type_name -> mistgate.admin.v1.AwgPrepare
+	6,  // 5: mistgate.admin.v1.Node.ipv6:type_name -> mistgate.admin.v1.NodeIpv6
+	5,  // 6: mistgate.admin.v1.Node.sharing:type_name -> mistgate.admin.v1.NodeShareSummary
+	87, // 7: mistgate.admin.v1.NodeShareSummary.mode:type_name -> mistgate.admin.v1.NodeShareMode
+	7,  // 8: mistgate.admin.v1.NodeIpv6.addresses:type_name -> mistgate.admin.v1.Ipv6Address
+	48, // 9: mistgate.admin.v1.NodeIpv6.last_check:type_name -> mistgate.admin.v1.CheckIpv6Response
+	0,  // 10: mistgate.admin.v1.AwgPrepare.state:type_name -> mistgate.admin.v1.AwgPrepareState
+	4,  // 11: mistgate.admin.v1.ListNodesResponse.nodes:type_name -> mistgate.admin.v1.Node
+	15, // 12: mistgate.admin.v1.NodeMetrics.agent:type_name -> mistgate.admin.v1.ProcessUsage
+	4,  // 13: mistgate.admin.v1.GetNodeResponse.node:type_name -> mistgate.admin.v1.Node
+	14, // 14: mistgate.admin.v1.GetNodeResponse.metrics:type_name -> mistgate.admin.v1.NodeMetrics
+	16, // 15: mistgate.admin.v1.GetNodeResponse.facts:type_name -> mistgate.admin.v1.NodeFacts
+	88, // 16: mistgate.admin.v1.GetNodeResponse.inbounds:type_name -> mistgate.admin.v1.Inbound
+	18, // 17: mistgate.admin.v1.GetNodeResponse.online_users:type_name -> mistgate.admin.v1.OnlineUser
+	19, // 18: mistgate.admin.v1.GetNodeResponse.top_today:type_name -> mistgate.admin.v1.TopUser
+	17, // 19: mistgate.admin.v1.GetNodeResponse.timeouts:type_name -> mistgate.admin.v1.NodeTimeouts
+	89, // 20: mistgate.admin.v1.GetNodeResponse.port_checks:type_name -> mistgate.admin.v1.PortCheck
+	90, // 21: mistgate.admin.v1.GetNodeResponse.tcp_checks:type_name -> mistgate.admin.v1.TcpCheck
+	24, // 22: mistgate.admin.v1.GetNodeResponse.shared_ports:type_name -> mistgate.admin.v1.SharedPort
+	21, // 23: mistgate.admin.v1.GetNodeResponse.silent_ports:type_name -> mistgate.admin.v1.SilentPort
+	22, // 24: mistgate.admin.v1.SilentPort.evidence:type_name -> mistgate.admin.v1.SilentEvidence
+	23, // 25: mistgate.admin.v1.SilentPort.networks:type_name -> mistgate.admin.v1.SilentNetwork
+	25, // 26: mistgate.admin.v1.SharedPort.routes:type_name -> mistgate.admin.v1.SharedRoute
+	26, // 27: mistgate.admin.v1.SharedPort.unknown_names:type_name -> mistgate.admin.v1.SharedUnknownName
+	91, // 28: mistgate.admin.v1.CreateEnrollmentRequest.sharing:type_name -> mistgate.admin.v1.NodeSharing
+	4,  // 29: mistgate.admin.v1.CreateEnrollmentResponse.node:type_name -> mistgate.admin.v1.Node
+	30, // 30: mistgate.admin.v1.UpdateNodeRequest.dns_resolvers:type_name -> mistgate.admin.v1.DnsResolvers
+	17, // 31: mistgate.admin.v1.UpdateNodeRequest.timeouts:type_name -> mistgate.admin.v1.NodeTimeouts
+	4,  // 32: mistgate.admin.v1.UpdateNodeResponse.node:type_name -> mistgate.admin.v1.Node
+	4,  // 33: mistgate.admin.v1.SetNodeDecoyModeResponse.node:type_name -> mistgate.admin.v1.Node
+	4,  // 34: mistgate.admin.v1.UploadNodeDecoyResponse.node:type_name -> mistgate.admin.v1.Node
+	4,  // 35: mistgate.admin.v1.SetNodesDecoyModeResponse.nodes:type_name -> mistgate.admin.v1.Node
+	1,  // 36: mistgate.admin.v1.PrepareAwgKernelResponse.outcome:type_name -> mistgate.admin.v1.PrepareAwgOutcome
+	4,  // 37: mistgate.admin.v1.PrepareAwgKernelResponse.node:type_name -> mistgate.admin.v1.Node
+	89, // 38: mistgate.admin.v1.CheckPortsResponse.ports:type_name -> mistgate.admin.v1.PortCheck
+	90, // 39: mistgate.admin.v1.CheckPortsResponse.tcp:type_name -> mistgate.admin.v1.TcpCheck
+	47, // 40: mistgate.admin.v1.CheckIpv6Response.verdicts:type_name -> mistgate.admin.v1.Ipv6PortVerdict
+	2,  // 41: mistgate.admin.v1.UpdateIpv6EntryRequest.action:type_name -> mistgate.admin.v1.Ipv6EntryAction
+	4,  // 42: mistgate.admin.v1.UpdateIpv6EntryResponse.node:type_name -> mistgate.admin.v1.Node
+	48, // 43: mistgate.admin.v1.UpdateIpv6EntryResponse.check:type_name -> mistgate.admin.v1.CheckIpv6Response
+	64, // 44: mistgate.admin.v1.NodeConnections.inbounds:type_name -> mistgate.admin.v1.InboundConnections
+	55, // 45: mistgate.admin.v1.GetFleetConnectionsResponse.nodes:type_name -> mistgate.admin.v1.NodeConnections
+	92, // 46: mistgate.admin.v1.GetFleetConnectionsResponse.hello_kex_classic:type_name -> mistgate.admin.v1.HelloKexDevice
+	59, // 47: mistgate.admin.v1.GetNetworksResponse.rows:type_name -> mistgate.admin.v1.NetworkHourRow
+	58, // 48: mistgate.admin.v1.GetNetworksResponse.nodes_without_nets:type_name -> mistgate.admin.v1.NetworkNodeRef
+	58, // 49: mistgate.admin.v1.GetNetworksResponse.nodes_without_table:type_name -> mistgate.admin.v1.NetworkNodeRef
+	93, // 50: mistgate.admin.v1.GetNodeJournalRequest.min_level:type_name -> mistgate.admin.v1.EventSeverity
+	93, // 51: mistgate.admin.v1.NodeJournalEntry.level:type_name -> mistgate.admin.v1.EventSeverity
+	82, // 52: mistgate.admin.v1.NodeJournalEntry.attrs:type_name -> mistgate.admin.v1.NodeJournalEntry.AttrsEntry
+	62, // 53: mistgate.admin.v1.GetNodeJournalResponse.entries:type_name -> mistgate.admin.v1.NodeJournalEntry
+	94, // 54: mistgate.admin.v1.InboundConnections.hours:type_name -> mistgate.admin.v1.LinkHour
+	65, // 55: mistgate.admin.v1.InboundConnections.clients:type_name -> mistgate.admin.v1.ClientConnections
+	66, // 56: mistgate.admin.v1.InboundConnections.awg:type_name -> mistgate.admin.v1.AwgPackets
+	64, // 57: mistgate.admin.v1.GetNodeConnectionsResponse.inbounds:type_name -> mistgate.admin.v1.InboundConnections
+	3,  // 58: mistgate.admin.v1.StreamLogsRequest.min_level:type_name -> mistgate.admin.v1.LogLevel
+	3,  // 59: mistgate.admin.v1.LogLine.level:type_name -> mistgate.admin.v1.LogLevel
+	69, // 60: mistgate.admin.v1.StreamLogsResponse.lines:type_name -> mistgate.admin.v1.LogLine
+	72, // 61: mistgate.admin.v1.NodeRuntime.inbounds:type_name -> mistgate.admin.v1.InboundRuntime
+	73, // 62: mistgate.admin.v1.GetNodeRuntimeResponse.nodes:type_name -> mistgate.admin.v1.NodeRuntime
+	76, // 63: mistgate.admin.v1.GetNodeHostHistoryResponse.hours:type_name -> mistgate.admin.v1.HostHour
+	79, // 64: mistgate.admin.v1.GetPathLossResponse.rows:type_name -> mistgate.admin.v1.PathLossRow
+	80, // 65: mistgate.admin.v1.GetPathLossResponse.targets:type_name -> mistgate.admin.v1.PathLossTarget
+	9,  // 66: mistgate.admin.v1.NodeService.ListNodes:input_type -> mistgate.admin.v1.ListNodesRequest
+	11, // 67: mistgate.admin.v1.NodeService.SetNodeOrder:input_type -> mistgate.admin.v1.SetNodeOrderRequest
+	13, // 68: mistgate.admin.v1.NodeService.GetNode:input_type -> mistgate.admin.v1.GetNodeRequest
+	27, // 69: mistgate.admin.v1.NodeService.CreateEnrollment:input_type -> mistgate.admin.v1.CreateEnrollmentRequest
+	29, // 70: mistgate.admin.v1.NodeService.UpdateNode:input_type -> mistgate.admin.v1.UpdateNodeRequest
+	32, // 71: mistgate.admin.v1.NodeService.SetNodeDecoyMode:input_type -> mistgate.admin.v1.SetNodeDecoyModeRequest
+	34, // 72: mistgate.admin.v1.NodeService.UploadNodeDecoy:input_type -> mistgate.admin.v1.UploadNodeDecoyRequest
+	36, // 73: mistgate.admin.v1.NodeService.SetNodesDecoyMode:input_type -> mistgate.admin.v1.SetNodesDecoyModeRequest
+	38, // 74: mistgate.admin.v1.NodeService.RestartInbounds:input_type -> mistgate.admin.v1.RestartInboundsRequest
+	40, // 75: mistgate.admin.v1.NodeService.PrepareAwgKernel:input_type -> mistgate.admin.v1.PrepareAwgKernelRequest
+	42, // 76: mistgate.admin.v1.NodeService.MeasureBandwidth:input_type -> mistgate.admin.v1.MeasureBandwidthRequest
+	44, // 77: mistgate.admin.v1.NodeService.CheckPorts:input_type -> mistgate.admin.v1.CheckPortsRequest
+	46, // 78: mistgate.admin.v1.NodeService.CheckIpv6:input_type -> mistgate.admin.v1.CheckIpv6Request
+	49, // 79: mistgate.admin.v1.NodeService.UpdateIpv6Entry:input_type -> mistgate.admin.v1.UpdateIpv6EntryRequest
+	51, // 80: mistgate.admin.v1.NodeService.RetireNode:input_type -> mistgate.admin.v1.RetireNodeRequest
+	68, // 81: mistgate.admin.v1.NodeService.StreamLogs:input_type -> mistgate.admin.v1.StreamLogsRequest
+	53, // 82: mistgate.admin.v1.NodeService.GetNodeConnections:input_type -> mistgate.admin.v1.GetNodeConnectionsRequest
+	61, // 83: mistgate.admin.v1.NodeService.GetNodeJournal:input_type -> mistgate.admin.v1.GetNodeJournalRequest
+	54, // 84: mistgate.admin.v1.NodeService.GetFleetConnections:input_type -> mistgate.admin.v1.GetFleetConnectionsRequest
+	57, // 85: mistgate.admin.v1.NodeService.GetNetworks:input_type -> mistgate.admin.v1.GetNetworksRequest
+	71, // 86: mistgate.admin.v1.NodeService.GetNodeRuntime:input_type -> mistgate.admin.v1.GetNodeRuntimeRequest
+	75, // 87: mistgate.admin.v1.NodeService.GetNodeHostHistory:input_type -> mistgate.admin.v1.GetNodeHostHistoryRequest
+	78, // 88: mistgate.admin.v1.NodeService.GetPathLoss:input_type -> mistgate.admin.v1.GetPathLossRequest
+	10, // 89: mistgate.admin.v1.NodeService.ListNodes:output_type -> mistgate.admin.v1.ListNodesResponse
+	12, // 90: mistgate.admin.v1.NodeService.SetNodeOrder:output_type -> mistgate.admin.v1.SetNodeOrderResponse
+	20, // 91: mistgate.admin.v1.NodeService.GetNode:output_type -> mistgate.admin.v1.GetNodeResponse
+	28, // 92: mistgate.admin.v1.NodeService.CreateEnrollment:output_type -> mistgate.admin.v1.CreateEnrollmentResponse
+	31, // 93: mistgate.admin.v1.NodeService.UpdateNode:output_type -> mistgate.admin.v1.UpdateNodeResponse
+	33, // 94: mistgate.admin.v1.NodeService.SetNodeDecoyMode:output_type -> mistgate.admin.v1.SetNodeDecoyModeResponse
+	35, // 95: mistgate.admin.v1.NodeService.UploadNodeDecoy:output_type -> mistgate.admin.v1.UploadNodeDecoyResponse
+	37, // 96: mistgate.admin.v1.NodeService.SetNodesDecoyMode:output_type -> mistgate.admin.v1.SetNodesDecoyModeResponse
+	39, // 97: mistgate.admin.v1.NodeService.RestartInbounds:output_type -> mistgate.admin.v1.RestartInboundsResponse
+	41, // 98: mistgate.admin.v1.NodeService.PrepareAwgKernel:output_type -> mistgate.admin.v1.PrepareAwgKernelResponse
+	43, // 99: mistgate.admin.v1.NodeService.MeasureBandwidth:output_type -> mistgate.admin.v1.MeasureBandwidthResponse
+	45, // 100: mistgate.admin.v1.NodeService.CheckPorts:output_type -> mistgate.admin.v1.CheckPortsResponse
+	48, // 101: mistgate.admin.v1.NodeService.CheckIpv6:output_type -> mistgate.admin.v1.CheckIpv6Response
+	50, // 102: mistgate.admin.v1.NodeService.UpdateIpv6Entry:output_type -> mistgate.admin.v1.UpdateIpv6EntryResponse
+	52, // 103: mistgate.admin.v1.NodeService.RetireNode:output_type -> mistgate.admin.v1.RetireNodeResponse
+	70, // 104: mistgate.admin.v1.NodeService.StreamLogs:output_type -> mistgate.admin.v1.StreamLogsResponse
+	67, // 105: mistgate.admin.v1.NodeService.GetNodeConnections:output_type -> mistgate.admin.v1.GetNodeConnectionsResponse
+	63, // 106: mistgate.admin.v1.NodeService.GetNodeJournal:output_type -> mistgate.admin.v1.GetNodeJournalResponse
+	56, // 107: mistgate.admin.v1.NodeService.GetFleetConnections:output_type -> mistgate.admin.v1.GetFleetConnectionsResponse
+	60, // 108: mistgate.admin.v1.NodeService.GetNetworks:output_type -> mistgate.admin.v1.GetNetworksResponse
+	74, // 109: mistgate.admin.v1.NodeService.GetNodeRuntime:output_type -> mistgate.admin.v1.GetNodeRuntimeResponse
+	77, // 110: mistgate.admin.v1.NodeService.GetNodeHostHistory:output_type -> mistgate.admin.v1.GetNodeHostHistoryResponse
+	81, // 111: mistgate.admin.v1.NodeService.GetPathLoss:output_type -> mistgate.admin.v1.GetPathLossResponse
+	89, // [89:112] is the sub-list for method output_type
+	66, // [66:89] is the sub-list for method input_type
+	66, // [66:66] is the sub-list for extension type_name
+	66, // [66:66] is the sub-list for extension extendee
+	0,  // [0:66] is the sub-list for field type_name
 }
 
 func init() { file_mistgate_admin_v1_node_proto_init() }
@@ -5204,14 +8581,14 @@ func file_mistgate_admin_v1_node_proto_init() {
 	}
 	file_mistgate_admin_v1_common_proto_init()
 	file_mistgate_admin_v1_fleet_proto_init()
-	file_mistgate_admin_v1_node_proto_msgTypes[15].OneofWrappers = []any{}
+	file_mistgate_admin_v1_node_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mistgate_admin_v1_node_proto_rawDesc), len(file_mistgate_admin_v1_node_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   54,
+			NumMessages:   79,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

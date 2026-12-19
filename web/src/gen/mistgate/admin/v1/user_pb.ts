@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { App, LinkHour } from "./common_pb";
+import type { App, HelloKexDevice, LinkHour } from "./common_pb";
 import { file_mistgate_admin_v1_common } from "./common_pb";
 import type { ProfileFormat } from "./profile_pb";
 import { file_mistgate_admin_v1_profile } from "./profile_pb";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mistgate/admin/v1/user.proto.
  */
 export const file_mistgate_admin_v1_user: GenFile = /*@__PURE__*/
-  fileDesc("ChxtaXN0Z2F0ZS9hZG1pbi92MS91c2VyLnByb3RvEhFtaXN0Z2F0ZS5hZG1pbi52MSJLChhHZXRVc2VyQ29ubmVjdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgVob3VycxgCIAEoDRIPCgdieV9ob3VyGAMgASgIIt8DChBEZXZpY2VDb25uZWN0aW9uEhEKCWRldmljZV9pZBgBIAEoCRIPCgdub2RlX2lkGAIgASgJEhEKCW5vZGVfbmFtZRgDIAEoCRISCgppbmJvdW5kX2lkGAQgASgJEhQKDHByb2ZpbGVfbmFtZRgFIAEoCRIQCghwcm90b2NvbBgGIAEoCRIQCghjb25uZWN0cxgHIAEoDRIPCgdyZWplY3RzGAggASgNEg0KBWRyb3BzGAkgASgNEg4KBnN0YWxscxgKIAEoDRIUCghvbmxpbmVfcxgLIAEoBEICMAISGgoObGFzdF9ob3VyX3VuaXgYDCABKANCAjACEhAKCHBsYXRmb3JtGA0gASgJEg4KBmNsaWVudBgOIAEoCRIMCgRraW5kGA8gASgJEioKBWhvdXJzGBAgAygLMhsubWlzdGdhdGUuYWRtaW4udjEuTGlua0hvdXISFQoNY2xpZW50X2Nsb3NlcxgRIAEoDRIPCgdmcmVlemVzGBIgASgNEg0KBXF1aWV0GBMgASgNEg4KBnJ0dF9tcxgUIAEoDRIVCg1sb3NzX3Blcm1pbGxlGBUgASgNEhMKC3J0dF9zYW1wbGVzGBYgASgNEhUKCXBrdHNfc2VudBgXIAEoBEICMAIinAEKGUdldFVzZXJDb25uZWN0aW9uUmVzcG9uc2USFgoKc2luY2VfdW5peBgBIAEoA0ICMAISFAoIbm93X3VuaXgYAiABKANCAjACEjEKBHJvd3MYAyADKAsyIy5taXN0Z2F0ZS5hZG1pbi52MS5EZXZpY2VDb25uZWN0aW9uEh4KFm5vZGVzX3dpdGhvdXRfY291bnRlcnMYBCADKAkiPQoKQXBwVG9nZ2xlcxIMCgRoYXBwGAEgASgIEg8KB2FtbmV6aWEYAiABKAgSEAoIdGVsZWdyYW0YAyABKAgiLgoNTm9kZVNlbGVjdGlvbhILCgNhbGwYASABKAgSEAoIbm9kZV9pZHMYAiADKAkilwcKBFVzZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghncm91cF9pZBgDIAEoCRISCgpncm91cF9uYW1lGAQgASgJEi0KBnN0YXR1cxgFIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLlVzZXJTdGF0dXMSKwoEYXBwcxgGIAEoCzIdLm1pc3RnYXRlLmFkbWluLnYxLkFwcFRvZ2dsZXMSIwoDdmlhGAcgAygOMhYubWlzdGdhdGUuYWRtaW4udjEuQXBwEhQKDGRldmljZXNfdXNlZBgIIAEoDRIUCgxkZXZpY2VfbGltaXQYCSABKA0SFgoKdXNlZF9ieXRlcxgKIAEoBEICMAISFwoLcXVvdGFfYnl0ZXMYCyABKARCAjACEjIKC3F1b3RhX3Jlc2V0GAwgASgOMh0ubWlzdGdhdGUuYWRtaW4udjEuUXVvdGFSZXNldBIbCg9uZXh0X3Jlc2V0X3VuaXgYDSABKANCAjACEhgKDGV4cGlyZXNfdW5peBgOIAEoA0ICMAISGgoObGFzdF9zZWVuX3VuaXgYDyABKANCAjACEg4KBm9ubGluZRgQIAEoCBIXCg9jdXJyZW50X25vZGVfaWQYESABKAkSGQoRY3VycmVudF9ub2RlX25hbWUYEiABKAkSGwoPc3BlZWRfbGltaXRfYnBzGBMgASgEQgIwAhIvCgVub2RlcxgUIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVTZWxlY3Rpb24SGAoMY3JlYXRlZF91bml4GBUgASgDQgIwAhIVCg1kbnNfcHJlc2V0X2lkGBYgASgJEh8KF2VmZmVjdGl2ZV9kbnNfcHJlc2V0X2lkGBcgASgJEiEKGWVmZmVjdGl2ZV9kbnNfcHJlc2V0X25hbWUYGCABKAkSMAoKZG5zX3NvdXJjZRgZIAEoDjIcLm1pc3RnYXRlLmFkbWluLnYxLkRuc1NvdXJjZRITCgthY2Nlc3NfaGFwcBgaIAEoCBIWCg5hY2Nlc3NfYW1uZXppYRgbIAEoCBIZChFzdWJzY3JpcHRpb25fbmFtZRgcIAEoCRITCgtncm91cF9jb2xvchgdIAEoCRIiChZkZXZpY2Vfc3BlZWRfbGltaXRfYnBzGB4gASgEQgIwAhIXCg9hY2Nlc3NfdGVsZWdyYW0YHyABKAgSFwoPdGVsZWdyYW1faXNzdWVkGCAgASgIItgBChBMaXN0VXNlcnNSZXF1ZXN0Ei0KBmZpbHRlchgBIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLlVzZXJGaWx0ZXISDQoFcXVlcnkYAiABKAkSEAoIZ3JvdXBfaWQYAyABKAkSEQoJcGFnZV9zaXplGAQgASgNEhIKCnBhZ2VfdG9rZW4YBSABKAkSDgoGb2Zmc2V0GAYgASgNEikKBHNvcnQYByABKA4yGy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyU29ydBISCgpkZXNjZW5kaW5nGAggASgIIqoBCgpVc2VyQ291bnRzEgsKA2FsbBgBIAEoDRIOCgZvbmxpbmUYAiABKA0SEAoIZXhwaXJpbmcYAyABKA0SEgoKb3Zlcl9xdW90YRgEIAEoDRIUCgxkZXZpY2VzX3VzZWQYBSABKA0SFgoOZGV2aWNlc19vbmxpbmUYBiABKA0SGQoRb3Zlcl9kZXZpY2VfbGltaXQYByABKA0SEAoIdGVsZWdyYW0YCCABKA0igwEKEUxpc3RVc2Vyc1Jlc3BvbnNlEiYKBXVzZXJzGAEgAygLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkSLQoGY291bnRzGAMgASgLMh0ubWlzdGdhdGUuYWRtaW4udjEuVXNlckNvdW50cyIhCg5HZXRVc2VyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIrADCgZEZXZpY2USCgoCaWQYASABKAkSEAoIcGxhdGZvcm0YAiABKAkSDQoFbW9kZWwYAyABKAkSGwoPZmlyc3Rfc2Vlbl91bml4GAQgASgDQgIwAhIaCg5sYXN0X3NlZW5fdW5peBgFIAEoA0ICMAISDgoGb25saW5lGAYgASgIEhEKCXByb3RvY29scxgHIAMoCRIWCg5hd2dfcHJvZmlsZV9pZBgIIAEoCRIYChBhd2dfcHJvZmlsZV9uYW1lGAkgASgJEhMKC2F3Z192ZXJzaW9uGAogASgJEg0KBXN0YWxlGAsgASgIEg8KB2FkZHJlc3MYDCABKAkSHwoTbGFzdF9oYW5kc2hha2VfdW5peBgNIAEoA0ICMAISKwoEa2luZBgOIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLkRldmljZUtpbmQSEgoKb3NfdmVyc2lvbhgPIAEoCRIOCgZjbGllbnQYECABKAkSFgoKdXNlZF9ieXRlcxgRIAEoBEICMAISFwoPb25saW5lX25vZGVfaWRzGBIgAygJEhMKC2ZpbmdlcnByaW50GBQgASgJIjUKCkRheVRyYWZmaWMSFAoIZGF5X3VuaXgYASABKANCAjACEhEKBWJ5dGVzGAIgASgEQgIwAiJWCgtOb2RlVHJhZmZpYxIPCgdub2RlX2lkGAEgASgJEhEKCW5vZGVfbmFtZRgCIAEoCRIQCghwcm90b2NvbBgDIAEoCRIRCgVieXRlcxgEIAEoBEICMAIipwEKCk5vZGVBY2Nlc3MSDwoHbm9kZV9pZBgBIAEoCRIRCglub2RlX25hbWUYAiABKAkSFAoMY291bnRyeV9jb2RlGAMgASgJEhAKCGxvY2F0aW9uGAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEhEKCXByb3RvY29scxgGIAMoCRIWCg5ub2RlX3Byb3RvY29scxgHIAMoCRIQCghzZWxlY3RlZBgIIAEoCCJrCgpQcm9maWxlUmVmEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvdG9jb2wYAyABKAkSMQoHZm9ybWF0cxgEIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVGb3JtYXQi8AIKD0dldFVzZXJSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIqCgdkZXZpY2VzGAIgAygLMhkubWlzdGdhdGUuYWRtaW4udjEuRGV2aWNlEjQKDWRhaWx5X3RyYWZmaWMYAyADKAsyHS5taXN0Z2F0ZS5hZG1pbi52MS5EYXlUcmFmZmljEjQKDG5vZGVfdHJhZmZpYxgEIAMoCzIeLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVUcmFmZmljEi8KCHByb2ZpbGVzGAUgAygLMh0ubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVJlZhIyCgtub2RlX2FjY2VzcxgGIAMoCzIdLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVBY2Nlc3MSOQoPYmxvY2tlZF9kZXZpY2VzGAcgAygLMiAubWlzdGdhdGUuYWRtaW4udjEuQmxvY2tlZERldmljZSJ7Cg1CbG9ja2VkRGV2aWNlEgoKAmlkGAEgASgJEhAKCHBsYXRmb3JtGAIgASgJEg0KBW1vZGVsGAMgASgJEg4KBmNsaWVudBgEIAEoCRIYCgxibG9ja2VkX3VuaXgYBSABKANCAjACEhMKC2ZpbmdlcnByaW50GAYgASgJIt8CChFDcmVhdGVVc2VyUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCGdyb3VwX2lkGAIgASgJEhcKC3F1b3RhX2J5dGVzGAMgASgEQgIwAhIyCgtxdW90YV9yZXNldBgEIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLlF1b3RhUmVzZXQSEQoJdGVybV9kYXlzGAUgASgNEhQKDGRldmljZV9saW1pdBgGIAEoDRIrCgRhcHBzGAcgASgLMh0ubWlzdGdhdGUuYWRtaW4udjEuQXBwVG9nZ2xlcxIvCgVub2RlcxgIIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVTZWxlY3Rpb24SGwoPc3BlZWRfbGltaXRfYnBzGAkgASgEQgIwAhIVCg1kbnNfcHJlc2V0X2lkGAogASgJEiIKFmRldmljZV9zcGVlZF9saW1pdF9icHMYCyABKARCAjACImwKEkNyZWF0ZVVzZXJSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIYChBzdWJzY3JpcHRpb25fdXJsGAIgASgJEhUKDXBhZ2VfcGFzc3dvcmQYAyABKAkioQUKEVVwZGF0ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBEhUKCGdyb3VwX2lkGAMgASgJSAGIAQESHAoLcXVvdGFfYnl0ZXMYBCABKARCAjACSAKIAQESNwoLcXVvdGFfcmVzZXQYBSABKA4yHS5taXN0Z2F0ZS5hZG1pbi52MS5RdW90YVJlc2V0SAOIAQESHQoMZXhwaXJlc191bml4GAYgASgDQgIwAkgEiAEBEhkKDGRldmljZV9saW1pdBgHIAEoDUgFiAEBEjAKBGFwcHMYCCABKAsyHS5taXN0Z2F0ZS5hZG1pbi52MS5BcHBUb2dnbGVzSAaIAQESNAoFbm9kZXMYCSABKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlU2VsZWN0aW9uSAeIAQESIAoPc3BlZWRfbGltaXRfYnBzGAogASgEQgIwAkgIiAEBEhoKDWRuc19wcmVzZXRfaWQYCyABKAlICYgBARIPCgdkcnlfcnVuGAwgASgIEh4KEXN1YnNjcmlwdGlvbl9uYW1lGA0gASgJSAqIAQESJwoWZGV2aWNlX3NwZWVkX2xpbWl0X2JwcxgOIAEoBEICMAJIC4gBAUIHCgVfbmFtZUILCglfZ3JvdXBfaWRCDgoMX3F1b3RhX2J5dGVzQg4KDF9xdW90YV9yZXNldEIPCg1fZXhwaXJlc191bml4Qg8KDV9kZXZpY2VfbGltaXRCBwoFX2FwcHNCCAoGX25vZGVzQhIKEF9zcGVlZF9saW1pdF9icHNCEAoOX2Ruc19wcmVzZXRfaWRCFAoSX3N1YnNjcmlwdGlvbl9uYW1lQhkKF19kZXZpY2Vfc3BlZWRfbGltaXRfYnBzImwKElVwZGF0ZVVzZXJSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIvCgZpbXBhY3QYAiABKAsyHy5taXN0Z2F0ZS5hZG1pbi52MS5BY2Nlc3NJbXBhY3QifwoMQWNjZXNzSW1wYWN0Ei4KBGxvc3QYASADKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5JbXBhY3RQcm9maWxlEjAKBmdhaW5lZBgCIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLkltcGFjdFByb2ZpbGUSDQoFdXNlcnMYAyABKA0iUAoNSW1wYWN0UHJvZmlsZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHByb3RvY29sGAMgASgJEhMKC2F3Z19kZXZpY2VzGAQgASgNIjsKFlNldFVzZXJzRW5hYmxlZFJlcXVlc3QSEAoIdXNlcl9pZHMYASADKAkSDwoHZW5hYmxlZBgCIAEoCCJBChdTZXRVc2Vyc0VuYWJsZWRSZXNwb25zZRImCgV1c2VycxgBIAMoCzIXLm1pc3RnYXRlLmFkbWluLnYxLlVzZXIiNAoSRXh0ZW5kVXNlcnNSZXF1ZXN0EhAKCHVzZXJfaWRzGAEgAygJEgwKBGRheXMYAiABKA0iPQoTRXh0ZW5kVXNlcnNSZXNwb25zZRImCgV1c2VycxgBIAMoCzIXLm1pc3RnYXRlLmFkbWluLnYxLlVzZXIiKwoXUmVzZXRVc2VyVHJhZmZpY1JlcXVlc3QSEAoIdXNlcl9pZHMYASADKAkiQgoYUmVzZXRVc2VyVHJhZmZpY1Jlc3BvbnNlEiYKBXVzZXJzGAEgAygLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlciI3ChNSZXZva2VEZXZpY2VSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCRINCgVibG9jaxgCIAEoCCI9ChRSZXZva2VEZXZpY2VSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlciIpChRVbmJsb2NrRGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkiPgoVVW5ibG9ja0RldmljZVJlc3BvbnNlEiUKBHVzZXIYASABKAsyFy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyIiYKEkRlbGV0ZVVzZXJzUmVxdWVzdBIQCgh1c2VyX2lkcxgBIAMoCSIVChNEZWxldGVVc2Vyc1Jlc3BvbnNlIj0KGkdldFN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDgoGcm90YXRlGAIgASgIIkEKG0dldFN1YnNjcmlwdGlvbkxpbmtSZXNwb25zZRILCgN1cmwYASABKAkSFQoNcGFnZV9wYXNzd29yZBgCIAEoCSIqChdHZXRUZWxlZ3JhbUxpbmtzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIpgBChFUZWxlZ3JhbVByb3h5TGluaxIPCgdub2RlX2lkGAEgASgJEhEKCW5vZGVfbmFtZRgCIAEoCRISCgpwcm9maWxlX2lkGAMgASgJEhQKDHByb2ZpbGVfbmFtZRgEIAEoCRILCgN1cmwYBSABKAkSDAoEaXB2NhgGIAEoCBINCgVyZWxheRgHIAEoCBILCgN2aWEYCCABKAkilAEKGEdldFRlbGVncmFtTGlua3NSZXNwb25zZRIzCgVsaW5rcxgBIAMoCzIkLm1pc3RnYXRlLmFkbWluLnYxLlRlbGVncmFtUHJveHlMaW5rEg8KB2hhc19rZXkYAiABKAgSFQoNa2V5X2RldmljZV9pZBgDIAEoCRIbCg9rZXlfaXNzdWVkX3VuaXgYBCABKANCAjACIioKF0lzc3VlVGVsZWdyYW1LZXlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiVgoYSXNzdWVUZWxlZ3JhbUtleVJlc3BvbnNlEjoKBXByb3h5GAEgASgLMisubWlzdGdhdGUuYWRtaW4udjEuR2V0VGVsZWdyYW1MaW5rc1Jlc3BvbnNlIisKGFJvdGF0ZVRlbGVncmFtS2V5UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIlcKGVJvdGF0ZVRlbGVncmFtS2V5UmVzcG9uc2USOgoFcHJveHkYASABKAsyKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRUZWxlZ3JhbUxpbmtzUmVzcG9uc2UiKwoYUmV2b2tlVGVsZWdyYW1LZXlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiVwoZUmV2b2tlVGVsZWdyYW1LZXlSZXNwb25zZRI6CgVwcm94eRgBIAEoCzIrLm1pc3RnYXRlLmFkbWluLnYxLkdldFRlbGVncmFtTGlua3NSZXNwb25zZSqNAQoKVXNlclN0YXR1cxIbChdVU0VSX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKElVTRVJfU1RBVFVTX0FDVElWRRABEhgKFFVTRVJfU1RBVFVTX0RJU0FCTEVEEAISFwoTVVNFUl9TVEFUVVNfRVhQSVJFRBADEhcKE1VTRVJfU1RBVFVTX0xJTUlURUQQBCqgAQoKUXVvdGFSZXNldBIbChdRVU9UQV9SRVNFVF9VTlNQRUNJRklFRBAAEhQKEFFVT1RBX1JFU0VUX05PTkUQARITCg9RVU9UQV9SRVNFVF9EQVkQAhIUChBRVU9UQV9SRVNFVF9XRUVLEAMSFQoRUVVPVEFfUkVTRVRfTU9OVEgQBBIdChlRVU9UQV9SRVNFVF9ST0xMSU5HX01PTlRIEAUqtAEKClVzZXJGaWx0ZXISGwoXVVNFUl9GSUxURVJfVU5TUEVDSUZJRUQQABIWChJVU0VSX0ZJTFRFUl9PTkxJTkUQARIYChRVU0VSX0ZJTFRFUl9FWFBJUklORxACEhoKFlVTRVJfRklMVEVSX09WRVJfUVVPVEEQAxIhCh1VU0VSX0ZJTFRFUl9PVkVSX0RFVklDRV9MSU1JVBAEEhgKFFVTRVJfRklMVEVSX1RFTEVHUkFNEAUqwQEKCFVzZXJTb3J0EhkKFVVTRVJfU09SVF9VTlNQRUNJRklFRBAAEhIKDlVTRVJfU09SVF9OQU1FEAESFQoRVVNFUl9TT1JUX1RSQUZGSUMQAhIUChBVU0VSX1NPUlRfRVhQSVJZEAMSFwoTVVNFUl9TT1JUX0xBU1RfU0VFThAEEhUKEVVTRVJfU09SVF9ERVZJQ0VTEAUSEwoPVVNFUl9TT1JUX0dST1VQEAYSFAoQVVNFUl9TT1JUX1NUQVRVUxAHKmoKCURuc1NvdXJjZRIaChZETlNfU09VUkNFX1VOU1BFQ0lGSUVEEAASEwoPRE5TX1NPVVJDRV9VU0VSEAESFAoQRE5TX1NPVVJDRV9HUk9VUBACEhYKEkROU19TT1VSQ0VfREVGQVVMVBADKo8BCgpEZXZpY2VLaW5kEhsKF0RFVklDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQREVWSUNFX0tJTkRfTElOSxABEhsKF0RFVklDRV9LSU5EX0xJTktfU0hBUkVEEAISEwoPREVWSUNFX0tJTkRfS0VZEAMSHAoYREVWSUNFX0tJTkRfVEVMRUdSQU1fS0VZEAQy5QwKC1VzZXJTZXJ2aWNlElYKCUxpc3RVc2VycxIjLm1pc3RnYXRlLmFkbWluLnYxLkxpc3RVc2Vyc1JlcXVlc3QaJC5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0VXNlcnNSZXNwb25zZRJQCgdHZXRVc2VyEiEubWlzdGdhdGUuYWRtaW4udjEuR2V0VXNlclJlcXVlc3QaIi5taXN0Z2F0ZS5hZG1pbi52MS5HZXRVc2VyUmVzcG9uc2USWQoKQ3JlYXRlVXNlchIkLm1pc3RnYXRlLmFkbWluLnYxLkNyZWF0ZVVzZXJSZXF1ZXN0GiUubWlzdGdhdGUuYWRtaW4udjEuQ3JlYXRlVXNlclJlc3BvbnNlElkKClVwZGF0ZVVzZXISJC5taXN0Z2F0ZS5hZG1pbi52MS5VcGRhdGVVc2VyUmVxdWVzdBolLm1pc3RnYXRlLmFkbWluLnYxLlVwZGF0ZVVzZXJSZXNwb25zZRJoCg9TZXRVc2Vyc0VuYWJsZWQSKS5taXN0Z2F0ZS5hZG1pbi52MS5TZXRVc2Vyc0VuYWJsZWRSZXF1ZXN0GioubWlzdGdhdGUuYWRtaW4udjEuU2V0VXNlcnNFbmFibGVkUmVzcG9uc2USXAoLRXh0ZW5kVXNlcnMSJS5taXN0Z2F0ZS5hZG1pbi52MS5FeHRlbmRVc2Vyc1JlcXVlc3QaJi5taXN0Z2F0ZS5hZG1pbi52MS5FeHRlbmRVc2Vyc1Jlc3BvbnNlEmsKEFJlc2V0VXNlclRyYWZmaWMSKi5taXN0Z2F0ZS5hZG1pbi52MS5SZXNldFVzZXJUcmFmZmljUmVxdWVzdBorLm1pc3RnYXRlLmFkbWluLnYxLlJlc2V0VXNlclRyYWZmaWNSZXNwb25zZRJfCgxSZXZva2VEZXZpY2USJi5taXN0Z2F0ZS5hZG1pbi52MS5SZXZva2VEZXZpY2VSZXF1ZXN0GicubWlzdGdhdGUuYWRtaW4udjEuUmV2b2tlRGV2aWNlUmVzcG9uc2USYgoNVW5ibG9ja0RldmljZRInLm1pc3RnYXRlLmFkbWluLnYxLlVuYmxvY2tEZXZpY2VSZXF1ZXN0GigubWlzdGdhdGUuYWRtaW4udjEuVW5ibG9ja0RldmljZVJlc3BvbnNlElwKC0RlbGV0ZVVzZXJzEiUubWlzdGdhdGUuYWRtaW4udjEuRGVsZXRlVXNlcnNSZXF1ZXN0GiYubWlzdGdhdGUuYWRtaW4udjEuRGVsZXRlVXNlcnNSZXNwb25zZRJ0ChNHZXRTdWJzY3JpcHRpb25MaW5rEi0ubWlzdGdhdGUuYWRtaW4udjEuR2V0U3Vic2NyaXB0aW9uTGlua1JlcXVlc3QaLi5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USawoQR2V0VGVsZWdyYW1MaW5rcxIqLm1pc3RnYXRlLmFkbWluLnYxLkdldFRlbGVncmFtTGlua3NSZXF1ZXN0GisubWlzdGdhdGUuYWRtaW4udjEuR2V0VGVsZWdyYW1MaW5rc1Jlc3BvbnNlEmsKEElzc3VlVGVsZWdyYW1LZXkSKi5taXN0Z2F0ZS5hZG1pbi52MS5Jc3N1ZVRlbGVncmFtS2V5UmVxdWVzdBorLm1pc3RnYXRlLmFkbWluLnYxLklzc3VlVGVsZWdyYW1LZXlSZXNwb25zZRJuChFSb3RhdGVUZWxlZ3JhbUtleRIrLm1pc3RnYXRlLmFkbWluLnYxLlJvdGF0ZVRlbGVncmFtS2V5UmVxdWVzdBosLm1pc3RnYXRlLmFkbWluLnYxLlJvdGF0ZVRlbGVncmFtS2V5UmVzcG9uc2USbgoRUmV2b2tlVGVsZWdyYW1LZXkSKy5taXN0Z2F0ZS5hZG1pbi52MS5SZXZva2VUZWxlZ3JhbUtleVJlcXVlc3QaLC5taXN0Z2F0ZS5hZG1pbi52MS5SZXZva2VUZWxlZ3JhbUtleVJlc3BvbnNlEm4KEUdldFVzZXJDb25uZWN0aW9uEisubWlzdGdhdGUuYWRtaW4udjEuR2V0VXNlckNvbm5lY3Rpb25SZXF1ZXN0GiwubWlzdGdhdGUuYWRtaW4udjEuR2V0VXNlckNvbm5lY3Rpb25SZXNwb25zZULEAQoVY29tLm1pc3RnYXRlLmFkbWluLnYxQglVc2VyUHJvdG9QAVo6Z2l0aHViLmNvbS9taXN0Z2F0ZS9taXN0Z2F0ZS9nZW4vbWlzdGdhdGUvYWRtaW4vdjE7YWRtaW52MaICA01BWKoCEU1pc3RnYXRlLkFkbWluLlYxygIRTWlzdGdhdGVcQWRtaW5cVjHiAh1NaXN0Z2F0ZVxBZG1pblxWMVxHUEJNZXRhZGF0YeoCE01pc3RnYXRlOjpBZG1pbjo6VjFiBnByb3RvMw", [file_mistgate_admin_v1_common, file_mistgate_admin_v1_profile]);
+  fileDesc("ChxtaXN0Z2F0ZS9hZG1pbi92MS91c2VyLnByb3RvEhFtaXN0Z2F0ZS5hZG1pbi52MSJLChhHZXRVc2VyQ29ubmVjdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgVob3VycxgCIAEoDRIPCgdieV9ob3VyGAMgASgIIo8FChBEZXZpY2VDb25uZWN0aW9uEhEKCWRldmljZV9pZBgBIAEoCRIPCgdub2RlX2lkGAIgASgJEhEKCW5vZGVfbmFtZRgDIAEoCRISCgppbmJvdW5kX2lkGAQgASgJEhQKDHByb2ZpbGVfbmFtZRgFIAEoCRIQCghwcm90b2NvbBgGIAEoCRIQCghjb25uZWN0cxgHIAEoDRIPCgdyZWplY3RzGAggASgNEg0KBWRyb3BzGAkgASgNEg4KBnN0YWxscxgKIAEoDRIUCghvbmxpbmVfcxgLIAEoBEICMAISGgoObGFzdF9ob3VyX3VuaXgYDCABKANCAjACEhAKCHBsYXRmb3JtGA0gASgJEg4KBmNsaWVudBgOIAEoCRIMCgRraW5kGA8gASgJEioKBWhvdXJzGBAgAygLMhsubWlzdGdhdGUuYWRtaW4udjEuTGlua0hvdXISFQoNY2xpZW50X2Nsb3NlcxgRIAEoDRIPCgdmcmVlemVzGBIgASgNEg0KBXF1aWV0GBMgASgNEg4KBnJ0dF9tcxgUIAEoDRIVCg1sb3NzX3Blcm1pbGxlGBUgASgNEhMKC3J0dF9zYW1wbGVzGBYgASgNEhUKCXBrdHNfc2VudBgXIAEoBEICMAISEgoKdGNwX3N0YWxscxgYIAEoDRIWCg50Y3Bfc3RhbGxzXzE2axgZIAEoDRITCgtpbml0aWF0aW9ucxgaIAEoDRIRCglyZXNwb25zZXMYGyABKA0SGwoTcmVzcG9uc2VzX3VubWF0Y2hlZBgcIAEoDRITCgt1bnN1cHBvcnRlZBgdIAMoCRITCgt2aWFfY291bnRyeRgeIAEoCRITCgt2aWFfbm9kZV9pZBgfIAEoCSLSAQoZR2V0VXNlckNvbm5lY3Rpb25SZXNwb25zZRIWCgpzaW5jZV91bml4GAEgASgDQgIwAhIUCghub3dfdW5peBgCIAEoA0ICMAISMQoEcm93cxgDIAMoCzIjLm1pc3RnYXRlLmFkbWluLnYxLkRldmljZUNvbm5lY3Rpb24SHgoWbm9kZXNfd2l0aG91dF9jb3VudGVycxgEIAMoCRI0CgloZWxsb19rZXgYBSADKAsyIS5taXN0Z2F0ZS5hZG1pbi52MS5IZWxsb0tleERldmljZSKNAQoKQXBwVG9nZ2xlcxIMCgRoYXBwGAEgASgIEg8KB2FtbmV6aWEYAiABKAgSEAoIdGVsZWdyYW0YAyABKAgSFQoIbWlzdGdhdGUYBCABKAhIAIgBARIZCgx0cnVzdF90dW5uZWwYBSABKAhIAYgBAUILCglfbWlzdGdhdGVCDwoNX3RydXN0X3R1bm5lbCIuCg1Ob2RlU2VsZWN0aW9uEgsKA2FsbBgBIAEoCBIQCghub2RlX2lkcxgCIAMoCSKQCAoEVXNlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCGdyb3VwX2lkGAMgASgJEhIKCmdyb3VwX25hbWUYBCABKAkSLQoGc3RhdHVzGAUgASgOMh0ubWlzdGdhdGUuYWRtaW4udjEuVXNlclN0YXR1cxIrCgRhcHBzGAYgASgLMh0ubWlzdGdhdGUuYWRtaW4udjEuQXBwVG9nZ2xlcxIjCgN2aWEYByADKA4yFi5taXN0Z2F0ZS5hZG1pbi52MS5BcHASFAoMZGV2aWNlc191c2VkGAggASgNEhQKDGRldmljZV9saW1pdBgJIAEoDRIWCgp1c2VkX2J5dGVzGAogASgEQgIwAhIXCgtxdW90YV9ieXRlcxgLIAEoBEICMAISMgoLcXVvdGFfcmVzZXQYDCABKA4yHS5taXN0Z2F0ZS5hZG1pbi52MS5RdW90YVJlc2V0EhsKD25leHRfcmVzZXRfdW5peBgNIAEoA0ICMAISGAoMZXhwaXJlc191bml4GA4gASgDQgIwAhIaCg5sYXN0X3NlZW5fdW5peBgPIAEoA0ICMAISDgoGb25saW5lGBAgASgIEhcKD2N1cnJlbnRfbm9kZV9pZBgRIAEoCRIZChFjdXJyZW50X25vZGVfbmFtZRgSIAEoCRIbCg9zcGVlZF9saW1pdF9icHMYEyABKARCAjACEi8KBW5vZGVzGBQgASgLMiAubWlzdGdhdGUuYWRtaW4udjEuTm9kZVNlbGVjdGlvbhIYCgxjcmVhdGVkX3VuaXgYFSABKANCAjACEhUKDWRuc19wcmVzZXRfaWQYFiABKAkSHwoXZWZmZWN0aXZlX2Ruc19wcmVzZXRfaWQYFyABKAkSIQoZZWZmZWN0aXZlX2Ruc19wcmVzZXRfbmFtZRgYIAEoCRIwCgpkbnNfc291cmNlGBkgASgOMhwubWlzdGdhdGUuYWRtaW4udjEuRG5zU291cmNlEhMKC2FjY2Vzc19oYXBwGBogASgIEhYKDmFjY2Vzc19hbW5lemlhGBsgASgIEhkKEXN1YnNjcmlwdGlvbl9uYW1lGBwgASgJEhMKC2dyb3VwX2NvbG9yGB0gASgJEiIKFmRldmljZV9zcGVlZF9saW1pdF9icHMYHiABKARCAjACEhcKD2FjY2Vzc190ZWxlZ3JhbRgfIAEoCBIXCg90ZWxlZ3JhbV9pc3N1ZWQYICABKAgSFAoMZGV2aWNlc19pZGxlGCEgASgNEhcKD2V4dHJhX2dyb3VwX2lkcxgiIAMoCRIZChFleHRyYV9ncm91cF9uYW1lcxgjIAMoCRIaChJleHRyYV9ncm91cF9jb2xvcnMYJCADKAkSEQoJcGFnZV9vcGVuGCUgASgIItgBChBMaXN0VXNlcnNSZXF1ZXN0Ei0KBmZpbHRlchgBIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLlVzZXJGaWx0ZXISDQoFcXVlcnkYAiABKAkSEAoIZ3JvdXBfaWQYAyABKAkSEQoJcGFnZV9zaXplGAQgASgNEhIKCnBhZ2VfdG9rZW4YBSABKAkSDgoGb2Zmc2V0GAYgASgNEikKBHNvcnQYByABKA4yGy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyU29ydBISCgpkZXNjZW5kaW5nGAggASgIIqoBCgpVc2VyQ291bnRzEgsKA2FsbBgBIAEoDRIOCgZvbmxpbmUYAiABKA0SEAoIZXhwaXJpbmcYAyABKA0SEgoKb3Zlcl9xdW90YRgEIAEoDRIUCgxkZXZpY2VzX3VzZWQYBSABKA0SFgoOZGV2aWNlc19vbmxpbmUYBiABKA0SGQoRb3Zlcl9kZXZpY2VfbGltaXQYByABKA0SEAoIdGVsZWdyYW0YCCABKA0igwEKEUxpc3RVc2Vyc1Jlc3BvbnNlEiYKBXVzZXJzGAEgAygLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkSLQoGY291bnRzGAMgASgLMh0ubWlzdGdhdGUuYWRtaW4udjEuVXNlckNvdW50cyIhCg5HZXRVc2VyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIswECgZEZXZpY2USCgoCaWQYASABKAkSEAoIcGxhdGZvcm0YAiABKAkSDQoFbW9kZWwYAyABKAkSGwoPZmlyc3Rfc2Vlbl91bml4GAQgASgDQgIwAhIaCg5sYXN0X3NlZW5fdW5peBgFIAEoA0ICMAISDgoGb25saW5lGAYgASgIEhEKCXByb3RvY29scxgHIAMoCRIWCg5hd2dfcHJvZmlsZV9pZBgIIAEoCRIYChBhd2dfcHJvZmlsZV9uYW1lGAkgASgJEhMKC2F3Z192ZXJzaW9uGAogASgJEg0KBXN0YWxlGAsgASgIEg8KB2FkZHJlc3MYDCABKAkSHwoTbGFzdF9oYW5kc2hha2VfdW5peBgNIAEoA0ICMAISKwoEa2luZBgOIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLkRldmljZUtpbmQSEgoKb3NfdmVyc2lvbhgPIAEoCRIOCgZjbGllbnQYECABKAkSFgoKdXNlZF9ieXRlcxgRIAEoBEICMAISFwoPb25saW5lX25vZGVfaWRzGBIgAygJEhMKC2ZpbmdlcnByaW50GBQgASgJEhAKCGVucm9sbGVkGBUgASgIEhgKEGVucm9sX2xpbmtfc3RhbGUYFiABKAgSDAoEaWRsZRgXIAEoCBIbCg9pZGxlX3NpbmNlX3VuaXgYGCABKANCAjACEhwKEGxhc3Rfb25saW5lX3VuaXgYGSABKANCAjACEhEKCWF3Z19yb3V0ZRgaIAEoCRISCgphcHBfbm90aWZ5GBsgASgJIjUKCkRheVRyYWZmaWMSFAoIZGF5X3VuaXgYASABKANCAjACEhEKBWJ5dGVzGAIgASgEQgIwAiJWCgtOb2RlVHJhZmZpYxIPCgdub2RlX2lkGAEgASgJEhEKCW5vZGVfbmFtZRgCIAEoCRIQCghwcm90b2NvbBgDIAEoCRIRCgVieXRlcxgEIAEoBEICMAIipwEKCk5vZGVBY2Nlc3MSDwoHbm9kZV9pZBgBIAEoCRIRCglub2RlX25hbWUYAiABKAkSFAoMY291bnRyeV9jb2RlGAMgASgJEhAKCGxvY2F0aW9uGAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEhEKCXByb3RvY29scxgGIAMoCRIWCg5ub2RlX3Byb3RvY29scxgHIAMoCRIQCghzZWxlY3RlZBgIIAEoCCJrCgpQcm9maWxlUmVmEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvdG9jb2wYAyABKAkSMQoHZm9ybWF0cxgEIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLlByb2ZpbGVGb3JtYXQi8AIKD0dldFVzZXJSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIqCgdkZXZpY2VzGAIgAygLMhkubWlzdGdhdGUuYWRtaW4udjEuRGV2aWNlEjQKDWRhaWx5X3RyYWZmaWMYAyADKAsyHS5taXN0Z2F0ZS5hZG1pbi52MS5EYXlUcmFmZmljEjQKDG5vZGVfdHJhZmZpYxgEIAMoCzIeLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVUcmFmZmljEi8KCHByb2ZpbGVzGAUgAygLMh0ubWlzdGdhdGUuYWRtaW4udjEuUHJvZmlsZVJlZhIyCgtub2RlX2FjY2VzcxgGIAMoCzIdLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVBY2Nlc3MSOQoPYmxvY2tlZF9kZXZpY2VzGAcgAygLMiAubWlzdGdhdGUuYWRtaW4udjEuQmxvY2tlZERldmljZSJ7Cg1CbG9ja2VkRGV2aWNlEgoKAmlkGAEgASgJEhAKCHBsYXRmb3JtGAIgASgJEg0KBW1vZGVsGAMgASgJEg4KBmNsaWVudBgEIAEoCRIYCgxibG9ja2VkX3VuaXgYBSABKANCAjACEhMKC2ZpbmdlcnByaW50GAYgASgJIt8CChFDcmVhdGVVc2VyUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCGdyb3VwX2lkGAIgASgJEhcKC3F1b3RhX2J5dGVzGAMgASgEQgIwAhIyCgtxdW90YV9yZXNldBgEIAEoDjIdLm1pc3RnYXRlLmFkbWluLnYxLlF1b3RhUmVzZXQSEQoJdGVybV9kYXlzGAUgASgNEhQKDGRldmljZV9saW1pdBgGIAEoDRIrCgRhcHBzGAcgASgLMh0ubWlzdGdhdGUuYWRtaW4udjEuQXBwVG9nZ2xlcxIvCgVub2RlcxgIIAEoCzIgLm1pc3RnYXRlLmFkbWluLnYxLk5vZGVTZWxlY3Rpb24SGwoPc3BlZWRfbGltaXRfYnBzGAkgASgEQgIwAhIVCg1kbnNfcHJlc2V0X2lkGAogASgJEiIKFmRldmljZV9zcGVlZF9saW1pdF9icHMYCyABKARCAjACImwKEkNyZWF0ZVVzZXJSZXNwb25zZRIlCgR1c2VyGAEgASgLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlchIYChBzdWJzY3JpcHRpb25fdXJsGAIgASgJEhUKDXBhZ2VfcGFzc3dvcmQYAyABKAkilwYKEVVwZGF0ZVVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBEhUKCGdyb3VwX2lkGAMgASgJSAGIAQESHAoLcXVvdGFfYnl0ZXMYBCABKARCAjACSAKIAQESNwoLcXVvdGFfcmVzZXQYBSABKA4yHS5taXN0Z2F0ZS5hZG1pbi52MS5RdW90YVJlc2V0SAOIAQESHQoMZXhwaXJlc191bml4GAYgASgDQgIwAkgEiAEBEhkKDGRldmljZV9saW1pdBgHIAEoDUgFiAEBEjAKBGFwcHMYCCABKAsyHS5taXN0Z2F0ZS5hZG1pbi52MS5BcHBUb2dnbGVzSAaIAQESNAoFbm9kZXMYCSABKAsyIC5taXN0Z2F0ZS5hZG1pbi52MS5Ob2RlU2VsZWN0aW9uSAeIAQESIAoPc3BlZWRfbGltaXRfYnBzGAogASgEQgIwAkgIiAEBEhoKDWRuc19wcmVzZXRfaWQYCyABKAlICYgBARIPCgdkcnlfcnVuGAwgASgIEh4KEXN1YnNjcmlwdGlvbl9uYW1lGA0gASgJSAqIAQESJwoWZGV2aWNlX3NwZWVkX2xpbWl0X2JwcxgOIAEoBEICMAJIC4gBARIVCg1hZGRfZ3JvdXBfaWRzGA8gAygJEhgKEHJlbW92ZV9ncm91cF9pZHMYECADKAkSQwoUcGFnZV9wYXNzd29yZF9hY3Rpb24YESABKA4yJS5taXN0Z2F0ZS5hZG1pbi52MS5QYWdlUGFzc3dvcmRBY3Rpb25CBwoFX25hbWVCCwoJX2dyb3VwX2lkQg4KDF9xdW90YV9ieXRlc0IOCgxfcXVvdGFfcmVzZXRCDwoNX2V4cGlyZXNfdW5peEIPCg1fZGV2aWNlX2xpbWl0QgcKBV9hcHBzQggKBl9ub2Rlc0ISChBfc3BlZWRfbGltaXRfYnBzQhAKDl9kbnNfcHJlc2V0X2lkQhQKEl9zdWJzY3JpcHRpb25fbmFtZUIZChdfZGV2aWNlX3NwZWVkX2xpbWl0X2JwcyJsChJVcGRhdGVVc2VyUmVzcG9uc2USJQoEdXNlchgBIAEoCzIXLm1pc3RnYXRlLmFkbWluLnYxLlVzZXISLwoGaW1wYWN0GAIgASgLMh8ubWlzdGdhdGUuYWRtaW4udjEuQWNjZXNzSW1wYWN0Iq8BCgxBY2Nlc3NJbXBhY3QSLgoEbG9zdBgBIAMoCzIgLm1pc3RnYXRlLmFkbWluLnYxLkltcGFjdFByb2ZpbGUSMAoGZ2FpbmVkGAIgAygLMiAubWlzdGdhdGUuYWRtaW4udjEuSW1wYWN0UHJvZmlsZRINCgV1c2VycxgDIAEoDRIXCg9nYWluZWRfbm9kZV9pZHMYBCADKAkSFQoNbG9zdF9ub2RlX2lkcxgFIAMoCSJQCg1JbXBhY3RQcm9maWxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvdG9jb2wYAyABKAkSEwoLYXdnX2RldmljZXMYBCABKA0iOwoWU2V0VXNlcnNFbmFibGVkUmVxdWVzdBIQCgh1c2VyX2lkcxgBIAMoCRIPCgdlbmFibGVkGAIgASgIIkEKF1NldFVzZXJzRW5hYmxlZFJlc3BvbnNlEiYKBXVzZXJzGAEgAygLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlciI0ChJFeHRlbmRVc2Vyc1JlcXVlc3QSEAoIdXNlcl9pZHMYASADKAkSDAoEZGF5cxgCIAEoDSI9ChNFeHRlbmRVc2Vyc1Jlc3BvbnNlEiYKBXVzZXJzGAEgAygLMhcubWlzdGdhdGUuYWRtaW4udjEuVXNlciJkChRTZXRVc2Vyc05vZGVzUmVxdWVzdBIQCgh1c2VyX2lkcxgBIAMoCRILCgNhbGwYAiABKAgSFAoMYWRkX25vZGVfaWRzGAMgAygJEhcKD3JlbW92ZV9ub2RlX2lkcxgEIAMoCSI3ChRTZXRVc2Vyc05vZGVzU2tpcHBlZBIPCgd1c2VyX2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ5ChVTZXRVc2Vyc05vZGVzUmVzcG9uc2USJgoFdXNlcnMYASADKAsyFy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyEjgKB3NraXBwZWQYAiADKAsyJy5taXN0Z2F0ZS5hZG1pbi52MS5TZXRVc2Vyc05vZGVzU2tpcHBlZCIrChdSZXNldFVzZXJUcmFmZmljUmVxdWVzdBIQCgh1c2VyX2lkcxgBIAMoCSJCChhSZXNldFVzZXJUcmFmZmljUmVzcG9uc2USJgoFdXNlcnMYASADKAsyFy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyIjcKE1Jldm9rZURldmljZVJlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJEg0KBWJsb2NrGAIgASgIIj0KFFJldm9rZURldmljZVJlc3BvbnNlEiUKBHVzZXIYASABKAsyFy5taXN0Z2F0ZS5hZG1pbi52MS5Vc2VyIikKFFVuYmxvY2tEZXZpY2VSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSI+ChVVbmJsb2NrRGV2aWNlUmVzcG9uc2USJQoEdXNlchgBIAEoCzIXLm1pc3RnYXRlLmFkbWluLnYxLlVzZXIiJgoSRGVsZXRlVXNlcnNSZXF1ZXN0EhAKCHVzZXJfaWRzGAEgAygJIhUKE0RlbGV0ZVVzZXJzUmVzcG9uc2UiPQoaR2V0U3Vic2NyaXB0aW9uTGlua1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIOCgZyb3RhdGUYAiABKAgiQQobR2V0U3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEgsKA3VybBgBIAEoCRIVCg1wYWdlX3Bhc3N3b3JkGAIgASgJIioKF0dldFRlbGVncmFtTGlua3NSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkimAEKEVRlbGVncmFtUHJveHlMaW5rEg8KB25vZGVfaWQYASABKAkSEQoJbm9kZV9uYW1lGAIgASgJEhIKCnByb2ZpbGVfaWQYAyABKAkSFAoMcHJvZmlsZV9uYW1lGAQgASgJEgsKA3VybBgFIAEoCRIMCgRpcHY2GAYgASgIEg0KBXJlbGF5GAcgASgIEgsKA3ZpYRgIIAEoCSKUAQoYR2V0VGVsZWdyYW1MaW5rc1Jlc3BvbnNlEjMKBWxpbmtzGAEgAygLMiQubWlzdGdhdGUuYWRtaW4udjEuVGVsZWdyYW1Qcm94eUxpbmsSDwoHaGFzX2tleRgCIAEoCBIVCg1rZXlfZGV2aWNlX2lkGAMgASgJEhsKD2tleV9pc3N1ZWRfdW5peBgEIAEoA0ICMAIiKgoXSXNzdWVUZWxlZ3JhbUtleVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJWChhJc3N1ZVRlbGVncmFtS2V5UmVzcG9uc2USOgoFcHJveHkYASABKAsyKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRUZWxlZ3JhbUxpbmtzUmVzcG9uc2UiKwoYUm90YXRlVGVsZWdyYW1LZXlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiVwoZUm90YXRlVGVsZWdyYW1LZXlSZXNwb25zZRI6CgVwcm94eRgBIAEoCzIrLm1pc3RnYXRlLmFkbWluLnYxLkdldFRlbGVncmFtTGlua3NSZXNwb25zZSIrChhSZXZva2VUZWxlZ3JhbUtleVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJXChlSZXZva2VUZWxlZ3JhbUtleVJlc3BvbnNlEjoKBXByb3h5GAEgASgLMisubWlzdGdhdGUuYWRtaW4udjEuR2V0VGVsZWdyYW1MaW5rc1Jlc3BvbnNlKo0BCgpVc2VyU3RhdHVzEhsKF1VTRVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSVVNFUl9TVEFUVVNfQUNUSVZFEAESGAoUVVNFUl9TVEFUVVNfRElTQUJMRUQQAhIXChNVU0VSX1NUQVRVU19FWFBJUkVEEAMSFwoTVVNFUl9TVEFUVVNfTElNSVRFRBAEKqABCgpRdW90YVJlc2V0EhsKF1FVT1RBX1JFU0VUX1VOU1BFQ0lGSUVEEAASFAoQUVVPVEFfUkVTRVRfTk9ORRABEhMKD1FVT1RBX1JFU0VUX0RBWRACEhQKEFFVT1RBX1JFU0VUX1dFRUsQAxIVChFRVU9UQV9SRVNFVF9NT05USBAEEh0KGVFVT1RBX1JFU0VUX1JPTExJTkdfTU9OVEgQBSq0AQoKVXNlckZpbHRlchIbChdVU0VSX0ZJTFRFUl9VTlNQRUNJRklFRBAAEhYKElVTRVJfRklMVEVSX09OTElORRABEhgKFFVTRVJfRklMVEVSX0VYUElSSU5HEAISGgoWVVNFUl9GSUxURVJfT1ZFUl9RVU9UQRADEiEKHVVTRVJfRklMVEVSX09WRVJfREVWSUNFX0xJTUlUEAQSGAoUVVNFUl9GSUxURVJfVEVMRUdSQU0QBSrBAQoIVXNlclNvcnQSGQoVVVNFUl9TT1JUX1VOU1BFQ0lGSUVEEAASEgoOVVNFUl9TT1JUX05BTUUQARIVChFVU0VSX1NPUlRfVFJBRkZJQxACEhQKEFVTRVJfU09SVF9FWFBJUlkQAxIXChNVU0VSX1NPUlRfTEFTVF9TRUVOEAQSFQoRVVNFUl9TT1JUX0RFVklDRVMQBRITCg9VU0VSX1NPUlRfR1JPVVAQBhIUChBVU0VSX1NPUlRfU1RBVFVTEAcqagoJRG5zU291cmNlEhoKFkROU19TT1VSQ0VfVU5TUEVDSUZJRUQQABITCg9ETlNfU09VUkNFX1VTRVIQARIUChBETlNfU09VUkNFX0dST1VQEAISFgoSRE5TX1NPVVJDRV9ERUZBVUxUEAMqjwEKCkRldmljZUtpbmQSGwoXREVWSUNFX0tJTkRfVU5TUEVDSUZJRUQQABIUChBERVZJQ0VfS0lORF9MSU5LEAESGwoXREVWSUNFX0tJTkRfTElOS19TSEFSRUQQAhITCg9ERVZJQ0VfS0lORF9LRVkQAxIcChhERVZJQ0VfS0lORF9URUxFR1JBTV9LRVkQBCqeAQoSUGFnZVBhc3N3b3JkQWN0aW9uEiQKIFBBR0VfUEFTU1dPUkRfQUNUSU9OX1VOU1BFQ0lGSUVEEAASHwobUEFHRV9QQVNTV09SRF9BQ1RJT05fQ0hBTkdFEAESHwobUEFHRV9QQVNTV09SRF9BQ1RJT05fUkVNT1ZFEAISIAocUEFHRV9QQVNTV09SRF9BQ1RJT05fUkVTVE9SRRADMskNCgtVc2VyU2VydmljZRJWCglMaXN0VXNlcnMSIy5taXN0Z2F0ZS5hZG1pbi52MS5MaXN0VXNlcnNSZXF1ZXN0GiQubWlzdGdhdGUuYWRtaW4udjEuTGlzdFVzZXJzUmVzcG9uc2USUAoHR2V0VXNlchIhLm1pc3RnYXRlLmFkbWluLnYxLkdldFVzZXJSZXF1ZXN0GiIubWlzdGdhdGUuYWRtaW4udjEuR2V0VXNlclJlc3BvbnNlElkKCkNyZWF0ZVVzZXISJC5taXN0Z2F0ZS5hZG1pbi52MS5DcmVhdGVVc2VyUmVxdWVzdBolLm1pc3RnYXRlLmFkbWluLnYxLkNyZWF0ZVVzZXJSZXNwb25zZRJZCgpVcGRhdGVVc2VyEiQubWlzdGdhdGUuYWRtaW4udjEuVXBkYXRlVXNlclJlcXVlc3QaJS5taXN0Z2F0ZS5hZG1pbi52MS5VcGRhdGVVc2VyUmVzcG9uc2USaAoPU2V0VXNlcnNFbmFibGVkEikubWlzdGdhdGUuYWRtaW4udjEuU2V0VXNlcnNFbmFibGVkUmVxdWVzdBoqLm1pc3RnYXRlLmFkbWluLnYxLlNldFVzZXJzRW5hYmxlZFJlc3BvbnNlElwKC0V4dGVuZFVzZXJzEiUubWlzdGdhdGUuYWRtaW4udjEuRXh0ZW5kVXNlcnNSZXF1ZXN0GiYubWlzdGdhdGUuYWRtaW4udjEuRXh0ZW5kVXNlcnNSZXNwb25zZRJiCg1TZXRVc2Vyc05vZGVzEicubWlzdGdhdGUuYWRtaW4udjEuU2V0VXNlcnNOb2Rlc1JlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5TZXRVc2Vyc05vZGVzUmVzcG9uc2USawoQUmVzZXRVc2VyVHJhZmZpYxIqLm1pc3RnYXRlLmFkbWluLnYxLlJlc2V0VXNlclRyYWZmaWNSZXF1ZXN0GisubWlzdGdhdGUuYWRtaW4udjEuUmVzZXRVc2VyVHJhZmZpY1Jlc3BvbnNlEl8KDFJldm9rZURldmljZRImLm1pc3RnYXRlLmFkbWluLnYxLlJldm9rZURldmljZVJlcXVlc3QaJy5taXN0Z2F0ZS5hZG1pbi52MS5SZXZva2VEZXZpY2VSZXNwb25zZRJiCg1VbmJsb2NrRGV2aWNlEicubWlzdGdhdGUuYWRtaW4udjEuVW5ibG9ja0RldmljZVJlcXVlc3QaKC5taXN0Z2F0ZS5hZG1pbi52MS5VbmJsb2NrRGV2aWNlUmVzcG9uc2USXAoLRGVsZXRlVXNlcnMSJS5taXN0Z2F0ZS5hZG1pbi52MS5EZWxldGVVc2Vyc1JlcXVlc3QaJi5taXN0Z2F0ZS5hZG1pbi52MS5EZWxldGVVc2Vyc1Jlc3BvbnNlEnQKE0dldFN1YnNjcmlwdGlvbkxpbmsSLS5taXN0Z2F0ZS5hZG1pbi52MS5HZXRTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBouLm1pc3RnYXRlLmFkbWluLnYxLkdldFN1YnNjcmlwdGlvbkxpbmtSZXNwb25zZRJrChBHZXRUZWxlZ3JhbUxpbmtzEioubWlzdGdhdGUuYWRtaW4udjEuR2V0VGVsZWdyYW1MaW5rc1JlcXVlc3QaKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRUZWxlZ3JhbUxpbmtzUmVzcG9uc2USawoQSXNzdWVUZWxlZ3JhbUtleRIqLm1pc3RnYXRlLmFkbWluLnYxLklzc3VlVGVsZWdyYW1LZXlSZXF1ZXN0GisubWlzdGdhdGUuYWRtaW4udjEuSXNzdWVUZWxlZ3JhbUtleVJlc3BvbnNlEm4KEVJvdGF0ZVRlbGVncmFtS2V5EisubWlzdGdhdGUuYWRtaW4udjEuUm90YXRlVGVsZWdyYW1LZXlSZXF1ZXN0GiwubWlzdGdhdGUuYWRtaW4udjEuUm90YXRlVGVsZWdyYW1LZXlSZXNwb25zZRJuChFSZXZva2VUZWxlZ3JhbUtleRIrLm1pc3RnYXRlLmFkbWluLnYxLlJldm9rZVRlbGVncmFtS2V5UmVxdWVzdBosLm1pc3RnYXRlLmFkbWluLnYxLlJldm9rZVRlbGVncmFtS2V5UmVzcG9uc2USbgoRR2V0VXNlckNvbm5lY3Rpb24SKy5taXN0Z2F0ZS5hZG1pbi52MS5HZXRVc2VyQ29ubmVjdGlvblJlcXVlc3QaLC5taXN0Z2F0ZS5hZG1pbi52MS5HZXRVc2VyQ29ubmVjdGlvblJlc3BvbnNlQsQBChVjb20ubWlzdGdhdGUuYWRtaW4udjFCCVVzZXJQcm90b1ABWjpnaXRodWIuY29tL21pc3RnYXRlL21pc3RnYXRlL2dlbi9taXN0Z2F0ZS9hZG1pbi92MTthZG1pbnYxogIDTUFYqgIRTWlzdGdhdGUuQWRtaW4uVjHKAhFNaXN0Z2F0ZVxBZG1pblxWMeICHU1pc3RnYXRlXEFkbWluXFYxXEdQQk1ldGFkYXRh6gITTWlzdGdhdGU6OkFkbWluOjpWMWIGcHJvdG8z", [file_mistgate_admin_v1_common, file_mistgate_admin_v1_profile]);
 
 /**
  * @generated from message mistgate.admin.v1.GetUserConnectionRequest
@@ -177,6 +177,55 @@ export type DeviceConnection = Message<"mistgate.admin.v1.DeviceConnection"> & {
    * @generated from field: uint64 pkts_sent = 23 [jstype = JS_NUMBER];
    */
   pktsSent: bigint;
+
+  /**
+   * The per-key counters of agents that list "links/3" (InboundConnections in node.proto says what they mean): VLESS
+   * tcp_stalls and tcp_stalls_16k, AmneziaWG (userspace backend) initiations, responses and responses_unmatched.
+   *
+   * @generated from field: uint32 tcp_stalls = 24;
+   */
+  tcpStalls: number;
+
+  /**
+   * @generated from field: uint32 tcp_stalls_16k = 25;
+   */
+  tcpStalls16k: number;
+
+  /**
+   * @generated from field: uint32 initiations = 26;
+   */
+  initiations: number;
+
+  /**
+   * @generated from field: uint32 responses = 27;
+   */
+  responses: number;
+
+  /**
+   * @generated from field: uint32 responses_unmatched = 28;
+   */
+  responsesUnmatched: number;
+
+  /**
+   * Which of these five this row's protocol, transport, AWG backend or agent does not count: their zero means nothing.
+   *
+   * @generated from field: repeated string unsupported = 29;
+   */
+  unsupported: string[];
+
+  /**
+   * The connections of this row went through a relay: the entry node's country ("RU") and id. Empty: the direct path.
+   *
+   * @generated from field: string via_country = 30;
+   */
+  viaCountry: string;
+
+  /**
+   * See via_country.
+   *
+   * @generated from field: string via_node_id = 31;
+   */
+  viaNodeId: string;
 };
 
 /**
@@ -213,6 +262,15 @@ export type GetUserConnectionResponse = Message<"mistgate.admin.v1.GetUserConnec
    * @generated from field: repeated string nodes_without_counters = 4;
    */
   nodesWithoutCounters: string[];
+
+  /**
+   * The person's devices that sent ClientHellos over VLESS REALITY in the window (agents with "vless-hello-kex/1"), counted on the
+   * nodes: how many offered the post-quantum key exchange and how many a classic one (HelloKexDevice says what each means). Each
+   * device once, however many nodes it used, by device id; a device of a node whose agent does not count is missing.
+   *
+   * @generated from field: repeated mistgate.admin.v1.HelloKexDevice hello_kex = 5;
+   */
+  helloKex: HelloKexDevice[];
 };
 
 /**
@@ -242,6 +300,24 @@ export type AppToggles = Message<"mistgate.admin.v1.AppToggles"> & {
    * @generated from field: bool telegram = 3;
    */
   telegram: boolean;
+
+  /**
+   * The Mistgate app (the desktop client, one key per device). It rides on the subscription link, so it works only while
+   * happ is on as well. Absent in a request = leave it as it is (a new person: on); a response always carries it. Off: the
+   * person's enrolment is refused (app_disabled) and the devices they already enrolled get no servers (their keys are kept
+   * and work again when it is switched on).
+   *
+   * @generated from field: optional bool mistgate = 4;
+   */
+  mistgate?: boolean | undefined;
+
+  /**
+   * The official TrustTunnel apps receive tt:// links for the user's TrustTunnel inbounds. This is independent of Mistgate,
+   * Happ and Amnezia; absent in an update = leave the existing value as it is.
+   *
+   * @generated from field: optional bool trust_tunnel = 5;
+   */
+  trustTunnel?: boolean | undefined;
 };
 
 /**
@@ -256,7 +332,7 @@ export const AppTogglesSchema: GenMessage<AppToggles> = /*@__PURE__*/
  */
 export type NodeSelection = Message<"mistgate.admin.v1.NodeSelection"> & {
   /**
-   * true: every node, including future ones ("new nodes are added automatically"). node_ids is ignored.
+   * true: every node, including future ones. node_ids is ignored on update and the saved explicit list is retained.
    *
    * @generated from field: bool all = 1;
    */
@@ -476,6 +552,40 @@ export type User = Message<"mistgate.admin.v1.User"> & {
    * @generated from field: bool telegram_issued = 32;
    */
   telegramIssued: boolean;
+
+  /**
+   * Devices currently idle and omitted from devices_used; their rows and credentials remain.
+   *
+   * @generated from field: uint32 devices_idle = 33;
+   */
+  devicesIdle: number;
+
+  /**
+   * The extra groups of the person (they only add access; group_id is the main group), ordered by name. The three lists run
+   * in step: the id, the name and the colour (Group.color, "" = none picked) of each, so a chip needs no second request.
+   *
+   * @generated from field: repeated string extra_group_ids = 34;
+   */
+  extraGroupIds: string[];
+
+  /**
+   * @generated from field: repeated string extra_group_names = 35;
+   */
+  extraGroupNames: string[];
+
+  /**
+   * @generated from field: repeated string extra_group_colors = 36;
+   */
+  extraGroupColors: string[];
+
+  /**
+   * The person's page password was removed: their page opens on the link alone (see PagePasswordAction). It says nothing about
+   * the instance-wide switch (SubscriptionSettings.user_page.require_page_password), which, when off, opens every page. Not a
+   * secret: the password itself is never part of a User.
+   *
+   * @generated from field: bool page_open = 37;
+   */
+  pageOpen: boolean;
 };
 
 /**
@@ -495,13 +605,15 @@ export type ListUsersRequest = Message<"mistgate.admin.v1.ListUsersRequest"> & {
   filter: UserFilter;
 
   /**
-   * Case-insensitive substring of name or group name.
+   * Case-insensitive substring of name or group name (the main group's).
    *
    * @generated from field: string query = 2;
    */
   query: string;
 
   /**
+   * In the group: people that have it as their main group or as an extra one, each person once.
+   *
    * @generated from field: string group_id = 3;
    */
   groupId: string;
@@ -575,7 +687,7 @@ export type UserCounts = Message<"mistgate.admin.v1.UserCounts"> & {
 
   /**
    * Live, non-revoked devices in use for users matching query/group_id, regardless of filter or page. All apps on
-   * one implicit subscription-fetch device count once; each AmneziaWG key counts as one device.
+   * one implicit subscription-fetch device count once; each AmneziaWG or TrustTunnel key counts as one device.
    *
    * @generated from field: uint32 devices_used = 5;
    */
@@ -743,7 +855,7 @@ export type Device = Message<"mistgate.admin.v1.Device"> & {
 
   /**
    * What the device is: an app on the subscription link (its own HWID), the one place the apps without a HWID share, or an
-   * AmneziaVPN key.
+   * AmneziaVPN or TrustTunnel key.
    *
    * @generated from field: mistgate.admin.v1.DeviceKind kind = 14;
    */
@@ -785,6 +897,58 @@ export type Device = Message<"mistgate.admin.v1.Device"> & {
    * @generated from field: string fingerprint = 20;
    */
   fingerprint: string;
+
+  /**
+   * The device is connected through the Mistgate app's own API (it holds a device key): the servers arrive in the app, not by
+   * the subscription link. Never the key itself.
+   *
+   * @generated from field: bool enrolled = 21;
+   */
+  enrolled: boolean;
+
+  /**
+   * With enrolled: the user's link was changed since the device connected, so it waits to reconnect on its own (the app
+   * gets link_changed and enrols again at its next sync).
+   *
+   * @generated from field: bool enrol_link_stale = 22;
+   */
+  enrolLinkStale: boolean;
+
+  /**
+   * The device has no connection or subscription fetch within the configured idle period; its credentials remain valid.
+   *
+   * @generated from field: bool idle = 23;
+   */
+  idle: boolean;
+
+  /**
+   * When it crossed the idle threshold (last node connection, else last fetch/sync, else creation time); 0 when not idle.
+   *
+   * @generated from field: int64 idle_since_unix = 24 [jstype = JS_NUMBER];
+   */
+  idleSinceUnix: bigint;
+
+  /**
+   * When the nodes last counted a connection of the device (a session they saw, or the newest hour with connections or online time
+   * in the connection counters); 0 = none counted. For a link device last_seen_unix is its last subscription fetch, not this.
+   *
+   * @generated from field: int64 last_online_unix = 25 [jstype = JS_NUMBER];
+   */
+  lastOnlineUnix: bigint;
+
+  /**
+   * AmneziaWG key: "" = all through the VPN, "ru-direct" = the Russian services go around it (CreateAwgDeviceRequest.route).
+   *
+   * @generated from field: string awg_route = 26;
+   */
+  awgRoute: string;
+
+  /**
+   * App notification preference: "", "on", or "off".
+   *
+   * @generated from field: string app_notify = 27;
+   */
+  appNotify: string;
 };
 
 /**
@@ -1254,6 +1418,32 @@ export type UpdateUserRequest = Message<"mistgate.admin.v1.UpdateUserRequest"> &
    * @generated from field: optional uint64 device_speed_limit_bps = 14 [jstype = JS_NUMBER];
    */
   deviceSpeedLimitBps?: bigint | undefined;
+
+  /**
+   * The extra groups change by these two lists, not by a full set, so two changes made at once do not undo each other and a
+   * repeat does nothing. Ids; each must exist (NOT_FOUND "group"). INVALID_ARGUMENT "group_in_both" for an id in both lists,
+   * "main_group" for remove_group_ids with the person's main group (as it is after this request), "too_many_groups" when the
+   * person would be in more than 16 groups in all (the main one counted). An id of add_group_ids that is the main group (after
+   * this request) is skipped. group_id = B with add_group_ids = [A] makes B the main group and keeps A as an extra group;
+   * without A there the old main group is left. The new main group leaves the extra groups. Changing the groups is one change
+   * of the person for a token's user-change limit, like a change of the main group.
+   *
+   * @generated from field: repeated string add_group_ids = 15;
+   */
+  addGroupIds: string[];
+
+  /**
+   * @generated from field: repeated string remove_group_ids = 16;
+   */
+  removeGroupIds: string[];
+
+  /**
+   * Change, remove or restore the person's page password. Counts as one change of the person for a token's user-change limit. The
+   * response never carries the password; the owner reads the new one with GetSubscriptionLink.
+   *
+   * @generated from field: mistgate.admin.v1.PagePasswordAction page_password_action = 17;
+   */
+  pagePasswordAction: PagePasswordAction;
 };
 
 /**
@@ -1275,7 +1465,8 @@ export type UpdateUserResponse = Message<"mistgate.admin.v1.UpdateUserResponse">
   user?: User | undefined;
 
   /**
-   * What a new group does to the user's profiles; unset when the group stays.
+   * What the new set of groups (a new main group, added or removed extra groups) does to the person's profiles and nodes; unset
+   * when they get the same profiles on the same nodes.
    *
    * @generated from field: mistgate.admin.v1.AccessImpact impact = 2;
    */
@@ -1307,11 +1498,26 @@ export type AccessImpact = Message<"mistgate.admin.v1.AccessImpact"> & {
   gained: ImpactProfile[];
 
   /**
-   * People touched: the user, or the group's users.
+   * People touched: the user, or the group's users (main and extra members).
    *
    * @generated from field: uint32 users = 3;
    */
   users: number;
+
+  /**
+   * Nodes where the person gets something after the change and got nothing before (the node comes), and the reverse (the node
+   * goes), judged by pairs (profile, node) on the enabled inbounds within the person's own node choice, so a group with the
+   * same profiles but other nodes shows as a change too. Ordered by id. Only UpdateUser fills them; a group update leaves them
+   * empty.
+   *
+   * @generated from field: repeated string gained_node_ids = 4;
+   */
+  gainedNodeIds: string[];
+
+  /**
+   * @generated from field: repeated string lost_node_ids = 5;
+   */
+  lostNodeIds: string[];
 };
 
 /**
@@ -1434,6 +1640,100 @@ export const ExtendUsersResponseSchema: GenMessage<ExtendUsersResponse> = /*@__P
   messageDesc(file_mistgate_admin_v1_user, 26);
 
 /**
+ * @generated from message mistgate.admin.v1.SetUsersNodesRequest
+ */
+export type SetUsersNodesRequest = Message<"mistgate.admin.v1.SetUsersNodesRequest"> & {
+  /**
+   * 1 to 500 people.
+   *
+   * @generated from field: repeated string user_ids = 1;
+   */
+  userIds: string[];
+
+  /**
+   * Exactly one of the three: all = true, a non-empty add_node_ids or a non-empty remove_node_ids (INVALID_ARGUMENT otherwise).
+   * all: every person gets all_nodes = 1; their own list stays as it is (switching all off later gives it back). A person who
+   * already has all_nodes is skipped as "unchanged".
+   *
+   * @generated from field: bool all = 2;
+   */
+  all: boolean;
+
+  /**
+   * Nodes to add to the own list of every person who does not use all nodes. NOT_FOUND for an unknown node and FAILED_PRECONDITION
+   * for a retired one.
+   *
+   * @generated from field: repeated string add_node_ids = 3;
+   */
+  addNodeIds: string[];
+
+  /**
+   * Nodes to take out of the own list. People who use all nodes are skipped as "all_nodes".
+   *
+   * @generated from field: repeated string remove_node_ids = 4;
+   */
+  removeNodeIds: string[];
+};
+
+/**
+ * Describes the message mistgate.admin.v1.SetUsersNodesRequest.
+ * Use `create(SetUsersNodesRequestSchema)` to create a new message.
+ */
+export const SetUsersNodesRequestSchema: GenMessage<SetUsersNodesRequest> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_user, 27);
+
+/**
+ * @generated from message mistgate.admin.v1.SetUsersNodesSkipped
+ */
+export type SetUsersNodesSkipped = Message<"mistgate.admin.v1.SetUsersNodesSkipped"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * "all_nodes": the person uses all nodes, so an own list is not asked for (add and remove); "unchanged": the person has what was asked;
+   * "last_node" (remove): it would leave the own list empty, and a person with no node gets nothing.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message mistgate.admin.v1.SetUsersNodesSkipped.
+ * Use `create(SetUsersNodesSkippedSchema)` to create a new message.
+ */
+export const SetUsersNodesSkippedSchema: GenMessage<SetUsersNodesSkipped> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_user, 28);
+
+/**
+ * @generated from message mistgate.admin.v1.SetUsersNodesResponse
+ */
+export type SetUsersNodesResponse = Message<"mistgate.admin.v1.SetUsersNodesResponse"> & {
+  /**
+   * Every person asked for, as they are now (same shape SetUsersEnabled returns).
+   *
+   * @generated from field: repeated mistgate.admin.v1.User users = 1;
+   */
+  users: User[];
+
+  /**
+   * The people the call changed nothing for, with the reason.
+   *
+   * @generated from field: repeated mistgate.admin.v1.SetUsersNodesSkipped skipped = 2;
+   */
+  skipped: SetUsersNodesSkipped[];
+};
+
+/**
+ * Describes the message mistgate.admin.v1.SetUsersNodesResponse.
+ * Use `create(SetUsersNodesResponseSchema)` to create a new message.
+ */
+export const SetUsersNodesResponseSchema: GenMessage<SetUsersNodesResponse> = /*@__PURE__*/
+  messageDesc(file_mistgate_admin_v1_user, 29);
+
+/**
  * @generated from message mistgate.admin.v1.ResetUserTrafficRequest
  */
 export type ResetUserTrafficRequest = Message<"mistgate.admin.v1.ResetUserTrafficRequest"> & {
@@ -1448,7 +1748,7 @@ export type ResetUserTrafficRequest = Message<"mistgate.admin.v1.ResetUserTraffi
  * Use `create(ResetUserTrafficRequestSchema)` to create a new message.
  */
 export const ResetUserTrafficRequestSchema: GenMessage<ResetUserTrafficRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 27);
+  messageDesc(file_mistgate_admin_v1_user, 30);
 
 /**
  * @generated from message mistgate.admin.v1.ResetUserTrafficResponse
@@ -1465,7 +1765,7 @@ export type ResetUserTrafficResponse = Message<"mistgate.admin.v1.ResetUserTraff
  * Use `create(ResetUserTrafficResponseSchema)` to create a new message.
  */
 export const ResetUserTrafficResponseSchema: GenMessage<ResetUserTrafficResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 28);
+  messageDesc(file_mistgate_admin_v1_user, 31);
 
 /**
  * @generated from message mistgate.admin.v1.RevokeDeviceRequest
@@ -1490,7 +1790,7 @@ export type RevokeDeviceRequest = Message<"mistgate.admin.v1.RevokeDeviceRequest
  * Use `create(RevokeDeviceRequestSchema)` to create a new message.
  */
 export const RevokeDeviceRequestSchema: GenMessage<RevokeDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 29);
+  messageDesc(file_mistgate_admin_v1_user, 32);
 
 /**
  * @generated from message mistgate.admin.v1.RevokeDeviceResponse
@@ -1507,7 +1807,7 @@ export type RevokeDeviceResponse = Message<"mistgate.admin.v1.RevokeDeviceRespon
  * Use `create(RevokeDeviceResponseSchema)` to create a new message.
  */
 export const RevokeDeviceResponseSchema: GenMessage<RevokeDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 30);
+  messageDesc(file_mistgate_admin_v1_user, 33);
 
 /**
  * @generated from message mistgate.admin.v1.UnblockDeviceRequest
@@ -1526,7 +1826,7 @@ export type UnblockDeviceRequest = Message<"mistgate.admin.v1.UnblockDeviceReque
  * Use `create(UnblockDeviceRequestSchema)` to create a new message.
  */
 export const UnblockDeviceRequestSchema: GenMessage<UnblockDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 31);
+  messageDesc(file_mistgate_admin_v1_user, 34);
 
 /**
  * @generated from message mistgate.admin.v1.UnblockDeviceResponse
@@ -1543,7 +1843,7 @@ export type UnblockDeviceResponse = Message<"mistgate.admin.v1.UnblockDeviceResp
  * Use `create(UnblockDeviceResponseSchema)` to create a new message.
  */
 export const UnblockDeviceResponseSchema: GenMessage<UnblockDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 32);
+  messageDesc(file_mistgate_admin_v1_user, 35);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteUsersRequest
@@ -1560,7 +1860,7 @@ export type DeleteUsersRequest = Message<"mistgate.admin.v1.DeleteUsersRequest">
  * Use `create(DeleteUsersRequestSchema)` to create a new message.
  */
 export const DeleteUsersRequestSchema: GenMessage<DeleteUsersRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 33);
+  messageDesc(file_mistgate_admin_v1_user, 36);
 
 /**
  * @generated from message mistgate.admin.v1.DeleteUsersResponse
@@ -1573,7 +1873,7 @@ export type DeleteUsersResponse = Message<"mistgate.admin.v1.DeleteUsersResponse
  * Use `create(DeleteUsersResponseSchema)` to create a new message.
  */
 export const DeleteUsersResponseSchema: GenMessage<DeleteUsersResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 34);
+  messageDesc(file_mistgate_admin_v1_user, 37);
 
 /**
  * @generated from message mistgate.admin.v1.GetSubscriptionLinkRequest
@@ -1595,7 +1895,7 @@ export type GetSubscriptionLinkRequest = Message<"mistgate.admin.v1.GetSubscript
  * Use `create(GetSubscriptionLinkRequestSchema)` to create a new message.
  */
 export const GetSubscriptionLinkRequestSchema: GenMessage<GetSubscriptionLinkRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 35);
+  messageDesc(file_mistgate_admin_v1_user, 38);
 
 /**
  * @generated from message mistgate.admin.v1.GetSubscriptionLinkResponse
@@ -1609,8 +1909,9 @@ export type GetSubscriptionLinkResponse = Message<"mistgate.admin.v1.GetSubscrip
   url: string;
 
   /**
-   * The password of the user's page for this link (xxxx-xxxx), derived from the token: a new link is a new password.
-   * Empty when the instance does not ask for one. Like the link, never shown to agents.
+   * The password of the user's page for this link (xxxx-xxxx), derived from the token and the password's number: a new link is a
+   * new password, and so is a change of the password (UpdateUser page_password_action). Empty when the instance does not ask for one
+   * or this person's password was removed (User.page_open). Like the link, never shown to agents.
    *
    * @generated from field: string page_password = 2;
    */
@@ -1622,7 +1923,7 @@ export type GetSubscriptionLinkResponse = Message<"mistgate.admin.v1.GetSubscrip
  * Use `create(GetSubscriptionLinkResponseSchema)` to create a new message.
  */
 export const GetSubscriptionLinkResponseSchema: GenMessage<GetSubscriptionLinkResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 36);
+  messageDesc(file_mistgate_admin_v1_user, 39);
 
 /**
  * @generated from message mistgate.admin.v1.GetTelegramLinksRequest
@@ -1639,7 +1940,7 @@ export type GetTelegramLinksRequest = Message<"mistgate.admin.v1.GetTelegramLink
  * Use `create(GetTelegramLinksRequestSchema)` to create a new message.
  */
 export const GetTelegramLinksRequestSchema: GenMessage<GetTelegramLinksRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 37);
+  messageDesc(file_mistgate_admin_v1_user, 40);
 
 /**
  * One tg://proxy link of a person. The secret is in the URL: the UI must treat it like a password.
@@ -1696,7 +1997,7 @@ export type TelegramProxyLink = Message<"mistgate.admin.v1.TelegramProxyLink"> &
  * Use `create(TelegramProxyLinkSchema)` to create a new message.
  */
 export const TelegramProxyLinkSchema: GenMessage<TelegramProxyLink> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 38);
+  messageDesc(file_mistgate_admin_v1_user, 41);
 
 /**
  * @generated from message mistgate.admin.v1.GetTelegramLinksResponse
@@ -1734,7 +2035,7 @@ export type GetTelegramLinksResponse = Message<"mistgate.admin.v1.GetTelegramLin
  * Use `create(GetTelegramLinksResponseSchema)` to create a new message.
  */
 export const GetTelegramLinksResponseSchema: GenMessage<GetTelegramLinksResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 39);
+  messageDesc(file_mistgate_admin_v1_user, 42);
 
 /**
  * @generated from message mistgate.admin.v1.IssueTelegramKeyRequest
@@ -1751,7 +2052,7 @@ export type IssueTelegramKeyRequest = Message<"mistgate.admin.v1.IssueTelegramKe
  * Use `create(IssueTelegramKeyRequestSchema)` to create a new message.
  */
 export const IssueTelegramKeyRequestSchema: GenMessage<IssueTelegramKeyRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 40);
+  messageDesc(file_mistgate_admin_v1_user, 43);
 
 /**
  * @generated from message mistgate.admin.v1.IssueTelegramKeyResponse
@@ -1768,7 +2069,7 @@ export type IssueTelegramKeyResponse = Message<"mistgate.admin.v1.IssueTelegramK
  * Use `create(IssueTelegramKeyResponseSchema)` to create a new message.
  */
 export const IssueTelegramKeyResponseSchema: GenMessage<IssueTelegramKeyResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 41);
+  messageDesc(file_mistgate_admin_v1_user, 44);
 
 /**
  * @generated from message mistgate.admin.v1.RotateTelegramKeyRequest
@@ -1785,7 +2086,7 @@ export type RotateTelegramKeyRequest = Message<"mistgate.admin.v1.RotateTelegram
  * Use `create(RotateTelegramKeyRequestSchema)` to create a new message.
  */
 export const RotateTelegramKeyRequestSchema: GenMessage<RotateTelegramKeyRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 42);
+  messageDesc(file_mistgate_admin_v1_user, 45);
 
 /**
  * @generated from message mistgate.admin.v1.RotateTelegramKeyResponse
@@ -1802,7 +2103,7 @@ export type RotateTelegramKeyResponse = Message<"mistgate.admin.v1.RotateTelegra
  * Use `create(RotateTelegramKeyResponseSchema)` to create a new message.
  */
 export const RotateTelegramKeyResponseSchema: GenMessage<RotateTelegramKeyResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 43);
+  messageDesc(file_mistgate_admin_v1_user, 46);
 
 /**
  * @generated from message mistgate.admin.v1.RevokeTelegramKeyRequest
@@ -1819,7 +2120,7 @@ export type RevokeTelegramKeyRequest = Message<"mistgate.admin.v1.RevokeTelegram
  * Use `create(RevokeTelegramKeyRequestSchema)` to create a new message.
  */
 export const RevokeTelegramKeyRequestSchema: GenMessage<RevokeTelegramKeyRequest> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 44);
+  messageDesc(file_mistgate_admin_v1_user, 47);
 
 /**
  * @generated from message mistgate.admin.v1.RevokeTelegramKeyResponse
@@ -1836,7 +2137,7 @@ export type RevokeTelegramKeyResponse = Message<"mistgate.admin.v1.RevokeTelegra
  * Use `create(RevokeTelegramKeyResponseSchema)` to create a new message.
  */
 export const RevokeTelegramKeyResponseSchema: GenMessage<RevokeTelegramKeyResponse> = /*@__PURE__*/
-  messageDesc(file_mistgate_admin_v1_user, 45);
+  messageDesc(file_mistgate_admin_v1_user, 48);
 
 /**
  * @generated from enum mistgate.admin.v1.UserStatus
@@ -2092,7 +2393,7 @@ export enum DeviceKind {
   LINK_SHARED = 2,
 
   /**
-   * An AmneziaVPN key (DeviceService.CreateAwgDevice).
+   * An AmneziaVPN or TrustTunnel key.
    *
    * @generated from enum value: DEVICE_KIND_KEY = 3;
    */
@@ -2113,21 +2414,66 @@ export const DeviceKindSchema: GenEnum<DeviceKind> = /*@__PURE__*/
   enumDesc(file_mistgate_admin_v1_user, 5);
 
 /**
+ * What UpdateUserRequest.page_password_action does to the page password of one person. The password is computed from the link and a
+ * small number, so it is never stored or sent here: the owner reads it with GetSubscriptionLink (closed to tokens).
+ *
+ * @generated from enum mistgate.admin.v1.PagePasswordAction
+ */
+export enum PagePasswordAction {
+  /**
+   * @generated from enum value: PAGE_PASSWORD_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A new password for the same link (the number it is computed with goes up by one): the cookies of the old one stop working at
+   * once, the subscription and the apps are not touched. FAILED_PRECONDITION "page_password_removed" while the password is removed.
+   *
+   * @generated from enum value: PAGE_PASSWORD_ACTION_CHANGE = 1;
+   */
+  CHANGE = 1,
+
+  /**
+   * The person's page opens on the link alone, with no question. A repeat does nothing.
+   *
+   * @generated from enum value: PAGE_PASSWORD_ACTION_REMOVE = 2;
+   */
+  REMOVE = 2,
+
+  /**
+   * The password is asked again, and it is a new one (the old one does not come back). A repeat does nothing.
+   *
+   * @generated from enum value: PAGE_PASSWORD_ACTION_RESTORE = 3;
+   */
+  RESTORE = 3,
+}
+
+/**
+ * Describes the enum mistgate.admin.v1.PagePasswordAction.
+ */
+export const PagePasswordActionSchema: GenEnum<PagePasswordAction> = /*@__PURE__*/
+  enumDesc(file_mistgate_admin_v1_user, 6);
+
+/**
  * Users screen, create-user modal, user detail. Product rules:
- *  - Every user gets Happ and Amnezia by default; Telegram is opt-in. Three toggles (Happ, Amnezia,
- *    Telegram); at least one of Happ and Amnezia stays on (the user table constraint; Telegram is
- *    additive in the first version).
+ *  - Every user gets Happ and Amnezia by default; Telegram and the official TrustTunnel app are opt-in.
+ *    At least one of Happ and Amnezia stays on (the user table constraint); Telegram and TrustTunnel are
+ *    independent, additive switches.
  *  - Node selection per user: all nodes (automatic, includes nodes added later) or an explicit list.
  *  - Group, quota (+ reset period), term, device limit, optional speed limit.
  *  - "Via" = the apps the user really used recently (derived from traffic/sessions of the last 7 days),
  *    independent of the toggles.
  *
  * EFFECTIVE ACCESS (what the panel turns into desired state for a node):
+ *   groups(U) = {U.group} + U.extra_groups: the main group and the extra groups of the person
  *   for every inbound I (profile P on node N) and every non-revoked device credential C of user U:
- *     U.status == ACTIVE  AND  P in U.group.profiles  AND  N not in U.group.disabled_node_ids
- *     AND  (U.all_nodes OR N in U.nodes)
+ *     U.status == ACTIVE  AND  some group G of groups(U) holds P (P in G.profiles) and gets N (N not in
+ *     G.disabled_node_ids): the same G for both  AND  (U.all_nodes OR N in U.nodes)
  *     AND  some enabled app of U consumes P.protocol (Protocol.Clients)  AND  I is enabled  ->  C goes to N.
+ *   A relay twin of I through the entry node E needs the same G to get E as well.
  *   Changing any of these changes desired state and is pushed to the nodes at once.
+ * The MAIN group (User.group_id) alone decides what is not access: the DNS preset, the Mihomo template, the response
+ * headers, the colour and the sort by group. An extra group only adds access, and is never the main group.
  *
  * STATUS (precedence disabled > expired > limited > active; maintained by the access module):
  *   DISABLED  admin switch. EXPIRED  expires_at passed. LIMITED  used_bytes >= quota_bytes.
@@ -2189,6 +2535,17 @@ export const UserService: GenService<{
     methodKind: "unary";
     input: typeof ExtendUsersRequestSchema;
     output: typeof ExtendUsersResponseSchema;
+  },
+  /**
+   * Chooses nodes for many people at once: all nodes, or add or remove nodes in their own lists. One transaction; the nodes hear the new
+   * desired state. A person who uses all nodes keeps the own list as it is and is reported as skipped for add and remove.
+   *
+   * @generated from rpc mistgate.admin.v1.UserService.SetUsersNodes
+   */
+  setUsersNodes: {
+    methodKind: "unary";
+    input: typeof SetUsersNodesRequestSchema;
+    output: typeof SetUsersNodesResponseSchema;
   },
   /**
    * Zeroes the traffic counter of the current quota period (used_bytes). The period and its end stay, history

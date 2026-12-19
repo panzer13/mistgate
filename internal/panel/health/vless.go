@@ -23,8 +23,6 @@ import (
 	"golang.org/x/net/proxy"
 
 	"github.com/mistgate/mistgate/internal/panel/health/vlesswire"
-	"github.com/mistgate/mistgate/internal/panel/protocols"
-	panelvless "github.com/mistgate/mistgate/internal/panel/protocols/vless"
 )
 
 const (
@@ -38,16 +36,7 @@ const (
 
 // dialVLESS resolves the same parameters as a subscription and starts an isolated Xray client helper.
 func dialVLESS(ctx context.Context, t Target, o DialOptions) (Tunnel, error) {
-	params, ok := panelvless.ResolveClientParams(protocols.RenderInput{
-		Settings: t.Settings,
-		Inbound: protocols.InboundView{
-			ID: t.Inbound.ID, Node: protocols.NodeView{ID: t.Node.ID, Name: t.Node.Name, Address: t.Node.Address,
-				CountryCode: t.Node.CountryCode},
-			Port: t.Spec.Listen.Port, TLSServerName: t.Spec.TLS.ServerName, TLSMode: t.Spec.TLS.Mode,
-			CertPinSHA256: t.Inbound.CertPin,
-		},
-		DeviceID: t.CredID, Secret: t.Secret, InboundPublic: []byte(t.Inbound.PluginPublic),
-	})
+	params, ok := vlessProbeParams(t)
 	if !ok {
 		return nil, errClientUnsupported
 	}

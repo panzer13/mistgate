@@ -13,7 +13,15 @@ describe("why a profile did not start, in words", () => {
     expect(inboundErrorKind("egress warp: no account on this node")).toBe("warp");
     expect(inboundErrorKind("open /etc/mistgate/x: permission denied")).toBe("permission");
     expect(inboundErrorKind("awgnl: the amneziawg kernel module is not loaded")).toBe("awg");
+    expect(inboundErrorKind("reality_target: local")).toBe("target");
+    expect(inboundErrorText(t, "reality_target: local")).toBe(ru["node.inbound.err.targetLocal"]);
     expect(inboundErrorKind("something nobody has seen")).toBe("other");
+  });
+
+  it("says a node whose agent lacks the protocol's capability (Mist: mist/1) is too old, not that the profile failed for no reason", () => {
+    const held = "agent_too_old: this node's agent does not list a capability this inbound needs (its protocol, or sharing a TCP port between services by SNI), update the agent";
+    expect(inboundErrorKind(held)).toBe("old");
+    expect(inboundErrorText(t, held, { protocol: "mist" })).toBe(ru["err.agent_too_old"]);
   });
 
   it("finds the port in the text when the row does not give one", () => {
@@ -30,5 +38,15 @@ describe("why a profile did not start, in words", () => {
     expect(inboundErrorText(t, "bind: address already in use")).toBe("Порт занят другой программой");
     expect(inboundErrorText(t, "needs a DNS name")).toContain("нужен домен с A-записью");
     expect(inboundErrorText(t, "x")).toBe("Профиль не запустился");
+  });
+
+  it("names the port by the network of the protocol, else by the text's own, and guesses udp last", () => {
+    const e = "listen tcp :8443: bind: address already in use";
+    expect(inboundErrorText(t, e, { port: 8443, protocol: "mtproto" })).toBe("Порт tcp/8443 занят другой программой");
+    expect(inboundErrorText(t, "address already in use", { port: 443, protocol: "vless" })).toBe("Порт tcp/443 занят другой программой");
+    expect(inboundErrorText(t, "address already in use", { port: 443, protocol: "hysteria2" })).toBe("Порт udp/443 занят другой программой");
+    expect(inboundErrorText(t, e, { port: 8443 })).toBe("Порт tcp/8443 занят другой программой");
+    expect(inboundErrorText(t, "address already in use", { port: 443 })).toBe("Порт udp/443 занят другой программой");
+    expect(inboundErrorText(t, "address already in use", { port: 9443, protocol: "mist" })).toBe("Порт tcp/9443 занят другой программой");
   });
 });

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 
 	mp "github.com/mistgate/mistgate/internal/mtproto"
 	"github.com/mistgate/mistgate/internal/node/engine"
+	"github.com/mistgate/mistgate/internal/node/nets"
 	"github.com/mistgate/mistgate/internal/plugin"
 	"github.com/mistgate/mistgate/internal/statehash"
 )
@@ -180,37 +182,45 @@ type parsedCred struct {
 	key  [mp.KeyLen]byte
 }
 
-func parseCreds(creds []plugin.UserCred) ([]parsedCred, error) {
+func parseCreds(creds []plugin.UserCred) ([]parsedCred, []error) {
+	creds = append([]plugin.UserCred(nil), creds...)
+	sort.SliceStable(creds, func(i, j int) bool { return creds[i].CredID < creds[j].CredID })
 	out := make([]parsedCred, 0, len(creds))
 	seen := make(map[string]struct{}, len(creds))
 	seenKey := make(map[[mp.KeyLen]byte]string, len(creds))
+	var skipped []error
 	for _, c := range creds {
 		if c.CredID == "" {
-			return nil, errors.New("credential without id")
+			skipped = append(skipped, errors.New("credential without id"))
+			continue
 		}
 		if _, dup := seen[c.CredID]; dup {
-			return nil, fmt.Errorf("duplicate credential id %s", c.CredID)
+			skipped = append(skipped, fmt.Errorf("duplicate credential id %s", c.CredID))
+			continue
 		}
 		seen[c.CredID] = struct{}{}
 		var d struct {
 			Key string `json:"key"`
 		}
 		if err := json.Unmarshal(c.Data, &d); err != nil {
-			return nil, fmt.Errorf("credential %s: data: %w", c.CredID, err)
+			skipped = append(skipped, fmt.Errorf("credential %s: data: %w", c.CredID, err))
+			continue
 		}
 		raw, err := hex.DecodeString(d.Key)
 		if err != nil || len(raw) != mp.KeyLen {
-			return nil, fmt.Errorf("credential %s: key must be %d hex characters", c.CredID, 2*mp.KeyLen)
+			skipped = append(skipped, fmt.Errorf("credential %s: key must be %d hex characters", c.CredID, 2*mp.KeyLen))
+			continue
 		}
 		var key [mp.KeyLen]byte
 		copy(key[:], raw)
 		if other, dup := seenKey[key]; dup {
-			return nil, fmt.Errorf("credentials %s and %s share one key", other, c.CredID)
+			skipped = append(skipped, fmt.Errorf("credentials %s and %s share one key", other, c.CredID))
+			continue
 		}
 		seenKey[key] = c.CredID
 		out = append(out, parsedCred{cred: c, key: key})
 	}
-	return out, nil
+	return out, skipped
 }
 
 // credState holds one credential's counters. It is shared by the indexes that contain it and by the sessions opened
@@ -220,6 +230,7 @@ type credState struct {
 	id        string
 	inboundID string
 	key       [mp.KeyLen]byte
+	userID    atomic.Pointer[string]
 
 	up, down atomic.Uint64
 	sessions atomic.Int32
@@ -304,9 +315,15 @@ func (e *Engine) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plu
 	if err != nil {
 		return engine.ApplyReport{}, fmt.Errorf("mtproto inbound %q: %w", spec.ID, err)
 	}
-	parsed, err := parseCreds(creds)
-	if err != nil {
-		return engine.ApplyReport{}, fmt.Errorf("mtproto inbound %q: %w", spec.ID, err)
+	parsed, skipped := parseCreds(creds)
+	validCreds := make([]plugin.UserCred, 0, len(parsed))
+	for _, p := range parsed {
+		validCreds = append(validCreds, p.cred)
+	}
+	creds = validCreds
+	warnings := make([]string, len(skipped))
+	for i, err := range skipped {
+		warnings[i] = err.Error()
 	}
 	mpCreds := make([]mp.Credential, len(parsed))
 	for i, p := range parsed {
@@ -333,7 +350,7 @@ func (e *Engine) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plu
 		}
 		in.idx.Store(&credIndex{current: map[string]*credState{}})
 		e.inbounds[spec.ID] = in
-		return engine.ApplyReport{SpecHash: sh, CredCount: len(creds)}, nil
+		return engine.ApplyReport{SpecHash: sh, CredCount: len(creds), Warnings: warnings}, nil
 	}
 
 	if old != nil && old.specHash == sh && old.settled() {
@@ -346,7 +363,7 @@ func (e *Engine) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plu
 			return engine.ApplyReport{SpecHash: sh}, fmt.Errorf("mtproto inbound %q credentials: %w", spec.ID, err)
 		}
 		old.creds = cloneCreds(creds)
-		return engine.ApplyReport{SpecHash: sh, CredCount: len(creds)}, nil
+		return engine.ApplyReport{SpecHash: sh, CredCount: len(creds), Warnings: warnings}, nil
 	}
 
 	restarted, restarts := false, uint32(0)
@@ -371,7 +388,7 @@ func (e *Engine) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plu
 		return engine.ApplyReport{SpecHash: sh, CredCount: len(creds)}, fmt.Errorf("mtproto inbound %q: %w", spec.ID, err)
 	}
 	in.setState(plugin.RunRunning, "")
-	return engine.ApplyReport{SpecHash: sh, CredCount: len(creds), Restarted: restarted}, nil
+	return engine.ApplyReport{SpecHash: sh, CredCount: len(creds), Restarted: restarted, Warnings: warnings}, nil
 }
 
 func (e *Engine) Remove(ctx context.Context, inboundID string) error {
@@ -387,7 +404,9 @@ func (e *Engine) Remove(ctx context.Context, inboundID string) error {
 func buildFreshIndex(inboundID string, parsed []parsedCred) *credIndex {
 	ix := &credIndex{current: make(map[string]*credState, len(parsed))}
 	for _, p := range parsed {
-		ix.current[p.cred.CredID] = &credState{id: p.cred.CredID, inboundID: inboundID, key: p.key}
+		cs := &credState{id: p.cred.CredID, inboundID: inboundID, key: p.key}
+		storeOwner(cs, p.cred.UserID)
+		ix.current[p.cred.CredID] = cs
 	}
 	return ix
 }
@@ -413,6 +432,7 @@ func buildIndex(inboundID string, old *credIndex, parsed []parsedCred) *credInde
 		if cs == nil {
 			cs = &credState{id: p.cred.CredID, inboundID: inboundID, key: p.key}
 		}
+		storeOwner(cs, p.cred.UserID)
 		ix.current[p.cred.CredID] = cs
 	}
 	for id, cs := range old.current {
@@ -467,9 +487,14 @@ func (e *Engine) start(ctx context.Context, in *inbound, creds []mp.Credential) 
 	if err != nil {
 		return err
 	}
-	ln, err := listen("tcp", addr)
-	if err != nil {
-		return err
+	var ln net.Listener
+	if e.env.SharedListener != nil {
+		ln = e.env.SharedListener(in.spec.ID, port)
+	}
+	if ln == nil {
+		if ln, err = listen("tcp", addr); err != nil {
+			return err
+		}
 	}
 	in.ctx, in.cancel = context.WithCancel(context.Background())
 	in.server, in.ln = srv, ln
@@ -526,8 +551,8 @@ type inboundObserver struct{ in *inbound }
 
 func (o inboundObserver) Opened(info mp.SessionInfo) {
 	o.in.smu.Lock()
-	defer o.in.smu.Unlock()
 	if o.in.sessions == nil {
+		o.in.smu.Unlock()
 		return // the inbound stopped
 	}
 	cs := o.in.idx.Load().lookup(info.CredentialID)
@@ -535,6 +560,45 @@ func (o inboundObserver) Opened(info mp.SessionInfo) {
 		cs.sessions.Add(1)
 	}
 	o.in.sessions[info.ID] = sessionEntry{info: info, cs: cs}
+	o.in.smu.Unlock()
+
+	// Opened follows Fake TLS authentication. MTProto exposes no separate failed-handshake or broken-close event.
+	if agg := o.in.e.env.Nets; agg != nil && agg.Enabled() {
+		asn := agg.Lookup(mtprotoClientAddr(info.Remote))
+		userID := ""
+		if cs != nil {
+			if owner := cs.userID.Load(); owner != nil {
+				userID = *owner
+			}
+		}
+		agg.Add(o.in.spec.ID, asn, nets.Attempt, "", userID)
+		agg.Add(o.in.spec.ID, asn, nets.Connect, info.CredentialID, userID)
+	}
+}
+
+func storeOwner(cs *credState, userID string) {
+	if cs == nil {
+		return
+	}
+	if userID == "" {
+		cs.userID.Store(nil)
+		return
+	}
+	owner := userID
+	cs.userID.Store(&owner)
+}
+
+// mtprotoClientAddr parses the peer address while it is still inside the engine. The address is never retained.
+func mtprotoClientAddr(remote string) netip.Addr {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		host = remote
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return addr.Unmap()
 }
 
 func (o inboundObserver) Closed(info mp.SessionInfo) {

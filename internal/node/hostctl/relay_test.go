@@ -28,7 +28,11 @@ table inet mistgate_relay {
 	}
 	counter tcp_8443 {
 	}
+	counter tcp_8443_back {
+	}
 	counter udp_443 {
+	}
+	counter udp_443_back {
 	}
 	chain pre {
 		type nat hook prerouting priority dstnat; policy accept;
@@ -43,7 +47,9 @@ table inet mistgate_relay {
 	chain pass {
 		type filter hook forward priority filter; policy accept;
 		meta nfproto ipv4 ct status dnat ct original proto-dst 8443 ip daddr 192.0.2.10 tcp dport 443 counter name tcp_8443 accept
+		meta nfproto ipv4 ct status dnat ct original proto-dst 8443 ip saddr 192.0.2.10 tcp sport 443 counter name tcp_8443_back accept
 		meta nfproto ipv4 ct status dnat ct original proto-dst 443 ip daddr 198.51.100.20 udp dport 8443 counter name udp_443 accept
+		meta nfproto ipv4 ct status dnat ct original proto-dst 443 ip saddr 198.51.100.20 udp sport 8443 counter name udp_443_back accept
 	}
 }
 `
@@ -213,5 +219,32 @@ func TestIsOwnAddr(t *testing.T) {
 	}
 	if IsOwnAddr(netip.MustParseAddr("192.0.2.254")) {
 		t.Error("a documentation address is not an address of the host")
+	}
+}
+
+// The exit of an IPv6 leg comes from a node's own report: only a public unicast address is dialed, never one that carries IPv4
+// through a translator or a tunnel, or leads nowhere.
+func TestPublicIPv6(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"2001:db8::7":         true, // documentation: what tests use
+		"2a01:4f8:c0c:1::1":   true,
+		"::":                  false,
+		"::1":                 false,
+		"fe80::1":             false,
+		"fd00::1":             false,
+		"ff02::1":             false,
+		"::192.0.2.1":         false, // IPv4-compatible
+		"::ffff:198.51.100.1": false, // IPv4-mapped
+		"64:ff9b::c000:201":   false, // NAT64
+		"64:ff9b:1::1":        false, // local NAT64
+		"100::1":              false, // discard
+		"2001:0:4136:e378::1": false, // Teredo
+		"2002:c000:201::1":    false, // 6to4
+		"198.51.100.1":        false, // not IPv6 at all
+		"2001:db8::7%eth0":    false, // a zone is a link's
+	} {
+		if got := PublicIPv6(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("PublicIPv6(%s) = %v, want %v", addr, got, want)
+		}
 	}
 }

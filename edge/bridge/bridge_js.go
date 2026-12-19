@@ -187,11 +187,13 @@ func OpFetch(api js.Value) {
 	}))
 }
 
-// OpCron is mgPanel.cron: the scheduled work (EdgeTick).
-func OpCron(api js.Value) {
-	api.Set("cron", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		return promise(func() (js.Value, error) { return cron(args) })
-	}))
+// CronOp is mgPanel.cron: the scheduled work of this role.
+func CronOp(ticks ...func(*app.Panel, context.Context, time.Time) error) Op {
+	return func(api js.Value) {
+		api.Set("cron", js.FuncOf(func(_ js.Value, args []js.Value) any {
+			return promise(func() (js.Value, error) { return cron(args, ticks...) })
+		}))
+	}
 }
 
 // OpLink is mgPanel.link: one step of the agent link for the NodeLink Durable Object.
@@ -228,7 +230,7 @@ func Run(role Role) {
 	select {}
 }
 
-func cron(args []js.Value) (js.Value, error) {
+func cron(args []js.Value, ticks ...func(*app.Panel, context.Context, time.Time) error) (js.Value, error) {
 	if len(args) != 1 || args[0].Type() != js.TypeObject || args[0].IsNull() {
 		return js.Undefined(), errCronRequest
 	}
@@ -243,10 +245,13 @@ func cron(args []js.Value) (js.Value, error) {
 		return js.Undefined(), errNotInitialized
 	}
 	defer current.afterResponse.release()
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
-	defer cancel()
-	if err := current.panel.EdgeTick(ctx, time.UnixMilli(at)); err != nil {
-		js.Global().Get("console").Call("error", "edge tick failed:", err.Error())
+	for _, tick := range ticks {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+		err := tick(current.panel, ctx, time.UnixMilli(at))
+		cancel()
+		if err != nil {
+			js.Global().Get("console").Call("error", "edge tick failed:", err.Error())
+		}
 	}
 	out := js.Global().Get("Object").New()
 	out.Set("waitUntil", current.afterResponse.WaitUntil())
@@ -414,14 +419,15 @@ func offerSetup(ctx context.Context, st *store.Store, opts initOptions, in app.I
 		return err
 	}
 	if tokenExists {
+		// A token a version before this one minted and printed: it stays valid until it expires, and is not printed again.
 		console.Call("log", "No admin yet. A setup link was already issued; expires at "+expiry.UTC().Format(time.RFC3339))
 		return nil
 	}
-	token, err := auth.IssueSetupToken(ctx, st, now)
-	if err != nil {
-		return err
-	}
-	console.Call("log", "No admin yet. Create one (link works once, 30 minutes):\n  "+in.AdminURL()+"setup#"+token)
+	// Without the deployer's hash no token is minted: a setup link in the Worker's log would let anyone who can read that log
+	// (another member of the Cloudflare account, a Logpush destination) create the owner first. The log says what to do.
+	console.Call("log", "No admin yet. Set the SETUP_TOKEN_SHA256 secret to the SHA-256 of a setup token you choose and deploy again, "+
+		"then open the admin address with setup#<that token> (mistgate edge deploy does this for you; see edge/worker/README.md). "+
+		"No setup link is printed: anyone who can read this log could use it.")
 	return nil
 }
 

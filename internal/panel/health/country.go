@@ -17,6 +17,7 @@ import (
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/internal/panel/countryreach"
 	"github.com/mistgate/mistgate/internal/panel/store"
+	"github.com/mistgate/mistgate/internal/plugin"
 )
 
 // The country check: "does the node answer from inside a country". The panel's server is not in that country, so its own
@@ -47,7 +48,7 @@ const (
 	countryRoundTime   = 60 * time.Second // the whole round, controls and polling included
 	countryHoldSetting = "health.country_check.hold_until"
 	familyV4           = 4 // the address families of country-check rows. IPv6 rows are measured by Globalping alone; they are read by the
-	familyV6           = 6 // nested CountryCheck.ipv6, the IPv6 history and the IPv6 alert of a node with the IPv6 entry
+	familyV6           = 6 // nested CountryCheck.ipv6 and the IPv6 history; an IPv6 alert exists only for a node with the IPv6 entry
 )
 
 // countryControls is the site every probe must reach, per country: big, domestic and never blocked there. Other countries
@@ -57,6 +58,9 @@ var countryControls = map[string]string{
 }
 
 func countryControl(country string) (string, uint16) {
+	if host, port, ok := censorSimCountryControl(country); ok {
+		return host, port
+	}
 	if host, ok := countryControls[country]; ok {
 		return host, 443
 	}
@@ -66,6 +70,9 @@ func countryControl(country string) (string, uint16) {
 // countryControl6 is the control site of an IPv6 round: a name that has an IPv6 address and is never blocked. Only Russia's is
 // domestic; every other country uses Cloudflare's, and no other country's site is guessed to have an AAAA record.
 func countryControl6(country string) (string, uint16) {
+	if host, port, ok := censorSimCountryControl(country); ok {
+		return host, port
+	}
 	if country == "RU" {
 		return "ya.ru", 443
 	}
@@ -77,20 +84,21 @@ func countryControl6(country string) (string, uint16) {
 
 // countryNode is an online node that takes part in a round.
 type countryNode struct {
-	node      store.NodeRow
-	ports     []uint16
-	preferred uint16 // the TLS endpoint a paid source tests: see countryPreferredPort
-	ipv6      ipv6Facts
+	node       store.NodeRow
+	ports      []uint16
+	preferred  uint16 // the TLS endpoint a paid source tests: see countryPreferredPort
+	ipv6       ipv6Facts
+	ipv6Member bool // the entry is on, or the newest IPv4 verdict in this country says IPv6 could help
 }
 
 // countryCost is the tests of the rounds of one interval with k probes: per family a control, then per node one ICMP and one
-// per TCP port, each run by every probe. The IPv4 round has every node; the IPv6 round only the nodes whose IPv6 works, and
-// only exists when there is one.
+// per TCP port, each run by every probe. The IPv4 round has every node; the IPv6 round has only its members with a usable IPv6
+// address, and only exists when there is one.
 func countryCost(nodes []countryNode, k int) int {
 	n, n6 := 1, 0
 	for _, c := range nodes {
 		n += 1 + len(c.ports)
-		if c.ipv6.state == ipv6OK {
+		if _, state := nodeIPv6(c); c.ipv6Member && state == ipv6OK {
 			n6 += 1 + len(c.ports)
 		}
 	}
@@ -101,8 +109,8 @@ func countryCost(nodes []countryNode, k int) int {
 }
 
 // countryPlan chooses the probes per measurement and the interval so that the rounds of an hour (one IPv4 round and, while the
-// IPv6 checks are on, one IPv6 round per interval) stay within 80 % of the source's limit: 3 probes if that fits, else 2, else
-// 2 and a longer interval. limit 0 = unlimited.
+// IPv6 checks are on and have members, one IPv6 round per interval) stay within 80 % of the source's limit: 3 probes if that
+// fits, else 2, else 2 and a longer interval. limit 0 = unlimited.
 func countryPlan(nodes []countryNode, interval time.Duration, limit int) (probes int, effective time.Duration, perHour int) {
 	hourly := func(k int, every time.Duration) int {
 		return int((int64(countryCost(nodes, k))*int64(time.Hour) + int64(every) - 1) / int64(every))
@@ -118,6 +126,11 @@ func countryPlan(nodes []countryNode, interval time.Duration, limit int) (probes
 	return countryMinProbes, every, hourly(countryMinProbes, every)
 }
 
+// countryIPv4NeedsIPv6 reports the IPv4 verdicts where an IPv6 route could restore access to the node's TCP services.
+func countryIPv4NeedsIPv6(verdict string) bool {
+	return verdict == verdictPartial || countryBad(verdict)
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Verdict
 
@@ -129,6 +142,8 @@ type countryDetail struct {
 	Ports   []uint16             `json:"ports,omitempty"` // the TCP ports that were tried
 	NoProbe []string             `json:"no_probe,omitempty"`
 	Asked   []string             `json:"asked,omitempty"`
+	// Manual: the round was asked out of turn (country_now.go); the schedule does not count it.
+	Manual bool `json:"manual,omitempty"`
 }
 
 type countryProbeDetail struct {
@@ -239,32 +254,9 @@ func countryReached(obs CountryObserved, targets []CountryTarget, icmpOnly bool)
 // ---------------------------------------------------------------------------------------------------
 // Targets
 
-// hy2DecoyPort is the TCP port of a Hysteria2 inbound's HTTPS decoy (443 unless the profile says otherwise, 0 = none), the
-// same rule as the agent's doctor.
-func hy2DecoyPort(t *target) uint16 {
-	if t.spec.TLS.Mode == 0 {
-		return 0
-	}
-	var j struct {
-		Masquerade struct {
-			Type    string `json:"type"`
-			TCPPort *int   `json:"tcp_port"`
-		} `json:"masquerade"`
-	}
-	if len(t.settings) > 0 && json.Unmarshal(t.settings, &j) != nil {
-		return 0
-	}
-	if strings.EqualFold(j.Masquerade.Type, "none") {
-		return 0
-	}
-	if p := j.Masquerade.TCPPort; p != nil {
-		return uint16(max(0, min(*p, 65535)))
-	}
-	return 443
-}
-
 // countryPorts are the distinct TCP ports a node answers on: the ports of its active TCP inbounds (VLESS) and the HTTPS
-// decoy of its Hysteria2 ones. A node with only UDP inbounds and no decoy has none and is checked by ICMP alone.
+// site of its Hysteria2 ones (the decoy page, or the plain 404 of masquerade type none). A node with only UDP inbounds and no site has
+// none and is checked by ICMP alone.
 func countryPorts(ts []*target) []uint16 {
 	var ports []uint16
 	add := func(p uint16) {
@@ -278,9 +270,9 @@ func countryPorts(ts []*target) []uint16 {
 		}
 		switch {
 		case t.spec.Listen.Network == "tcp":
-			add(t.spec.Listen.Port)
+			add(t.nodePort())
 		case t.in.Protocol == "hysteria2":
-			add(hy2DecoyPort(t))
+			add(plugin.Hy2SitePort(t.spec))
 		}
 	}
 	slices.Sort(ports)
@@ -299,13 +291,13 @@ func countryPreferredPort(ts []*target) uint16 {
 		var p uint16
 		switch {
 		case t.in.Protocol == "hysteria2":
-			p = hy2DecoyPort(t)
+			p = plugin.Hy2SitePort(t.spec)
 		case t.in.Protocol == "vless" && t.spec.Listen.Network == "tcp":
 			var settings struct {
 				Security string `json:"security"`
 			}
 			if json.Unmarshal(t.settings, &settings) == nil && strings.EqualFold(settings.Security, "reality") {
-				p = t.spec.Listen.Port
+				p = t.nodePort()
 			}
 		}
 		if slices.Contains(ports, p) {
@@ -423,6 +415,35 @@ func (s *Service) countryIPv6Facts(ctx context.Context, nodes []countryNode) {
 	}
 }
 
+// countryIPv6Members sets which nodes may be measured over IPv6. An IPv6 entry is always measured; without one, the latest
+// IPv4 verdict must be from this country and blocked (including TCP-only) or partial. A failed read leaves only entries as
+// members, so unknown IPv4 state never adds probes or Globalping cost.
+func (s *Service) countryIPv6Members(ctx context.Context, country string, nodes []countryNode) {
+	ids := make([]string, len(nodes))
+	for i := range nodes {
+		ids[i] = nodes[i].node.ID
+	}
+	latest, err := s.st.RecentCountryChecks(ctx, familyV4, 1, ids...)
+	if err != nil {
+		s.log.Warn("health: country check IPv6 membership", "err", err)
+		latest = nil
+	}
+	verdicts := make(map[string]store.CountryCheck, len(latest))
+	for _, r := range latest {
+		verdicts[r.NodeID] = r
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		n.ipv6Member = ipv6Entry(n.node)
+		if n.ipv6Member {
+			continue
+		}
+		if r, ok := verdicts[n.node.ID]; ok && r.Country == country {
+			n.ipv6Member = countryIPv4NeedsIPv6(r.Verdict)
+		}
+	}
+}
+
 // nodeIPv6 is the IPv6 address a node is measured on and its state. Only a node whose doctor says that outbound IPv6 works is
 // measured (state ok): an address that the host has but the hoster does not route would read as "blocked". The address is the
 // IPv6 entry's when it is on (it is the address people use), else the node's own when its Address is an IPv6 literal, else the
@@ -493,8 +514,9 @@ func (s *Service) CountryTick(ctx context.Context) bool {
 	}
 	if cc.IPv6 {
 		s.countryIPv6Facts(ctx, nodes)
+		s.countryIPv6Members(ctx, cc.Country, nodes)
 	}
-	probes, every, _ := countryPlan(nodes, cc.Interval, src.HourlyLimit())
+	probes, every, _ := countryPlan(nodes, censorSimCountryInterval(cc.Interval), censorSimCountryHourlyLimit(src.HourlyLimit()))
 	s.countryNoteStretch(cc.Interval, every)
 	now := s.now()
 	families := []int{familyV4} // in this order: IPv4 goes first when both are due
@@ -527,7 +549,7 @@ func (s *Service) CountryTick(ctx context.Context) bool {
 	if family == familyV4 {
 		wants = s.countryRoundWants(ctx, cc.Country)
 	}
-	s.countryRound(ctx, cc, src, nodes, probes, now, wants, family)
+	s.countryRound(ctx, cc, src, nodes, probes, now, wants, family, false)
 	return true
 }
 
@@ -541,7 +563,10 @@ func (s *Service) countryNoteStretch(chosen, effective time.Duration) {
 	s.countryStretched = stretched
 }
 
-func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src CountrySource, nodes []countryNode, probes int, now time.Time, wants []CountryWant, family int) {
+// countryRound measures the nodes once and stores a row each. manual marks the rows of a round asked out of turn (country_now.go):
+// the schedule does not count them (LastCountryCheckAt), so such a round never pushes the planned one back. It returns why the
+// source could not measure ("" when it did).
+func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src CountrySource, nodes []countryNode, probes int, now time.Time, wants []CountryWant, family int, manual bool) (failed string) {
 	timeout := s.cfg.CountryRoundTimeout
 	if timeout <= 0 {
 		timeout = countryRoundTime
@@ -556,7 +581,7 @@ func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src Countr
 	}
 	var rows []store.CountryCheck
 	unknown := func(n countryNode, reason string, asked []string) {
-		b, _ := json.Marshal(countryDetail{Reason: reason, Ports: n.ports, Asked: asked})
+		b, _ := json.Marshal(countryDetail{Reason: reason, Ports: n.ports, Asked: asked, Manual: manual})
 		rows = append(rows, store.CountryCheck{NodeID: n.node.ID, At: now, Country: cc.Country, Family: family, Verdict: verdictUnknown, Detail: string(b)})
 	}
 	targets := map[string]countryNode{}
@@ -566,6 +591,9 @@ func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src Countr
 			var state string
 			if ip, state = nodeIPv6(n); state != ipv6OK {
 				reason = ipv6Reasons[state]
+			} else if !n.ipv6Member {
+				ip = ""
+				reason = "entry_off"
 			}
 		} else if addr, ok := s.countryAddress(rctx, n.node); ok {
 			ip = addr
@@ -599,6 +627,7 @@ func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src Countr
 				verdict, d := countryJudge(t, obs, reached)
 				d.NoProbe = obs.NoProbe
 				d.Asked = obs.Asked
+				d.Manual = manual
 				b, _ := json.Marshal(d)
 				rows = append(rows, store.CountryCheck{NodeID: t.Key, At: now, Country: cc.Country, Family: family, Verdict: verdict, Detail: string(b)})
 			}
@@ -606,7 +635,9 @@ func (s *Service) countryRound(ctx context.Context, cc CountryConfig, src Countr
 	}
 	if err := s.st.InsertCountryChecks(ctx, rows); err != nil {
 		s.log.Warn("health: store country check", "err", err)
+		return "error"
 	}
+	return failed
 }
 
 // countryFailure maps a failed round to the reason stored on its unknown rows, and starts the hold of a rate limit.
@@ -759,22 +790,36 @@ func (s *Service) activeExternalStates(ctx context.Context) []ExternalState {
 }
 
 func externalSourcePath(source string) bool {
-	return source == countryreach.SourceCheburcheck || source == countryreach.SourceCheburcheckOwn
+	info, _ := countryreach.Info(source)
+	return info.Path
 }
 
-func externalSourceEyeball(source string) bool {
-	switch source {
-	case countryreach.SourceCheburcheck, countryreach.SourceCheburcheckOwn, countryreach.SourceBsbord,
-		countryreach.SourceBsbordTunnel, countryreach.SourceBsbordGeo:
-		return true
-	default:
-		return false
+func externalSourceEyeball(source string, kinds ...string) bool {
+	if source == countryreach.SourceProbes { // the own probes are as eyeball as the point is
+		return len(kinds) > 0 && (kinds[0] == countryreach.VantageKindHome || kinds[0] == countryreach.VantageKindMobile)
 	}
+	info, _ := countryreach.Info(source)
+	return info.Eyeball
+}
+
+func externalVantagesEyeball(source string, vantages []countryreach.Vantage) bool {
+	if source != countryreach.SourceProbes {
+		return externalSourceEyeball(source)
+	}
+	for _, vantage := range vantages {
+		if externalSourceEyeball(source, vantage.Kind) {
+			return true
+		}
+	}
+	return false
 }
 
 func countryVantageProto(source string, at time.Time, v countryreach.Vantage) *adminv1.CountryVantage {
+	if v.At != 0 {
+		at = time.Unix(v.At, 0).UTC()
+	}
 	return &adminv1.CountryVantage{Source: source, Key: v.Key, Network: v.Network, Region: v.Region, Asn: v.ASN, Kind: v.Kind, State: v.State,
-		AtUnix: at.Unix(), DpiHop: uint32(max(v.DPIHop, 0)), IcmpOk: v.ICMPOK, TcpOk: v.TCPOK}
+		AtUnix: at.Unix(), DpiHop: uint32(max(v.DPIHop, 0)), IcmpOk: v.ICMPOK, TcpOk: v.TCPOK, Why: v.Why, ProbeName: v.ProbeName, Port: uint32(v.Port)}
 }
 
 func globalpingVantages(detail countryDetail) []countryreach.Vantage {
@@ -990,13 +1035,20 @@ func (s *Service) countryChecks(ctx context.Context, nodeID string) ([]*adminv1.
 			}
 			var detail countryreach.ExtDetail
 			_ = json.Unmarshal([]byte(r.DetailJSON), &detail)
-			live = append(live, countryreach.Live{Source: r.Source, Verdict: r.Verdict, Reason: detail.Reason, Eyeball: externalSourceEyeball(r.Source),
-				Path: externalSourcePath(r.Source), At: r.At})
-			for _, v := range detail.Vantages {
-				m.Vantages = append(m.Vantages, countryVantageProto(r.Source, r.At, v))
+			verdict, reason, sourceAt := r.Verdict, detail.Reason, r.At
+			if r.Source == countryreach.SourceProbes {
+				detail, verdict, reason, sourceAt = currentProbeDetail(r, state.MaxAge, now)
+				if len(detail.Vantages) == 0 {
+					continue
+				}
 			}
-			if r.At.After(at) {
-				at = r.At
+			live = append(live, countryreach.Live{Source: r.Source, Verdict: verdict, Reason: reason, Eyeball: externalVantagesEyeball(r.Source, detail.Vantages),
+				Path: externalSourcePath(r.Source), At: sourceAt})
+			for _, v := range detail.Vantages {
+				m.Vantages = append(m.Vantages, countryVantageProto(r.Source, sourceAt, v))
+			}
+			if sourceAt.After(at) {
+				at = sourceAt
 			}
 		}
 		var b *store.BlocklistCheck
@@ -1055,6 +1107,17 @@ func (s *Service) addCountryConds(ctx context.Context, sn *snapshot, live map[st
 	external := s.activeExternalStates(ctx)
 	if !liveOn && !tspu.On && len(external) == 0 {
 		return
+	}
+	now := s.now()
+	// Read only when a node has a full alert to judge, and once for all of them.
+	var relayReach store.RelayReachability
+	var relayReachOK, relayReachRead bool
+	relayReachability := func() (store.RelayReachability, bool) {
+		if !relayReachRead {
+			relayReachRead = true
+			relayReach, relayReachOK = s.countryRelayReachability(ctx, sn, now)
+		}
+		return relayReach, relayReachOK
 	}
 	hold := func() {
 		for k := range activeAlerts {
@@ -1144,11 +1207,10 @@ func (s *Service) addCountryConds(ctx context.Context, sn *snapshot, live map[st
 		}
 	}
 	for _, r := range externalRows {
-		signals = append(signals, countryExternalSignal(r, externalBySource[r.Source]))
+		signals = append(signals, countryExternalSignalFor(r, externalBySource[r.Source], cc.Country, now))
 	}
 
 	ages6 := countryRoundMaxAges(cc.Interval, rows6)
-	now := s.now()
 	for _, n := range sn.nodes {
 		var ipv6Word string // what the IPv6 rounds say of a node that has no IPv6 alert of its own: a parameter of its IPv4 alert
 		entry := ipv6On && ipv6Entry(n)
@@ -1181,7 +1243,7 @@ func (s *Service) addCountryConds(ctx context.Context, sn *snapshot, live map[st
 				}
 			}
 		}
-		s.countryNodeConds(n, live[n.ID].Connected, signals, activeAlerts, d, add, countryFamilyAlerts{family: familyV4, ipv6: ipv6Word})
+		s.countryNodeConds(n, live[n.ID].Connected, signals, activeAlerts, d, add, relayReachability, countryFamilyAlerts{family: familyV4, ipv6: ipv6Word})
 		if ipv6On {
 			// An IPv6 alert exists only for a node whose IPv6 entry is on: the people on it depend on it. Without
 			// the entry the keys are let go, as those of a source that is off.
@@ -1194,7 +1256,7 @@ func (s *Service) addCountryConds(ctx context.Context, sn *snapshot, live map[st
 					signals6 = append(signals6, countryGlobalpingSignal(r, age6))
 				}
 			}
-			s.countryNodeConds(n, live[n.ID].Connected, signals6, activeAlerts, d, add, countryFamilyAlerts{family: familyV6, off: !entry, hold: v6Failed})
+			s.countryNodeConds(n, live[n.ID].Connected, signals6, activeAlerts, d, add, relayReachability, countryFamilyAlerts{family: familyV6, off: !entry, hold: v6Failed})
 		}
 	}
 }
@@ -1246,7 +1308,8 @@ func (f countryFamilyAlerts) subject(v4 string) string {
 
 // countryNodeConds is the COUNTRY_BLOCKED logic of one node and one address family over the signals of that family (see
 // addCountryConds). Nothing of it depends on the family but the keys, the signals and the parameters.
-func (s *Service) countryNodeConds(n store.NodeRow, connected bool, signals []countryAlertSignal, activeAlerts map[key]store.HealthAlert, d *derived, add func(cond), f countryFamilyAlerts) {
+func (s *Service) countryNodeConds(n store.NodeRow, connected bool, signals []countryAlertSignal, activeAlerts map[key]store.HealthAlert, d *derived, add func(cond),
+	relayReachability func() (store.RelayReachability, bool), f countryFamilyAlerts) {
 	full, partial := f.subjects()
 	k := key{kCountryBlocked, n.ID, full}
 	partialKey := key{kCountryBlocked, n.ID, partial}
@@ -1262,7 +1325,15 @@ func (s *Service) countryNodeConds(n store.NodeRow, connected bool, signals []co
 	counted := countryCountedEvents(events)
 	seen := counted[:min(len(counted), countryAlertRounds)]
 	if len(seen) == countryAlertRounds && seen[0].bad() && seen[1].bad() {
-		add(f.decorate(countryCond(n, seen[0])))
+		c := countryCond(n, seen[0])
+		if rr, ok := relayReachability(); ok {
+			if rr.NodeReachedThroughRelays(n.ID, countryBlockedDirectPaths(rr.Input.Inbounds, n.ID, c.params["verdict"])) {
+				c = countryRelayCond(c)
+			}
+		} else if activeAlerts[k].Params["why"] == "reached_through_relays" {
+			c = countryRelayCond(c) // the access state could not be read: do not flip an alert on a failed read
+		}
+		add(f.decorate(c))
 		d.superseded[partialKey] = true
 		return
 	}
@@ -1344,15 +1415,29 @@ func countryTSPUSignal(r tspuRound, maxAge time.Duration, name string) countryAl
 }
 
 func countryExternalSignal(r store.ExtCheck, maxAge time.Duration) countryAlertSignal {
+	return countryExternalSignalFor(r, maxAge, countryreach.TSPUCountry, time.Now())
+}
+
+// countryExternalSignalFor is countryExternalSignal for the country the owner chose. Only the own probes look from the chosen
+// country; the other external sources are Russian by construction and keep the constant they always had.
+func countryExternalSignalFor(r store.ExtCheck, maxAge time.Duration, country string, now time.Time) countryAlertSignal {
 	var detail countryreach.ExtDetail
 	_ = json.Unmarshal([]byte(r.DetailJSON), &detail)
+	verdict, reason := r.Verdict, detail.Reason
+	signalCountry := countryreach.TSPUCountry
+	if r.Source == countryreach.SourceProbes {
+		detail, verdict, reason, _ = currentProbeDetail(r, maxAge, now)
+		if country != "" {
+			signalCountry = country
+		}
+	}
 	vantages := make([]countryAlertVantage, 0, len(detail.Vantages))
 	for _, v := range detail.Vantages {
-		vantages = append(vantages, countryAlertVantage{vantage: v, eyeball: externalSourceEyeball(r.Source)})
+		vantages = append(vantages, countryAlertVantage{vantage: v, eyeball: externalSourceEyeball(r.Source, v.Kind)})
 	}
-	return countryAlertSignal{nodeID: r.NodeID, source: r.Source, verdict: r.Verdict, reason: detail.Reason,
-		country: countryreach.TSPUCountry, at: r.At, maxAge: maxAge, interval: maxAge / 3,
-		eyeball: externalSourceEyeball(r.Source), path: externalSourcePath(r.Source), vantages: vantages}
+	return countryAlertSignal{nodeID: r.NodeID, source: r.Source, verdict: verdict, reason: reason,
+		country: signalCountry, at: r.At, maxAge: maxAge, interval: maxAge / 3,
+		eyeball: externalVantagesEyeball(r.Source, detail.Vantages), path: externalSourcePath(r.Source), vantages: vantages}
 }
 
 func blockedTSPUPorts(ports []countryreach.TSPUPort) []uint16 {
@@ -1424,8 +1509,8 @@ func countryEvents(signals []countryAlertSignal, nodeID string) []countryEvent {
 }
 
 // The shared list Combine supplies the verdict. A full result is demoted to partial for alerts unless a country-wide source
-// says it: Globalping, public cheburcheck or the TSPU probe. The owner's cheburcheck probe and bsbord select regions or single
-// networks, so even several of them agreeing raise only the partial alert, naming their networks.
+// says it (Broad in countryreach.Sources). The owner's cheburcheck probe and bsbord select regions or single networks, so even
+// several of them agreeing raise only the partial alert, naming their networks.
 func countryAlertCombine(live []countryreach.Live) countryreach.Combined {
 	c := countryreach.Combine(live, nil)
 	if countryBad(c.Verdict) && !countryAlertHasBroadBlock(live) {
@@ -1439,8 +1524,7 @@ func countryAlertHasBroadBlock(live []countryreach.Live) bool {
 		if !countryBad(row.Verdict) {
 			continue
 		}
-		switch row.Source {
-		case countryreach.SourceTSPU, countryreach.SourceCheburcheck, countryreach.SourceGlobalping:
+		if info, _ := countryreach.Info(row.Source); info.Broad {
 			return true
 		}
 	}
@@ -1482,10 +1566,26 @@ type countryObservation struct {
 // partial and that same vantage reached another fleet node. A full block, whitelist unit, or source outage is not a D/R.
 func countryObservations(events []countryEvent, signals []countryAlertSignal) map[string][]countryObservation {
 	observations := map[string][]countryObservation{}
-	for _, event := range events {
+	// A row of the own probes keeps the points of the probes that did not report this time, so one measurement sits in several
+	// rows. It counts once, in the oldest row that has it: the row it was made for.
+	probeOwner := map[string]int{}
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].signal.source != countryreach.SourceProbes {
+			continue
+		}
+		for _, item := range events[i].signal.vantages {
+			if m := probeMeasurement(events[i].signal, item.vantage); probeOwner[m] == 0 {
+				probeOwner[m] = i + 1
+			}
+		}
+	}
+	for i, event := range events {
 		byKey := map[string]countryObservation{}
 		for _, item := range event.signal.vantages {
 			v := item.vantage
+			if event.signal.source == countryreach.SourceProbes && probeOwner[probeMeasurement(event.signal, v)] != i+1 {
+				continue
+			}
 			if v.State == countryreach.VantageStateWhitelist || v.State == countryreach.VantageStateUncertain ||
 				(event.signal.source == countryreach.SourceGlobalping && !item.eyeball) {
 				continue
@@ -1541,7 +1641,8 @@ func countryVantageReachedAnother(signal countryAlertSignal, item countryAlertVa
 		}
 		delta := signal.at.Sub(other.at)
 		switch signal.source {
-		case countryreach.SourceTSPU, countryreach.SourceBsbord, countryreach.SourceBsbordTunnel, countryreach.SourceBsbordGeo:
+		case countryreach.SourceTSPU, countryreach.SourceBsbord, countryreach.SourceBsbordTunnel, countryreach.SourceBsbordGeo,
+			countryreach.SourceProbes:
 			if delta != 0 {
 				continue
 			}
@@ -1597,6 +1698,9 @@ func countryVantageName(source string, v countryreach.Vantage) string {
 	if v.Region != "" {
 		details = append(details, v.Region)
 	}
+	if v.ProbeName != "" { // an own probe's name rides in quotes after its network: the alert text names no language
+		name += " · “" + v.ProbeName + "”"
+	}
 	if source != countryreach.SourceGlobalping {
 		details = append(details, source)
 	}
@@ -1637,7 +1741,8 @@ func countryPartialCond(n store.NodeRow, events []countryEvent, signals []countr
 		latest := seen[0]
 		networks = append(networks, countryVantageName(latest.source, latest.vantage))
 		sources[latest.source] = true
-		if latest.source != countryreach.SourceTSPU {
+		if latest.source != countryreach.SourceTSPU &&
+			(latest.source != countryreach.SourceProbes || externalSourceEyeball(latest.source, latest.vantage.Kind)) {
 			confidence = countryreach.ConfidenceEyeball
 		}
 	}
@@ -1689,8 +1794,8 @@ func countryCond(n store.NodeRow, e countryEvent) cond {
 }
 
 // ReconcileCountry brings the COUNTRY_BLOCKED alerts up to date without the full evaluator, which the Cloudflare edition
-// does not run on the admin isolate. The edge calls it when the integration is switched off (globalping.Config.OnChange);
-// the cron tick's evaluator (EvaluateOnce) derives these alerts itself. Alerts of other kinds are left alone.
+// does not run on the admin isolate. Every source of the country check calls it (its Config.OnChange) when its settings change
+// or it stored a result; the cron tick's evaluator (EvaluateOnce) derives these alerts itself. Alerts of other kinds are left alone.
 func (s *Service) ReconcileCountry(ctx context.Context) {
 	s.evalMu.Lock()
 	defer s.evalMu.Unlock()

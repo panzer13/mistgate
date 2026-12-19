@@ -20,6 +20,7 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,6 +29,8 @@ import (
 	mp "github.com/mistgate/mistgate/internal/mtproto"
 	"github.com/mistgate/mistgate/internal/mtproto/mtprototest"
 	"github.com/mistgate/mistgate/internal/node/engine"
+	"github.com/mistgate/mistgate/internal/node/nets"
+	"github.com/mistgate/mistgate/internal/node/netstest"
 	"github.com/mistgate/mistgate/internal/plugin"
 )
 
@@ -128,6 +131,29 @@ func key(b byte) (k [16]byte) {
 		k[i] = b<<4 | byte(i)
 	}
 	return k
+}
+
+func TestOpenedCountsNetworkWithoutKeepingRemoteAddress(t *testing.T) {
+	agg := nets.New(2)
+	db, err := netstest.LoopbackDB(64500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agg.SetTable(db, "fixture-sha")
+	certs := &fakeCerts{acme: testCert(t, ownDomain), self: testCert(t, ownDomain)}
+	c := credential("crd_alice", key(1))
+	c.UserID = "alice"
+	f := newFixture(t, engine.Env{Certs: certs, Nets: agg}, `{"domains":["de1.example.com"]}`, c)
+	client := f.client(key(1), ownDomain)
+	_ = client.Conn.Close()
+
+	networks, people := agg.Take()
+	if len(networks) != 1 || networks[0].Asn != 0 || networks[0].Attempts != 1 || networks[0].Connects != 1 || networks[0].People != 1 {
+		t.Fatalf("network counters = %+v", networks)
+	}
+	if len(people) != 1 || people[0].CredId != "crd_alice" || people[0].Asn != 64500 || people[0].Connects != 1 {
+		t.Fatalf("person counters = %+v", people)
+	}
 }
 
 type fixture struct {
@@ -250,6 +276,39 @@ func TestEngineLifecycle(t *testing.T) {
 	}
 	if certs.released.Load() == 0 {
 		t.Fatal("the certificate claim was not released")
+	}
+}
+
+func TestApplySkipsBadCredentialAndStillRevokesOthers(t *testing.T) {
+	a, revoked := credential("a", key(1)), credential("revoked", key(2))
+	env := engine.Env{Certs: &fakeCerts{acme: testCert(t, ownDomain), self: testCert(t, ownDomain)}}
+	f := newFixture(t, env, `{"domains":["de1.example.com"]}`, a, revoked)
+
+	bad := credential("broken", key(3))
+	bad.Data = json.RawMessage(`{`)
+	report, err := f.e.Apply(context.Background(), f.spec, []plugin.UserCred{a, bad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.CredCount != 1 || len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "broken") {
+		t.Fatalf("apply report = %+v", report)
+	}
+	observed := f.e.Observed()
+	if len(observed) != 1 || len(observed[0].Creds) != 1 || observed[0].Creds[0].CredID != a.CredID {
+		t.Fatalf("observed credentials = %+v", observed)
+	}
+
+	duplicate := credential("z", key(1))
+	report, err = f.e.Apply(context.Background(), f.spec, []plugin.UserCred{duplicate, a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.CredCount != 1 || len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "a and z share one key") {
+		t.Fatalf("duplicate key report = %+v", report)
+	}
+	observed = f.e.Observed()
+	if len(observed) != 1 || len(observed[0].Creds) != 1 || observed[0].Creds[0].CredID != a.CredID {
+		t.Fatalf("duplicate key winner = %+v; want %s", observed, a.CredID)
 	}
 }
 
@@ -439,13 +498,24 @@ func TestSiteFallbackBounds(t *testing.T) {
 		_, _ = c.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
 	}
 	waitFor(t, "the forwards", func() bool { return busy() == siteMaxPerPeer })
+	// A forward is counted when it is admitted, before it dials, and the site counts it when its accept loop gets to it:
+	// wait for the idle forward and the held ones to arrive, so that anything after them is one the limit should have stopped.
+	waitFor(t, "the site to accept the forwards", func() bool { return site.accepted.Load() == siteMaxPerPeer+1 })
 	conn = f.dial()
 	_, _ = conn.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
 	if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("a forward over the per-peer limit: %v", err)
 	}
-	if n := site.accepted.Load(); n != siteMaxPerPeer+1 {
-		t.Fatalf("the site accepted %d connections", n)
+	// The site's accept queue is first in, first out: once it has accepted a connection made after the refusal, it has
+	// accepted every dial the refused forward could have made before it.
+	marker, err := net.Dial("tcp", site.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer marker.Close()
+	waitFor(t, "the site to accept the marker", func() bool { return site.accepted.Load() >= siteMaxPerPeer+2 })
+	if n := site.accepted.Load(); n != siteMaxPerPeer+2 {
+		t.Fatalf("the site accepted %d connections, want the idle forward, %d held ones and the marker", n, siteMaxPerPeer)
 	}
 }
 

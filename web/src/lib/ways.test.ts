@@ -21,6 +21,30 @@ const base = (over: Partial<WaysInput> = {}): WaysInput => ({
 });
 
 describe("lanesOf", () => {
+  it("servers kept out of subscriptions: the direct lane is off and hidden only when all of them are", () => {
+    const hiddenAll = lanesOf(base({ country: country(CountryVerdict.PARTIAL, ["MTS"]), inbounds: [{ state: InboundState.ACTIVE, directInSubscriptions: false }, { state: InboundState.ACTIVE, directInSubscriptions: false }] }));
+    expect(hiddenAll.lanes[0]).toMatchObject({ id: "direct", state: "off", ring: "off", hidden: true, fault: false });
+    const hiddenOne = lanesOf(base({ inbounds: [{ state: InboundState.ACTIVE, directInSubscriptions: false }, { state: InboundState.ACTIVE }] }));
+    expect(hiddenOne.lanes[0]).toMatchObject({ state: "ok", hidden: false });
+    // a disabled server does not count: the one running is hidden
+    const disabledToo = lanesOf(base({ inbounds: [{ state: InboundState.DISABLED }, { state: InboundState.ACTIVE, directInSubscriptions: false }] }));
+    expect(disabledToo.lanes[0]).toMatchObject({ state: "off", hidden: true });
+  });
+
+  it("a CDN profile is a lane of its own, after direct, with no country verdict", () => {
+    const w = lanesOf(base({ country: country(CountryVerdict.BLOCKED), inbounds: [{ state: InboundState.ACTIVE, directInSubscriptions: false }, { state: InboundState.ACTIVE, cdn: true }], relays: [on] }));
+    expect(w.lanes.map((l) => l.id)).toEqual(["direct", "cdn", "via:msk1"]);
+    expect(w.lanes[0]).toMatchObject({ state: "off", hidden: true });
+    expect(w.lanes[1]).toMatchObject({ kind: "cdn", state: "ok", seen: "unknown", ring: "ok", hidden: false });
+    expect(isWayId("cdn")).toBe(true);
+    // only CDN servers: nobody is given the node's address
+    const cdnOnly = lanesOf(base({ inbounds: [{ state: InboundState.ACTIVE, cdn: true }] }));
+    expect(cdnOnly.lanes[0]).toMatchObject({ id: "direct", state: "off", hidden: true });
+    // the CDN servers kept out of subscriptions, or one of them failing
+    expect(lanesOf(base({ inbounds: [{ state: InboundState.ACTIVE, cdn: true, directInSubscriptions: false }] })).lanes[1]).toMatchObject({ state: "off", hidden: true });
+    expect(lanesOf(base({ inbounds: [{ state: InboundState.ACTIVE, cdn: true }, { state: InboundState.FAILED, cdn: true }] })).lanes[1]).toMatchObject({ state: "warn", fault: true });
+  });
+
   it("a node dark on part of the country: direct works, half seen, opened first, no badge", () => {
     const w = lanesOf(base({ country: country(CountryVerdict.PARTIAL, ["Tele2", "MTS"]) }));
     expect(w.lanes.map((l) => l.id)).toEqual(["direct"]);
@@ -85,12 +109,29 @@ describe("lanesOf", () => {
     const broken = lanesOf(base({ portChecks: [{ verdict: "broken" }] }));
     expect(broken.lanes[0]).toMatchObject({ state: "bad", fault: true });
     expect(broken.badge).toBe(1);
+    // one broken port among working ones: the lane warns (and still counts in the badge), it is not down
+    const some = lanesOf(base({ portChecks: [{ verdict: "ok" }, { verdict: "broken" }, { verdict: "lossy" }], tcpChecks: [{ verdict: "ours" }] }));
+    expect(some.lanes[0]).toMatchObject({ state: "warn", fault: true });
+    expect(some.badge).toBe(1);
+    expect(lanesOf(base({ portChecks: [{ verdict: "broken" }], tcpChecks: [{ verdict: "timeout" }] })).lanes[0]!.state).toBe("bad");
+    expect(lanesOf(base({ portChecks: [{ verdict: "broken" }], tcpChecks: [{ verdict: "ours" }] })).lanes[0]!.state).toBe("warn");
     expect(lanesOf(base({ tcpChecks: [{ verdict: "busy" }] })).lanes[0]!.state).toBe("warn");
     const cells = [{ deployed: true, last: { status: CheckStatus.FAILED } }, { deployed: true, last: { status: CheckStatus.OK } }];
     expect(lanesOf(base({ cells })).lanes[0]!.state).toBe("warn");
     const gone = lanesOf(base({ node: { id: "de1", status: NodeStatus.DOWN }, portChecks: [{ verdict: "broken" }] }));
     expect(gone.offline).toBe(true);
     expect(gone.lanes[0]).toMatchObject({ state: "off", fault: false });
+  });
+
+  it("a port whose test is blocked while its protocol check passes lets people in: the lane works and has no badge", () => {
+    const blocked = { verdict: "broken", checkedUnix: 1000, protocolOkUnix: 1060 };
+    const w = lanesOf(base({ portChecks: [{ verdict: "ok" }, blocked], tcpChecks: [{ verdict: "ours" }] }));
+    expect(w.lanes[0]).toMatchObject({ state: "ok", fault: false });
+    expect(w.badge).toBe(0);
+    expect(lanesOf(base({ portChecks: [blocked, { ...blocked, verdict: "lossy" }] })).lanes[0]!.state).toBe("ok");
+    // the protocol check failed (0) or is older than 15 minutes before the run: the loss stands
+    expect(lanesOf(base({ portChecks: [{ ...blocked, protocolOkUnix: 0 }] })).lanes[0]).toMatchObject({ state: "bad", fault: true });
+    expect(lanesOf(base({ portChecks: [{ verdict: "ok" }, { ...blocked, protocolOkUnix: 1000 - 16 * 60 }] })).lanes[0]).toMatchObject({ state: "warn", fault: true });
   });
 
   it("the IPv6 lane: shown, off, for a server with IPv6, seen by the IPv6 rounds", () => {

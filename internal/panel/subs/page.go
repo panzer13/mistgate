@@ -92,37 +92,51 @@ func (p *pageTemplate) render(d pageData) ([]byte, error) {
 // ---- page data, version 1 ----
 
 type pageData struct {
-	V               int           `json:"v"`
-	Lang            string        `json:"lang"`
-	Brand           pageBrand     `json:"brand"`
-	Title           string        `json:"title"`
-	SubscriptionURL string        `json:"subscription_url"`
-	ServerCount     int           `json:"server_count"` // servers (nodes) the link carries ("all your servers (3) are already there")
-	ServerLoads     []pageServer  `json:"server_loads"` // kept for the old page; derived from Servers
-	User            pageUser      `json:"user"`
-	Announcement    string        `json:"announcement"`
-	SupportURL      string        `json:"support_url"`
-	Options         pageOptions   `json:"options"`
-	Apps            []pageApp     `json:"apps"`
-	Access          pageAccess    `json:"access"`
-	Telegram        *pageTelegram `json:"telegram"`
-	Devices         []pageDevice  `json:"devices"`
+	V               int              `json:"v"`
+	Lang            string           `json:"lang"`
+	Brand           pageBrand        `json:"brand"`
+	Title           string           `json:"title"`
+	SubscriptionURL string           `json:"subscription_url"`
+	QR              *pageQR          `json:"qr"`           // the code of SubscriptionURL for the QR card; null when the owner has it off or there is no link
+	ServerCount     int              `json:"server_count"` // servers (nodes) the link carries ("all your servers (3) are already there")
+	ServerLoads     []pageServer     `json:"server_loads"` // kept for the old page; derived from Servers
+	User            pageUser         `json:"user"`
+	Announcement    string           `json:"announcement"`
+	SupportURL      string           `json:"support_url"`
+	Options         pageOptions      `json:"options"`
+	Apps            []pageApp        `json:"apps"`
+	Access          pageAccess       `json:"access"`
+	Telegram        *pageTelegram    `json:"telegram"`
+	TrustTunnel     *pageTrustTunnel `json:"trust_tunnel"`
+	Devices         []pageDevice     `json:"devices"`
 	// DevicesEndpoint is where the page removes and renames the devices of its person: POST <it>/<device id>/revoke and
 	// /rename {"label"} (the calls the Amnezia section makes, now for every device the person may change; see pageDevice.CanRemove).
 	// "" in the admin's preview, which cannot write, and when the owner switched self-service off.
 	DevicesEndpoint string `json:"devices_endpoint"`
 	// LinkDeviceLimit is the mode of the device limit for the apps on the link: "track" (counted, nobody refused), "enforce" or
 	// "strict" (the apps that report no device ID are refused). The page words the shared place and the full limit by it.
-	LinkDeviceLimit string       `json:"link_device_limit"`
-	Amnezia         *pageAmnezia `json:"amnezia"` // null unless the user has the Amnezia app and a usable AWG profile (or keys to remove)
+	LinkDeviceLimit string `json:"link_device_limit"`
+	// TGNotify switches on the block "Notifications in Telegram": null when there is no bot to link to, self-service is off or the page
+	// cannot write (see notify_tg.go).
+	TGNotify *pageTGNotify `json:"tg_notify"`
+	Amnezia  *pageAmnezia  `json:"amnezia"` // null unless the user has the Amnezia app and a usable AWG profile (or keys to remove)
 	// Servers are the person's servers, one per node; DNS and DNSPresets are the choice of DNS for each of them.
 	Servers    []pageNode      `json:"servers"`
 	DNS        pageDNS         `json:"dns"`
 	DNSPresets []pageDNSPreset `json:"dns_presets"`
 	// Locked is set on the page of a token whose password was not entered: only Lang, Brand and Title are real, the
 	// rest is empty, and UnlockURL is where the form posts the password.
-	Locked    bool   `json:"locked"`
-	UnlockURL string `json:"unlock_url"`
+	// Announcements are the owner's announcements that are on now (pinned first, then the newest), in the language of the page; empty when
+	// the owner turned "Show announcement" off. WhatsNew
+	// is the panel's own release notes as short text. FAQ is the questions and answers, cut to this panel's settings. ServerPicker is
+	// which servers fit each need of "pick a server for ..." (empty while no server has fresh checks). None of them holds anything of a
+	// person, an address or an internal name; the checks of each server are in servers[].checks.
+	Announcements []pageAnnouncement `json:"announcements"`
+	WhatsNew      []pageRelease      `json:"whats_new"`
+	FAQ           []pageFAQGroup     `json:"faq"`
+	ServerPicker  []pagePick         `json:"server_picker"`
+	Locked        bool               `json:"locked"`
+	UnlockURL     string             `json:"unlock_url"`
 }
 
 // pageServer is how busy one node is, as coarse as the page may say it: a person who shares a node with one other
@@ -148,6 +162,7 @@ type pageUser struct {
 	NextResetUnix int64  `json:"next_reset_unix"`
 	DeviceLimit   int    `json:"device_limit"`
 	DevicesUsed   int    `json:"devices_used"`
+	DevicesIdle   int    `json:"devices_idle"`
 }
 
 type pageOptions struct {
@@ -176,20 +191,42 @@ type pageTelegram struct {
 type pageTelegramLink struct {
 	// Label is what the page shows: the server ("Germany · Frankfurt") and, for a twin, "· IPv6" or "· via RU" in the
 	// language of the page, like the names the apps list.
-	Label       string `json:"label"`
+	Label string `json:"label"`
+	// NodeID is the id of the server the link is for, the one servers[] carries: the page tells the twins of a country apart by it.
+	NodeID      string `json:"node_id"`
 	CountryCode string `json:"country_code"`
 	Place       string `json:"place"`
 	// IPv6: the node's IPv6 entry. Relay: the link goes through a relay of an entry node whose country code is Via.
-	IPv6  bool   `json:"ipv6,omitempty"`
-	Relay bool   `json:"relay,omitempty"`
-	Via   string `json:"via,omitempty"`
-	URL   string `json:"url"`
+	IPv6  bool    `json:"ipv6,omitempty"`
+	Relay bool    `json:"relay,omitempty"`
+	Via   string  `json:"via,omitempty"`
+	URL   string  `json:"url"`
+	QR    *pageQR `json:"qr"` // the code of URL
+}
+
+// pageTrustTunnel is the official app's key links. A skipped self-signed inbound is included with a note and no URL.
+type pageTrustTunnel struct {
+	Links []pageTrustTunnelLink `json:"links"`
+}
+
+type pageTrustTunnelLink struct {
+	Label       string  `json:"label"`
+	NodeID      string  `json:"node_id"` // the server's id, as in servers[] (see pageTelegramLink)
+	CountryCode string  `json:"country_code"`
+	Place       string  `json:"place"`
+	HasIPv6     bool    `json:"has_ipv6"`
+	Relay       bool    `json:"relay,omitempty"`
+	Via         string  `json:"via,omitempty"`
+	Note        string  `json:"note,omitempty"`
+	URL         string  `json:"url"`
+	QR          *pageQR `json:"qr"` // the code of URL (null with no URL)
 }
 
 type pageAccess struct {
-	Happ     bool `json:"happ"`
-	Amnezia  bool `json:"amnezia"`
-	Telegram bool `json:"telegram"`
+	Happ        bool `json:"happ"`
+	Amnezia     bool `json:"amnezia"`
+	Telegram    bool `json:"telegram"`
+	TrustTunnel bool `json:"trust_tunnel"`
 }
 
 type pageDevice struct {
@@ -218,7 +255,7 @@ var platformName = map[adminv1.Platform]string{
 // buildPageData assembles the data of one user's page. link is the subscription URL, title the effective
 // subscription title.
 // preview is the admin's framed preview: nothing on it can write.
-func buildPageData(v access.SubView, link, title, lang string, set *adminv1.SubscriptionSettings, b instance.Settings, now time.Time, preview bool) pageData {
+func buildPageData(v access.SubView, link, title, lang string, set *adminv1.SubscriptionSettings, b instance.Settings, now time.Time, preview bool, ex pageExtras) pageData {
 	pageName := v.SubscriptionName
 	if pageName == "" {
 		pageName = v.UserName
@@ -233,12 +270,12 @@ func buildPageData(v access.SubView, link, title, lang string, set *adminv1.Subs
 		Brand: pageBrand{Parts: parts, LogoSVG: b.LogoSVG, Accent: b.Accent},
 		User: pageUser{
 			Name: pageName, Status: v.Status, ExpiresUnix: unixOrZero(v.Expires), UsedBytes: v.Up + v.Down, QuotaBytes: v.Total,
-			QuotaReset: v.QuotaReset, NextResetUnix: unixOrZero(v.NextReset), DeviceLimit: v.DeviceLimit, DevicesUsed: v.DevicesUsed,
+			QuotaReset: v.QuotaReset, NextResetUnix: unixOrZero(v.NextReset), DeviceLimit: v.DeviceLimit, DevicesUsed: v.DevicesUsed, DevicesIdle: v.DevicesIdle,
 		},
 		Announcement: set.GetAnnouncement(), SupportURL: set.GetSupportUrl(),
 		Options: pageOptions{ShowAnnouncement: opt.GetShowAnnouncement(), ShowSupport: opt.GetShowSupport(), ShowQR: opt.GetShowQr()},
 		Apps:    []pageApp{}, Devices: []pageDevice{},
-		Access: pageAccess{Happ: v.AccessHapp, Amnezia: v.AccessAmnezia, Telegram: v.AccessTelegram}, LinkDeviceLimit: store.LinkModeOf(v.LinkMode),
+		Access: pageAccess{Happ: v.AccessHapp, Amnezia: v.AccessAmnezia, Telegram: v.AccessTelegram, TrustTunnel: v.AccessTrustTunnel}, LinkDeviceLimit: store.LinkModeOf(v.LinkMode),
 	}
 	if d.User.QuotaReset == "" {
 		d.User.QuotaReset = access.ResetNone
@@ -257,17 +294,34 @@ func buildPageData(v access.SubView, link, title, lang string, set *adminv1.Subs
 		d.DevicesEndpoint = link + "/devices"
 	}
 	for _, dv := range v.Devices {
-		own := d.DevicesEndpoint != "" && dv.Kind != "shared" && dv.Kind != "telegram" // the Telegram key is the owner's to issue and revoke
+		own := d.DevicesEndpoint != "" && dv.Kind != "shared" && dv.Kind != "telegram" && dv.Kind != "trusttunnel" // key devices are issued and revoked by the owner
 		d.Devices = append(d.Devices, pageDevice{ID: dv.ID, Platform: dv.Platform, Model: dv.Model, App: dv.App, LastSeenUnix: unixOrZero(dv.LastSeen), Online: dv.Online,
 			Kind: dv.Kind, CanRemove: own, CanRename: own, OSVersion: dv.OSVersion, Client: dv.Client})
 	}
-	d.Amnezia = amneziaData(v, link, subsettings.SelfService(set), preview, now)
+	if opt.GetShowQr() {
+		d.QR = pageQROf(link)
+	}
+	if v.NotifyBot != "" && subsettings.SelfService(set) && !preview && link != "" {
+		d.TGNotify = &pageTGNotify{Endpoint: link + "/telegram"}
+	}
+	d.Amnezia = amneziaData(v, link, subsettings.SelfService(set), subsettings.RUDirect(set), preview, now)
 	if v.AppTelegram {
 		d.Telegram = pageTelegramOf(v, lang)
+	}
+	if v.AppTrustTunnel {
+		d.TrustTunnel = pageTrustTunnelOf(v, lang)
 	}
 	d.Servers = pageServers(v, set, lang)
 	d.ServerLoads = serverLoadsOf(d.Servers)
 	d.DNS, d.DNSPresets = pageDNSOf(v, set, link, preview), pageDNSPresets(v, lang)
+	// "Show announcement" off: the owner's announcements are not sent at all, as the one text is not (an empty list, never null)
+	d.Announcements, d.WhatsNew = []pageAnnouncement{}, ex.WhatsNew
+	if opt.GetShowAnnouncement() {
+		d.Announcements = ex.Announcements
+	}
+	d.ServerPicker = pageServerChecks(d.Servers, ex.Reach, lang)
+	checks := slices.ContainsFunc(d.Servers, func(s pageNode) bool { return s.Checks != nil })
+	d.FAQ = pageFAQOf(lang, faqCondOf(v, opt.GetShowSupport() && set.GetSupportUrl() != "", opt.GetShowQr(), d.DNS.Enabled, checks, d.Servers))
 	return d
 }
 
@@ -302,6 +356,7 @@ func lockedPageData(link, title, lang string, b instance.Settings) pageData {
 	return pageData{
 		V: 1, Lang: lang, Title: title, Brand: pageBrand{Parts: parts, LogoSVG: b.LogoSVG, Accent: b.Accent},
 		Apps: []pageApp{}, Devices: []pageDevice{}, ServerLoads: []pageServer{}, Servers: []pageNode{}, DNSPresets: []pageDNSPreset{},
+		Announcements: []pageAnnouncement{}, WhatsNew: []pageRelease{}, FAQ: []pageFAQGroup{}, ServerPicker: []pagePick{},
 		DNS: pageDNS{RefreshHours: subsettings.DefaultUpdateHours}, Locked: true, UnlockURL: link + "/unlock",
 	}
 }

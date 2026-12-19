@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	agentv1 "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
+	"github.com/mistgate/mistgate/internal/agentcap"
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/protocols"
 	"github.com/mistgate/mistgate/internal/panel/store"
@@ -43,7 +45,7 @@ func v6Works(addrs string) map[string]string {
 // v6Peer is a node that can send over IPv6: its doctor says outbound IPv6 works.
 func (x *l3Env) v6Peer(name string) (*agent, *conn) {
 	x.t.Helper()
-	p, c := addPortCheckPeer(x, name, "provider-b", "DE", capUDPCheck, capTCPCheck)
+	p, c := addPortCheckPeer(x, name, "provider-b", "DE", agentcap.UDPCheck, agentcap.TCPCheck)
 	x.doctorIPv6(p.nodeID, v6Works("2001:db8:ffff::"+name[len(name)-1:]+"/64"))
 	return p, c
 }
@@ -86,12 +88,12 @@ func awaitIPv6(t *testing.T, ch <-chan ipv6Done) store.IPv6Check {
 }
 
 // driveUDP6 answers the UDP half with a node sender over IPv6: the target arms its counter, the sender sends to addr, the target
-// counts got of 300 on each port. It returns what the sender was told.
+// counts got packets on each port. It returns what the sender was told.
 func driveUDP6(targetConn, senderConn *conn, got uint64) *agentv1.UdpSend {
 	arm := waitUDPCount(targetConn, false)
 	replyPortCommand(targetConn, arm.RequestId, &agentv1.CommandResult{Ok: true})
 	send := waitUDPSend(senderConn)
-	replyPortCommand(senderConn, send.RequestId, &agentv1.CommandResult{Ok: true, Params: map[string]string{"family": "6", "sent": "300"}})
+	replyPortCommand(senderConn, send.RequestId, &agentv1.CommandResult{Ok: true, Params: map[string]string{"family": "6", "sent": strconv.Itoa(udpCheckSendCount)}})
 	stop := waitUDPCount(targetConn, true)
 	counts := map[uint16]uint64{}
 	for _, p := range arm.Ports {
@@ -113,11 +115,11 @@ func verdictOf(c store.IPv6Check, network string, port uint16) string {
 func TestCheckIPv6SendsFromAnIPv6NodeToTheAddressAndWritesNoPortCheck(t *testing.T) {
 	x, target, targetConn := ipv6Target(t)
 	sender, senderConn := x.v6Peer("sender1")
-	v4only, v4Conn := addPortCheckPeer(x, "oldv4", "provider-c", "NL", capUDPCheck, capTCPCheck)
+	v4only, v4Conn := addPortCheckPeer(x, "oldv4", "provider-c", "NL", agentcap.UDPCheck, agentcap.TCPCheck)
 	x.doctorIPv6(v4only.nodeID, map[string]string{"ipv6": "no"})
 	ch := x.checkIPv6(target.nodeID, v6Entry)
 
-	send := driveUDP6(targetConn, senderConn, 300)
+	send := driveUDP6(targetConn, senderConn, udpCheckSendCount)
 	if send.Host != v6Entry || len(send.Ports) != 1 || send.Ports[0] != 443 {
 		t.Fatalf("UDP send = %+v, want %s on 443", send, v6Entry)
 	}
@@ -164,7 +166,7 @@ func TestCheckIPv6ReportsAPortThatDoesNotAnswerAsTheNodesOwn(t *testing.T) {
 	x, target, targetConn := ipv6Target(t)
 	_, senderConn := x.v6Peer("sender1")
 	ch := x.checkIPv6(target.nodeID, v6Entry)
-	driveUDP6(targetConn, senderConn, 300)
+	driveUDP6(targetConn, senderConn, udpCheckSendCount)
 	probe := waitTCPProbe(senderConn)
 	replyPortCommand(senderConn, probe.RequestId, &agentv1.CommandResult{Ok: true, Params: map[string]string{"family": "6", "t443": "ours", "t8443": "other"}})
 	got := awaitIPv6(t, ch)
@@ -199,7 +201,7 @@ func TestCheckIPv6TakesTheNextSenderWhenTheFirstHasNoRoute(t *testing.T) {
 	replyPortCommand(c1, send.RequestId, &agentv1.CommandResult{Ok: false, Error: "no_route"})
 	stop := waitUDPCount(targetConn, true)
 	replyPortStop(targetConn, stop, "6", map[uint16]uint64{}, map[uint16]uint64{})
-	driveUDP6(targetConn, c2, 300)
+	driveUDP6(targetConn, c2, udpCheckSendCount)
 
 	// the TCP half has its own sender: sender1 first, no route again, then sender2
 	p1 := waitTCPProbe(c1)
@@ -271,8 +273,8 @@ func TestCheckIPv6MissingHalfWithOtherSendersIsNoVerifier(t *testing.T) {
 		wantNet     string
 		wantVerdict string
 	}{
-		{name: "no TCP sender", caps: []string{capUDPCheck}, udpRuns: true, wantNet: "udp", wantVerdict: "ok"},
-		{name: "no UDP sender, TCP says other", caps: []string{capTCPCheck}, tcpRuns: true, tcp443: "other", wantNet: "tcp", wantVerdict: "other"},
+		{name: "no TCP sender", caps: []string{agentcap.UDPCheck}, udpRuns: true, wantNet: "udp", wantVerdict: "ok"},
+		{name: "no UDP sender, TCP says other", caps: []string{agentcap.TCPCheck}, tcpRuns: true, tcp443: "other", wantNet: "tcp", wantVerdict: "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x, target, targetConn := ipv6Target(t)
@@ -285,7 +287,7 @@ func TestCheckIPv6MissingHalfWithOtherSendersIsNoVerifier(t *testing.T) {
 			}
 			ch := x.checkIPv6(target.nodeID, v6Entry)
 			if tc.udpRuns {
-				driveUDP6(targetConn, senderConn, 300)
+				driveUDP6(targetConn, senderConn, udpCheckSendCount)
 			}
 			if tc.tcpRuns {
 				tcp443 := tc.tcp443
@@ -311,7 +313,7 @@ func TestCheckIPv6MissingHalfWithOtherSendersIsNoVerifier(t *testing.T) {
 func TestIPv6CheckTargetsSkipUnsupportedServers(t *testing.T) {
 	specs := []tcpSpec{
 		hy2Spec("ip", plugin.TLSAcmeIP, "node-a.example.com", ""),
-		hy2Spec("cdn", plugin.TLSSelfSigned, "node-a.example.com", `{"cdn":{"host":"cdn.example.com"}}`),
+		vlessSpec("cdn", 443, `{"security":"tls","cdn":{"host":"cdn.example.com"}}`, plugin.TLS{Mode: plugin.TLSSelfSigned, ServerName: "node-a.example.com"}),
 	}
 	tcp, udp := ipv6CheckTargets(specs, nil)
 	if len(tcp) != 0 || len(udp) != 0 {
@@ -324,14 +326,14 @@ func TestCheckIPv6PanelWithoutIPv6IsNeverAPass(t *testing.T) {
 	var sent atomic.Int32
 	x.f.sendUDP = func(context.Context, string, []uint16, [8]byte, int, int, int) (string, int, error) {
 		sent.Add(1)
-		return "6", 300, nil
+		return "6", udpCheckSendCount, nil
 	}
 	x.f.probeTCP = func(context.Context, string, []tcpcheck.Target) (string, map[uint16]string, error) {
 		sent.Add(1)
 		return "6", map[uint16]string{443: "ours", 8443: "ours"}, nil
 	}
 	// a node that has IPv4 only is no sender either
-	v4, v4Conn := addPortCheckPeer(x, "oldv4", "provider-c", "NL", capUDPCheck, capTCPCheck)
+	v4, v4Conn := addPortCheckPeer(x, "oldv4", "provider-c", "NL", agentcap.UDPCheck, agentcap.TCPCheck)
 	x.doctorIPv6(v4.nodeID, map[string]string{"ipv6": "yes", "connect": "failed"})
 
 	got := awaitIPv6(t, x.checkIPv6(target.nodeID, v6Entry))
@@ -350,7 +352,7 @@ func TestCheckIPv6PanelWithIPv6SendsLast(t *testing.T) {
 	x.f.panelIPv6 = func(context.Context) bool { return true }
 	x.f.sendUDP = func(_ context.Context, host string, _ []uint16, _ [8]byte, _, _, _ int) (string, int, error) {
 		udpHost = host
-		return "6", 300, nil
+		return "6", udpCheckSendCount, nil
 	}
 	x.f.probeTCP = func(_ context.Context, host string, _ []tcpcheck.Target) (string, map[uint16]string, error) {
 		tcpHost = host
@@ -360,7 +362,7 @@ func TestCheckIPv6PanelWithIPv6SendsLast(t *testing.T) {
 	arm := waitUDPCount(targetConn, false)
 	replyPortCommand(targetConn, arm.RequestId, &agentv1.CommandResult{Ok: true})
 	stop := waitUDPCount(targetConn, true)
-	replyPortStop(targetConn, stop, "6", map[uint16]uint64{443: 300}, map[uint16]uint64{443: 300})
+	replyPortStop(targetConn, stop, "6", map[uint16]uint64{443: udpCheckSendCount}, map[uint16]uint64{443: udpCheckSendCount})
 	got := awaitIPv6(t, ch)
 	if !got.Pass || got.By != "panel" || udpHost != v6Entry || tcpHost != v6Entry {
 		t.Fatalf("check = %+v, udp host %q, tcp host %q", got, udpHost, tcpHost)
@@ -388,11 +390,17 @@ func TestCheckIPv6GlobalpingIsTheLastResortAndSaysSo(t *testing.T) {
 	if got.Pass || got.By != store.IPv6ByGlobalping || verdictOf(got, "tcp", 443) != "timeout" {
 		t.Fatalf("no probe connected: %+v", got)
 	}
-	// Globalping off or failing: nothing verified the address
-	failure = errors.New("switched off")
+	// An explicit switch-off keeps the existing no-verifier reason.
+	failure = ErrGlobalpingOff
 	got = awaitIPv6(t, x.checkIPv6(target.nodeID, v6Entry))
 	if got.Pass || got.Code != "no_ipv6_verifier" {
-		t.Fatalf("Globalping failed: %+v", got)
+		t.Fatalf("Globalping off: %+v", got)
+	}
+	// A rejected or unreachable Globalping request gets its own reason instead of looking switched off.
+	failure = errors.New("Globalping request failed")
+	got = awaitIPv6(t, x.checkIPv6(target.nodeID, v6Entry))
+	if got.Pass || got.Code != "globalping_failed" {
+		t.Fatalf("Globalping failure: %+v", got)
 	}
 	assertNoPortCommands(t, targetConn) // the target was never asked to count: nothing was sent to it
 }
@@ -531,7 +539,7 @@ func TestCheckIpv6RPCIsOwnerOnlyAndNeedsTheNodesOwnAddress(t *testing.T) {
 		}
 		done <- r
 	}()
-	send := driveUDP6(targetConn, senderConn, 300)
+	send := driveUDP6(targetConn, senderConn, udpCheckSendCount)
 	if send.Host != v6Entry {
 		t.Errorf("the default address was %s, want %s", send.Host, v6Entry)
 	}

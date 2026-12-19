@@ -28,6 +28,7 @@ service ProfileService {
   // caches it.
   rpc ListProtocols(ListProtocolsRequest) returns (ListProtocolsResponse);
   rpc ListProfiles(ListProfilesRequest) returns (ListProfilesResponse);
+  rpc SetProfileOrder(SetProfileOrderRequest) returns (SetProfileOrderResponse);
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
   // Validates, stores, returns the profile. Settings missing from settings_json take the plugin default
   // (including generated secrets).
@@ -46,12 +47,24 @@ service ProfileService {
   rpc UpdateInbound(UpdateInboundRequest) returns (UpdateInboundResponse);
   // Remove the profile from the node; its users lose this endpoint.
   rpc DeleteInbound(DeleteInboundRequest) returns (DeleteInboundResponse);
+  // Remove the profile from several nodes at once, optionally deleting the profile in the same step. One transaction on the
+  // panel: the inbounds are gone together or not at all, and a node that is offline drops the profile when it connects
+  // again (the desired state is read from the panel). A node of the list that does not carry the profile is skipped, so a
+  // repeated call is harmless. With delete_profile the list must cover every node the profile is on, else FAILED_PRECONDITION
+  // "profile_deployed" names those left and nothing changes. Owner only.
+  rpc RemoveProfileFromNodes(RemoveProfileFromNodesRequest) returns (RemoveProfileFromNodesResponse);
   // "The same server with and without WARP": a twin of a profile whose exit is flipped (direct <-> WARP). Same
   // protocol and settings, the name with " · WARP" added or removed, a port that is free on every node, fresh secrets
   // (and, for AmneziaWG, its own client network), no port hopping. It goes on the nodes and into the groups the
   // profile is in; one failing step undoes the others. With dry_run nothing changes: the answer is the plan the
   // confirmation window shows. Owner only, like the CreateProfile / CreateInbound it stands for.
   rpc TwinProfile(TwinProfileRequest) returns (TwinProfileResponse);
+  // The two DNS records the owner adds at the registrar so that the zone of a DNS tunnel inbound (protocol "dnstunnel", experimental)
+  // is answered by its node: the zone's NS record and the A record of the name server. With check = true the public DNS is asked
+  // what it holds now, and each record gets a state (see DnsTunnelRecord) and the answer a verdict; the lookups are made by the
+  // panel, from the panel, through public resolvers, and change nothing. A read: any signed-in admin. INVALID_ARGUMENT
+  // "not_dnstunnel" for an inbound of another protocol; NOT_FOUND for an unknown inbound.
+  rpc GetDnsTunnelRecords(GetDnsTunnelRecordsRequest) returns (GetDnsTunnelRecordsResponse);
 }
 
 message ProtocolInfo {
@@ -114,7 +127,18 @@ message ListProfilesRequest {}
 
 message ListProfilesResponse {
   repeated ProfileSummary profiles = 1;
+  // The last saved order, including IDs since deleted. Empty means automatic ordering.
+  repeated string saved_profile_order = 2;
 }
+
+message SetProfileOrderRequest {
+  // Exact saved snapshot returned by ListProfiles, not the current display order.
+  repeated string previous_profile_ids = 1;
+  // Every current profile ID in the desired order, or empty to reset to automatic.
+  repeated string profile_ids = 2;
+}
+
+message SetProfileOrderResponse {}
 
 message GetProfileRequest {
   string profile_id = 1;
@@ -234,7 +258,12 @@ message ScoreItem {
 // "sni_needs_domain: name=1.2.3.4" (an IP where Let's Encrypt wants a domain), "sni_invalid: name=..." (neither a domain
 // nor an IP), "already_on_node", "node_retired", "port_lossy: port=8443&node=de1&sent=300&got=190&at=<unix>&sender=nl1&free=2053"
 // (FAILED_PRECONDITION: the UDP delivery check of design/udp-port-check.md found the port losing packets on that node;
-// free = a port the same run proved, else the picker's choice from stored checks, 0 = none; allow_lossy_port saves anyway).
+// free = a port the same run proved, else the picker's choice from stored checks, 0 = none; allow_lossy_port saves anyway),
+// "reality_target_unsupported" (a REALITY target override on an inbound that is not VLESS REALITY), "reality_target_invalid:
+// target=..." (not a host name and a port), "reality_target_same_node: target=...&node=de1" (the node itself at its own port),
+// "reality_target_own: target=...&node=de1" (the host is one of the panel's own: the address of a node, the panel, a name a service of the
+// fleet holds a certificate for). A warning that is not a refusal: "bridge_site_lost: node=fi1&port=443" (the node's own site on 443, which
+// the bridge of reverse relays rides, would give way to another site).
 message CreateInboundRequest {
   string profile_id = 1;
   string node_id = 2;
@@ -253,6 +282,12 @@ message CreateInboundRequest {
   // This lets the add-profile plan run the same per-node checks without creating a temporary profile.
   string protocol = 7;
   string settings_json = 8;
+  // VLESS REALITY only: "host:port" of a site this node shows instead of the profile's target (the host is a name, not an IP);
+  // the host becomes the one name REALITY accepts there. Empty = the profile's target. Refusals: reality_target_unsupported,
+  // reality_target_invalid, reality_target_same_node, reality_target_own (as listed above).
+  string reality_target_override = 9;
+  // Public VLESS entry port on this node; 0 follows the listener.
+  uint32 public_port = 10;
 }
 
 message CreateInboundResponse {
@@ -277,6 +312,13 @@ message UpdateInboundRequest {
   bool validate_only = 5;
   // As CreateInboundRequest.allow_lossy_port.
   bool allow_lossy_port = 6;
+  // Whether the server at the node's own address is included in subscriptions; absent = leave unchanged.
+  optional bool direct_in_subscriptions = 7;
+  // As CreateInboundRequest.reality_target_override; absent = leave unchanged, "" = back to the profile's target. A change
+  // restarts the server and clients get the new name with their next subscription update.
+  optional string reality_target_override = 8;
+  // Absent leaves it unchanged; 0 clears the override.
+  optional uint32 public_port = 9;
 }
 
 message UpdateInboundResponse {
@@ -327,3 +369,72 @@ message DeleteInboundRequest {
 }
 
 message DeleteInboundResponse {}
+
+message RemoveProfileFromNodesRequest {
+  string profile_id = 1;
+  // The nodes to take the profile off; at least one.
+  repeated string node_ids = 2;
+  // Delete the profile too, when this call takes it off its last nodes. The groups lose it, as with DeleteProfile.
+  bool delete_profile = 3;
+  // With delete_profile: the profile name typed by the admin; must equal the current name.
+  string confirm_name = 4;
+}
+
+message RemoveProfileFromNodesResponse {
+  // How many inbounds were removed (nodes the profile was not on do not count).
+  uint32 removed = 1;
+  // The profile is gone.
+  bool profile_deleted = 2;
+  // Relay links through the removed inbounds that went with them.
+  uint32 relays_removed = 3;
+}
+
+message GetDnsTunnelRecordsRequest {
+  string inbound_id = 1;
+  // false: only the records to add (state "unchecked", no lookup); true: look them up in the public DNS as well.
+  bool check = 2;
+}
+
+message GetDnsTunnelRecordsResponse {
+  string inbound_id = 1;
+  string node_id = 2;
+  string node_name = 3;
+  string profile_id = 4;
+  string profile_name = 5;
+  // The zone this inbound answers (<label>.<base domain>) and the name server it is delegated to (ns-<label>.<base domain>),
+  // both lower case, without a trailing dot.
+  string zone = 6;
+  string ns_name = 7;
+  // The records to add, the zone's NS first, then the name server's A.
+  repeated DnsTunnelRecord records = 8;
+  // With check = false "unchecked". Else the first that applies: "ok" (the records are right and, when the panel could ask,
+  // a query for the zone came to this node), "taken" (the zone or its name server belongs to another server of this panel),
+  // "lookup_failed" (a lookup could not be made: nothing is known), "no_ns", "wrong_ns", "no_a", "wrong_a", "has_aaaa" (the name
+  // server also has an IPv6 address, which the node does not serve), "not_reached" (the records are right but a query for the zone
+  // did not come to this node: a cached answer, or something in the way).
+  string verdict = 9;
+  // Whether a query for the zone, made through the public resolvers, was answered by this node ("yes" | "no"; "unchecked" when
+  // the panel did not ask: a check that found a record wrong or missing does not).
+  string reached = 10;
+  // Unix seconds of the lookups; 0 without a check.
+  int64 checked_unix = 11 [jstype = JS_NUMBER];
+  // The node has reported its public key (agent.proto InboundHealth.server_public_key); the app cannot use the server before.
+  bool public_reported = 12;
+}
+
+message DnsTunnelRecord {
+  // "NS" | "A".
+  string type = 1;
+  // The owner of the record (what to put in the name field of the registrar's form), without a trailing dot.
+  string name = 2;
+  // The value to put in. Empty for the A record of a node whose address is a name with no IPv4 address (nothing to compare with).
+  string value = 3;
+  // "unchecked" (no lookup), "found" (the value is there), "missing" (no such record), "other_value" (there is one, with another
+  // value: seen), "taken" (the zone's NS only: another server of this panel holds the zone or the name server; taken_by), or
+  // "lookup_failed".
+  string state = 4;
+  // With "other_value": what the lookup returned instead.
+  repeated string seen = 5;
+  // With "taken": the name of that server's node.
+  string taken_by = 6;
+}

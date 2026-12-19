@@ -2,8 +2,8 @@ package access
 
 import (
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/mistgate/mistgate/internal/panel/store"
 )
 
 // DeviceHint is what a subscription request says about its device: the X-HWID, X-Device-OS, X-Ver-OS and X-Device-Model
@@ -18,6 +18,10 @@ type DeviceHint struct {
 func NewDeviceHint(hwid, osName, osVersion, model, userAgent string) DeviceHint {
 	return DeviceHint{HWID: CanonHWID(hwid), OS: osName, OSVersion: osVersion, Model: model, Agent: userAgent}
 }
+
+// Platform is the platform the X-Device-OS header names: ios (iPhone, iPad, iPadOS), android, windows, macos, linux, other (tvOS,
+// visionOS, anything else), "" when the request says nothing.
+func (h DeviceHint) Platform() string { return platformOf(h.OS) }
 
 // CanonHWID is the identity of a device in an X-HWID header: [A-Za-z0-9=-]{10,64} after trimming (the rule of Remnawave, so
 // the same apps work), lower-cased and without dashes, so the alternative HWID of Happ on a desktop and the upper-case UUID
@@ -83,25 +87,9 @@ func platformOf(s string) string {
 	return "other"
 }
 
-// cleanHeader drops control characters, trims and cuts to max runes.
+// cleanHeader removes control and format characters before storing device metadata.
 func cleanHeader(s string, max int) string {
-	if s == "" {
-		return ""
-	}
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "")
-	}
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
-			return -1
-		}
-		return r
-	}, s)
-	s = strings.TrimSpace(s)
-	if utf8.RuneCountInString(s) > max {
-		s = string([]rune(s)[:max])
-	}
-	return s
+	return store.CleanDisplayText(s, max)
 }
 
 // clientOf is the app of a User-Agent: its first token, name and version only ("Happ/3.4.2"; Happ 6 sends

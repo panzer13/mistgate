@@ -9,6 +9,7 @@ import (
 
 	"github.com/mistgate/mistgate/internal/panel/edition"
 	"github.com/mistgate/mistgate/internal/panel/store"
+	"github.com/mistgate/mistgate/internal/panel/telegram"
 )
 
 const (
@@ -28,30 +29,37 @@ var edgeTickJobs = map[string]string{
 	"cheburcheck": "one due cheburcheck source and node per tick; off means no site request",
 	"bsbord":      "one previewed, capped mobile reachability request when a round is due; off means no site request",
 	"provision":   "wakes the Provisioner every tick while an install is queued, running or being cancelled",
-	"telegram":    "polls pending chat codes, checks the release and agent watcher every fifth tick, and delivers queued messages",
+	"telegram":    "checks the release and agent watcher every fifth tick and delivers queued owner messages; the admin Worker's people tick makes and sends people notices, handles drafts, polls both bots and, at minute 23, removes what the journal keeps past its retention",
 	"updates":     "advances the edge node rollout and scheduled update state machines",
+	"proposals":   "carries out the panel's accepted proposals (one read while none applies; the round lease is taken only when one does)",
 }
 
 // edgeDeferred describes background-job functions that stay VPS-only; a job can also have an edge phase above.
 var edgeDeferred = map[string]string{
-	"fleet":          "event-driven Run, local sessions, closeAll and recomputeAll remain VPS-only",
-	"health":         "client-eye checker and periodic UDP port rechecks",
-	"updates":        "installing a panel binary remains an edge deploy operation",
-	"backups":        "R2",
-	"mcp-plan-sweep": "MCP is not served on the edge",
-	"tspu-probe":     "the TSPU probe of the country check: a run takes minutes (a batch of commands to a node in the country), the cron has 15 minutes of wall time and 30 seconds of CPU; Get says it is unavailable and nothing runs",
+	"fleet":               "event-driven Run, local sessions, closeAll and recomputeAll remain VPS-only",
+	"health":              "client-eye checker, periodic UDP port rechecks and the WARP reach check (a run asks every node, up to a minute each)",
+	"updates":             "installing a panel binary remains an edge deploy operation",
+	"backups":             "R2",
+	"mcp-plan-sweep":      "MCP is not served on the edge",
+	"assistant-retention": "assistant data is not written on the edge; assistant is VPS-only",
+	"scheduled-tasks":     "scheduled tasks run MCP tools and the assistant in process, which the edge does not serve",
+	"subscription-host":   "a panel behind NAT; the edge has a public address of its own and keeps no connection to a node open",
+	"tspu-probe":          "the TSPU probe of the country check: a run takes minutes (a batch of commands to a node in the country), the cron has 15 minutes of wall time and 30 seconds of CPU; Get says it is unavailable and nothing runs",
 }
 
 // edgeDeferredFeatures maps every deferred function above to the admin features it takes away: the ids Me reports in
 // "unavailable" (internal/panel/edition). A test keeps the two lists in step, so a job cannot be deferred without the
 // admin saying so, nor a feature be listed with nothing behind it.
 var edgeDeferredFeatures = map[string][]string{
-	"fleet":          {edition.AgentLogs},
-	"health":         {edition.HealthChecks},
-	"updates":        {edition.PanelUpdate},
-	"backups":        {edition.Backups},
-	"mcp-plan-sweep": {edition.MCP},
-	"tspu-probe":     {edition.TSPUProbe},
+	"fleet":               {edition.AgentLogs},
+	"health":              {edition.HealthChecks},
+	"updates":             {edition.PanelUpdate, edition.OSUpdates},
+	"backups":             {edition.Backups},
+	"mcp-plan-sweep":      {edition.MCP},
+	"assistant-retention": {edition.Assistant},
+	"scheduled-tasks":     {edition.Assistant},
+	"tspu-probe":          {edition.TSPUProbe},
+	"subscription-host":   {edition.SubscriptionHost},
 }
 
 // EdgeTick runs the scheduled work shared by the edge edition. Each pass gets a fresh timeout so one slow job does not
@@ -122,6 +130,11 @@ func (p *Panel) EdgeTick(ctx context.Context, now time.Time) error {
 		// StateChanged schedules its fan-out; that work owns its own 20-second context.
 		p.Fleet.StateChanged()
 	}
+	if p.proposals != nil {
+		// After the evaluator, which in mode auto makes a proposal that applies at once, and before the Telegram delivery that
+		// carries the message about it. With nothing applying it is one read.
+		run("proposals", func(ctx context.Context) error { return p.proposals.edgeTick(ctx, now) })
+	}
 	if p.Telegram != nil {
 		run("telegram watcher", func(ctx context.Context) error {
 			p.Telegram.WatchTick(ctx, now)
@@ -143,10 +156,53 @@ func (p *Panel) EdgeTick(ctx context.Context, now time.Time) error {
 			return nil
 		})
 	}
+	return errors.Join(errs...)
+}
+
+// PeopleTick runs the bounded people and Telegram polling work on the edge admin Worker.
+func (p *Panel) PeopleTick(ctx context.Context, now time.Time) error {
+	var errs []error
+	runFor := func(name string, timeout time.Duration, work func(context.Context) error) {
+		jobCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := work(jobCtx); err != nil {
+			errs = append(errs, fmt.Errorf("people tick %s: %w", name, err))
+		}
+	}
+	run := func(name string, work func(context.Context) error) { runFor(name, edgeTickJobTimeout, work) }
 	if p.Telegram != nil {
-		// The link poll is last: it may long-poll for up to 25 s, and it must not delay what is already queued.
-		runFor("telegram link poll", 40*time.Second, func(ctx context.Context) error {
-			return p.Telegram.PollPendingLinkCode(ctx)
+		if now.UTC().Minute() == telegram.UserJournalMinute {
+			run("telegram user journal", func(ctx context.Context) error {
+				_, err := p.Telegram.PurgeUserJournal(ctx)
+				return err
+			})
+		}
+		// The status notices (term, quota) are made first, then a bounded pass sends what is due. With no chat of a person
+		// the first is one read; with none due the second is one read.
+		run("telegram user status", func(ctx context.Context) error {
+			return p.Telegram.ProduceUserStatus(ctx)
+		})
+		run("telegram user incidents", func(ctx context.Context) error { return p.Telegram.ProduceUserIncidents(ctx) })
+		// The drafts of ask mode: what waited too long burns (or goes out), new ones are shown to the owner, decided cards are closed.
+		// With no draft waiting and no card open it is one read. It goes before the pass that sends, so what it approves leaves now.
+		run("telegram user drafts", func(ctx context.Context) error {
+			return p.Telegram.UserDrafts(ctx)
+		})
+		// The text of what the app shows (broadcasts, incidents) is made here, not in sync, which runs in the public Worker. After the
+		// drafts, so that what the owner approved is rendered at once; one read when there is nothing to render.
+		run("telegram user app texts", func(ctx context.Context) error {
+			return p.Telegram.RenderUserAppNotices(ctx)
+		})
+		run("telegram user notices", func(ctx context.Context) error {
+			return p.Telegram.SendUserNotices(ctx)
+		})
+	}
+	if p.Telegram != nil {
+		// The link polls are last: each may long-poll for up to 25 s, and they must not delay what is already queued. One read says
+		// whether the owner's bot (an admin's code or open draft card) or the bot of the people (a person's code) has anything to hear; with nothing
+		// waiting neither calls Telegram.
+		runFor("telegram link poll", 90*time.Second, func(ctx context.Context) error {
+			return p.Telegram.PollPendingLinkCodes(ctx)
 		})
 	}
 	return errors.Join(errs...)

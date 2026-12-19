@@ -34,6 +34,8 @@ type XrayDNS struct {
 	// Block are the lists whose domains the routing drops (Preset.BlockAds): "geosite:category-ads-all", sent to a blackhole
 	// outbound. The rule comes after the resolvers' and the OS's DNS rules and before private and direct.
 	Block []string
+	// Torrent: the routing sends the BitTorrent protocol and the public trackers (Preset.TorrentDirect) direct, after the Block rule.
+	Torrent bool
 	// DirectIPs are the addresses of the split resolvers: the routing rule for XrayDNSTag sends them direct (the
 	// main resolvers' traffic goes through the proxy).
 	DirectIPs []string
@@ -41,7 +43,7 @@ type XrayDNS struct {
 	Notes []string
 }
 
-// XrayGeo is one country list as Xray names it.
+// XrayGeo is one country list as Xray names it; IP is empty for a site category alone.
 type XrayGeo struct{ Site, IP string }
 
 // XraySection is the JSON of the "dns" key.
@@ -61,8 +63,8 @@ type XrayServer struct {
 }
 
 // XrayDNS renders the preset for an Xray config. An error means no main server can be expressed; the caller leaves
-// the dns block out.
-func (p Preset) XrayDNS() (XrayDNS, error) {
+// the dns block out. NoAdList leaves the ad list out of Block (a device under the iOS memory limit, see NoAdList).
+func (p Preset) XrayDNS(opts ...RoutingOption) (XrayDNS, error) {
 	main, split, notes, err := p.ClientPlan(ClientXray)
 	if err != nil {
 		return XrayDNS{}, err
@@ -80,7 +82,11 @@ func (p Preset) XrayDNS() (XrayDNS, error) {
 			domains[i] = "domain:" + b
 		}
 		for _, code := range sp.Geo {
-			g := XrayGeo{Site: "geosite:" + geoLists[code].Site, IP: "geoip:" + geoLists[code].IP}
+			l, _ := geoListOf(code)
+			g := XrayGeo{Site: "geosite:" + l.Site}
+			if l.IP != "" {
+				g.IP = "geoip:" + l.IP
+			}
 			domains = append(domains, g.Site)
 			out.DirectGeo = append(out.DirectGeo, g)
 		}
@@ -90,9 +96,17 @@ func (p Preset) XrayDNS() (XrayDNS, error) {
 		}
 		out.Direct = append(out.Direct, sp.Suffixes...)
 	}
-	if p.BlockAds {
+	if p.BlockAds && slices.Contains(opts, NoAdList) {
+		out.Notes = append(out.Notes, "ad list ("+adsSite+") left out: the app of an iOS, iPadOS, tvOS or unknown-OS device has a 50 MB memory limit")
+	} else if p.BlockAds {
 		out.Block = []string{"geosite:" + adsSite}
 	}
+	if p.BlockMax {
+		for _, s := range maxDomains {
+			out.Block = append(out.Block, "domain:"+s)
+		}
+	}
+	out.Torrent = p.TorrentDirect
 	return out, nil
 }
 

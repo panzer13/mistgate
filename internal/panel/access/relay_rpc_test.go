@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/internal/panel/store"
+	"github.com/mistgate/mistgate/internal/plugin"
 )
 
 // Relays (relay.proto): the entry node fi1 forwards a port to a server of the exit node de1.
@@ -97,10 +99,38 @@ func TestCreateRelayDefaultsAndLists(t *testing.T) {
 	wantMsg(t, errOf2(f.create(f.server.Id, "nod_nl1", 0)), "failed_precondition: node_retired")
 }
 
+// An entry takes as many relays as its agent takes forwards (plugin.MaxRelayForwards, hostctl.MaxForwards): the panel refuses the
+// next one at creation, instead of leaving a relay the agent fails.
+func TestCreateRelayRefusedPastTheForwardLimit(t *testing.T) {
+	f := newRelayFix(t)
+	servers := make([]string, 0, plugin.MaxRelayForwards+1)
+	for i := 0; i <= plugin.MaxRelayForwards; i++ {
+		id := fmt.Sprintf("nod_x%d", i)
+		f.node(id, fmt.Sprintf("x%d", i), fmt.Sprintf("x%d.example.com", i), "active")
+		servers = append(servers, f.inbound(f.base.Id, id).Id)
+	}
+	for i := 0; i < plugin.MaxRelayForwards; i++ {
+		if _, err := f.create(servers[i], "nod_fi1", 0); err != nil {
+			t.Fatalf("relay %d of %d: %v", i+1, plugin.MaxRelayForwards, err)
+		}
+	}
+	wantMsg(t, errOf2(f.create(servers[plugin.MaxRelayForwards], "nod_fi1", 0)),
+		fmt.Sprintf("failed_precondition: relay_forwards_full: max=%d&node=fi1", plugin.MaxRelayForwards))
+	// The limit is the entry's: another entry takes the same server.
+	f.sql(`UPDATE node SET agent_caps = 'relay-forward/1' WHERE id = 'nod_nl1'`)
+	if _, err := f.create(servers[plugin.MaxRelayForwards], "nod_nl1", 0); err != nil {
+		t.Errorf("another entry: %v", err)
+	}
+	if got := len(must(f.s.ListRelays(f.ctx, req(&adminv1.ListRelaysRequest{NodeId: "nod_fi1"}))).Msg.Relays); got != plugin.MaxRelayForwards {
+		t.Errorf("the entry lists %d relays, want %d", got, plugin.MaxRelayForwards)
+	}
+}
+
 func TestListRelaysIncludesMonitorAndCounters(t *testing.T) {
 	f := newRelayFix(t)
 	r := must(f.create(f.server.Id, "nod_fi1", 0))
 	monitor := store.RelayMonitorCheck{AtUnix: f.clock.Unix(), OK: false, Stage: "freeze", Code: "freeze", ResponseMS: 23, FailStreak: 2}
+	_, monitor.TargetKey = f.s.relayTarget(f.ctx, f.relayOf(r.Id))
 	if err := f.st.SetRelayMonitorCheck(f.ctx, r.Id, monitor); err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +145,39 @@ func TestListRelaysIncludesMonitorAndCounters(t *testing.T) {
 		got[0].Monitor.Stage != "freeze" || got[0].Monitor.Code != "freeze" || got[0].Monitor.ResponseMs != 23 || got[0].Monitor.FailStreak != 2 ||
 		got[0].Bytes != counters.Bytes || got[0].Packets != counters.Packets || got[0].CountedUnix != counters.CountedUnix || got[0].Check != nil {
 		t.Fatalf("ListRelays did not expose relay monitoring: %+v", got)
+	}
+}
+
+func TestListRelaysCalculatesBPS(t *testing.T) {
+	e := newEnv(t)
+	e.node("nod_de1", "de1", "de1.example.invalid", "active")
+	e.node("nod_msk1", "msk1", "msk1.example.invalid", "active")
+	e.sql(`UPDATE node SET agent_caps = 'relay-forward/1' WHERE id = 'nod_msk1'`)
+	p := e.profile("de1", "")
+	in := e.inbound(p.Id, "nod_de1")
+	r := must(e.s.CreateRelay(e.ctx, req(&adminv1.CreateRelayRequest{InboundId: in.Id, ViaNodeId: "nod_msk1"}))).Msg.Relay
+	e.sql(`UPDATE relay SET enabled = 1 WHERE id = ?`, r.Id)
+	set := func(bytes uint64, at int64) {
+		t.Helper()
+		if err := e.st.SetRelayCounters(e.ctx, "nod_msk1", []store.RelayCounterUpdate{{RelayID: r.Id, Network: "udp", Port: 443,
+			RelayCounters: store.RelayCounters{Bytes: bytes, CountedUnix: at}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(100, e.clock.Unix()-20)
+	set(200, e.clock.Unix()-10)
+	got := must(e.s.ListRelays(e.ctx, req(&adminv1.ListRelaysRequest{}))).Msg.Relays[0]
+	if got.Bytes != 200 || got.Bps != 80 {
+		t.Fatalf("two readings: bytes=%d bps=%d, want 200 and 80", got.Bytes, got.Bps)
+	}
+	set(30, e.clock.Unix())
+	got = must(e.s.ListRelays(e.ctx, req(&adminv1.ListRelaysRequest{}))).Msg.Relays[0]
+	if got.Bytes != 30 || got.Bps != 24 {
+		t.Fatalf("reset reading: bytes=%d bps=%d, want 30 and 24", got.Bytes, got.Bps)
+	}
+	e.sql(`UPDATE relay SET enabled = 0 WHERE id = ?`, r.Id)
+	if got = must(e.s.ListRelays(e.ctx, req(&adminv1.ListRelaysRequest{}))).Msg.Relays[0]; got.Bps != 0 {
+		t.Fatalf("switched-off relay reports %d bit/s", got.Bps)
 	}
 }
 
@@ -311,18 +374,20 @@ func TestConcurrentCreateRelay(t *testing.T) {
 // The rule that makes a relay usable for a person: the relay is on, the exit's server is usable for them, and the entry is
 // one of their nodes. It is the user-free part (Live) that decides what the entry forwards.
 func TestRelayUsableRule(t *testing.T) {
-	e := newEnv(t)
-	link := store.RelayLink{Relay: store.Relay{Enabled: true, State: "active", ViaNodeID: "nod_fi1",
-		CheckJSON: `{"at":1,"leg":{"status":"ok"},"path":{"status":"ok"},"ok":true}`},
-		ExitEnabled: true, ExitState: "active", ExitNodeState: "active", ViaNodeState: "active"}
-	exit := store.AccessInboundFull{
-		Inbound: store.AccessInbound{Enabled: true, State: "active"},
-		Profile: store.AccessProfile{ID: "prf_1", Protocol: "hysteria2"},
-		Node:    store.AccessNode{ID: "nod_de1", State: "active"},
+	f := newRelayFix(t)
+	e := f.env
+	profile := f.base
+	inbound := f.server
+	r := must(f.create(inbound.Id, "nod_fi1", 8443))
+	f.switchOn(r.Id)
+	link := f.relayOf(r.Id)
+	exit, _, err := e.s.loadFull(e.ctx, inbound.Id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	group := store.AccessGroup{ProfileIDs: []string{"prf_1"}}
+	group := store.AccessGroup{ProfileIDs: []string{profile.Id}}
 	user := store.AccessUser{NodeIDs: []string{"nod_de1", "nod_fi1"}, AppHapp: true}
-	if !e.s.relayUsable(link, exit, group, user) {
+	if !e.s.relayUsable(link, exit, store.AccessGroups{group}, user) {
 		t.Fatal("a relay everything allows is not usable")
 	}
 	for name, mutate := range map[string]func(*store.RelayLink, *store.AccessInboundFull, *store.AccessGroup, *store.AccessUser){
@@ -369,12 +434,12 @@ func TestRelayUsableRule(t *testing.T) {
 		l, f, g, u := link, exit, group, user
 		u.NodeIDs = append([]string(nil), user.NodeIDs...)
 		mutate(&l, &f, &g, &u)
-		if e.s.relayUsable(l, f, g, u) {
+		if e.s.relayUsable(l, f, store.AccessGroups{g}, u) {
 			t.Errorf("%s: the relay is usable", name)
 		}
 	}
 	user.AllNodes, user.NodeIDs = true, nil
-	if !e.s.relayUsable(link, exit, group, user) {
+	if !e.s.relayUsable(link, exit, store.AccessGroups{group}, user) {
 		t.Error("a person with every node is refused the entry")
 	}
 }

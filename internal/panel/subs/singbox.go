@@ -9,6 +9,7 @@ import (
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/internal/panel/access"
 	"github.com/mistgate/mistgate/internal/panel/dns"
+	"github.com/mistgate/mistgate/internal/panel/subsettings"
 	"github.com/mistgate/mistgate/internal/plugin"
 )
 
@@ -25,10 +26,12 @@ const (
 
 // singboxProfile is what the assembler needs about one user's subscription.
 type singboxProfile struct {
-	title  string
-	lines  []string // outbounds, each one JSON object without a tag (plugin.Fragment.Data)
-	names  []string // the tag of each line, parallel to lines ("" or missing = "server")
-	preset *dns.Preset
+	title      string
+	lines      []string // outbounds, each one JSON object without a tag (plugin.Fragment.Data)
+	names      []string // the tag of each line, parallel to lines ("" or missing = "server")
+	preset     *dns.Preset
+	autoSelect bool
+	autoSecs   int // seconds between the checks of the Auto group; 0 = the default
 	// note: the one entry that says why there are no servers; "" = build the servers. none: the entry for a person whose servers
 	// all failed to render (never an empty answer).
 	note, none string
@@ -63,6 +66,15 @@ type singboxSelector struct {
 	Default   string   `json:"default,omitempty"`
 }
 
+type singboxURLTest struct {
+	Type      string   `json:"type"`
+	Tag       string   `json:"tag"`
+	Outbounds []string `json:"outbounds"`
+	URL       string   `json:"url"`
+	Interval  string   `json:"interval"`
+	Tolerance int      `json:"tolerance"`
+}
+
 type singboxRoute struct {
 	Rules                 []singboxRule        `json:"rules,omitempty"`
 	RuleSet               []dns.SingboxRuleSet `json:"rule_set,omitempty"`
@@ -73,6 +85,8 @@ type singboxRoute struct {
 
 type singboxRule struct {
 	Protocol     string   `json:"protocol,omitempty"`
+	ProcessName  []string `json:"process_name,omitempty"`
+	PackageName  []string `json:"package_name,omitempty"`
 	IPIsPrivate  bool     `json:"ip_is_private,omitempty"`
 	DomainSuffix []string `json:"domain_suffix,omitempty"`
 	RuleSet      []string `json:"rule_set,omitempty"`
@@ -131,7 +145,22 @@ func (p singboxProfile) build() ([]byte, error) {
 	if group == "" {
 		group = "Proxy"
 	}
-	sel, _ := json.Marshal(singboxSelector{Type: "selector", Tag: group, Outbounds: append(slices.Clone(tags), singboxDirectTag), Default: tags[0]})
+	selectOutbounds := slices.Clone(tags)
+	selectDefault := tags[0]
+	var auto json.RawMessage
+	if p.autoSelect && len(tags) > 1 {
+		autoTag := uniqueName("Auto", taken)
+		selectOutbounds = append([]string{autoTag}, selectOutbounds...)
+		selectDefault = autoTag
+		var err error
+		auto, err = json.Marshal(singboxURLTest{
+			Type: "urltest", Tag: autoTag, Outbounds: slices.Clone(tags), URL: "https://www.gstatic.com/generate_204", Interval: subsettings.AutoEvery(p.autoSecs), Tolerance: 50,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	sel, _ := json.Marshal(singboxSelector{Type: "selector", Tag: group, Outbounds: append(selectOutbounds, singboxDirectTag), Default: selectDefault})
 
 	cfg := singboxConfig{
 		Log:      singboxLog{Level: "warn"},
@@ -159,11 +188,21 @@ func (p singboxProfile) build() ([]byte, error) {
 	}
 	if d != nil {
 		cfg.DNS = &d.Section
+		if len(d.BlockDomains) > 0 { // Max: the first of the drops
+			cfg.Route.Rules = append(cfg.Route.Rules, singboxRule{DomainSuffix: d.BlockDomains, Action: "reject"})
+		}
 		if len(d.BlockSets) > 0 { // right after ip_is_private, before everything that goes direct
 			cfg.Route.Rules = append(cfg.Route.Rules, singboxRule{RuleSet: d.BlockSets, Action: "reject"})
 		}
 		if len(d.RuleSets) > 0 {
 			cfg.Route.RuleSet = d.RuleSets
+		}
+		if len(d.TorrentSets) > 0 { // torrent clients direct: after the drops, before the split
+			cfg.Route.Rules = append(cfg.Route.Rules,
+				singboxRule{ProcessName: d.TorrentProcesses, Action: "route", Outbound: singboxDirectTag},
+				singboxRule{PackageName: d.TorrentPackages, Action: "route", Outbound: singboxDirectTag},
+				singboxRule{Protocol: "bittorrent", Action: "route", Outbound: singboxDirectTag},
+				singboxRule{RuleSet: d.TorrentSets, Action: "route", Outbound: singboxDirectTag})
 		}
 		if len(d.Direct) > 0 {
 			cfg.Route.Rules = append(cfg.Route.Rules, singboxRule{DomainSuffix: d.Direct, Action: "route", Outbound: singboxDirectTag})
@@ -176,7 +215,11 @@ func (p singboxProfile) build() ([]byte, error) {
 			Servers: []dns.SingboxServer{{Type: "local", Tag: dns.SingboxLocalTag}}, Final: dns.SingboxLocalTag, Strategy: "ipv4_only",
 		}
 	}
-	cfg.Outbounds = append(append([]json.RawMessage{sel}, servers...), singboxDirect())
+	if len(auto) > 0 {
+		cfg.Outbounds = append(append([]json.RawMessage{sel, auto}, servers...), singboxDirect())
+	} else {
+		cfg.Outbounds = append(append([]json.RawMessage{sel}, servers...), singboxDirect())
+	}
 	return json.Marshal(cfg)
 }
 
@@ -209,7 +252,7 @@ func (p singboxProfile) placeholder(note string) ([]byte, error) {
 func (h *handler) writeSingbox(w http.ResponseWriter, r *http.Request, token string, v access.SubView, set *adminv1.SubscriptionSettings) {
 	b := h.brand(r.Context())
 	title := h.title(set, b)
-	p := singboxProfile{title: title, lines: v.Lines, log: h.cfg.Log, note: h.appNote(v, b.Language, plugin.FormatSingbox), none: noServersNote(b.Language)}
+	p := singboxProfile{title: title, lines: v.Lines, autoSelect: subsettings.LinkAutoSelect(set), autoSecs: subsettings.LinkAutoInterval(set), log: h.cfg.Log, note: h.appNote(v, b.Language, plugin.FormatSingbox), none: noServersNote(b.Language)}
 	if p.note == "" {
 		p.preset = h.linkPreset(r.Context(), v)
 		if len(v.Servers) == len(v.Lines) && len(v.Servers) > 0 {

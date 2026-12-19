@@ -1,6 +1,7 @@
 package hostctl
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -24,6 +25,8 @@ func TestCleanResolvers(t *testing.T) {
 		{"mapped ipv4", []string{"::ffff:1.1.1.1"}, true, "1.1.1.1", false},
 		{"nothing", nil, true, "", true},
 		{"only names", []string{"dns.example.com"}, false, "", true},
+		{"zone with config lines", []string{"fe80::1%x\nDNSSEC=no"}, true, "", true},
+		{"zone with config lines in resolved", []string{"fe80::1%x\nDNSSEC=no"}, false, "", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,11 +64,9 @@ func TestRenderedResolverConfigs(t *testing.T) {
 	}
 }
 
-func TestBaselineBodiesAreExportedUnchanged(t *testing.T) {
-	if SysctlFileBody != sysctlFileBody || JournaldFileBody != journaldFileBody {
-		t.Fatal("the doctor would compare against something ApplyBaseline does not write")
-	}
-	if !strings.Contains(JournaldFileBody, "SystemMaxUse=200M") || !strings.Contains(JournaldFileBody, "MaxRetentionSec=7day") || JournalCapMB != 200 {
-		t.Errorf("journal cap: %d in %q", JournalCapMB, JournaldFileBody)
+// The cap the journald baseline writes is the size VacuumJournal trims to.
+func TestJournalCapMatchesTheJournaldBaseline(t *testing.T) {
+	if !strings.Contains(JournaldFileBody, fmt.Sprintf("SystemMaxUse=%dM", JournalCapMB)) {
+		t.Errorf("journal cap %d MB is not the SystemMaxUse of %q", JournalCapMB, JournaldFileBody)
 	}
 }

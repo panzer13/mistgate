@@ -22,7 +22,22 @@ const (
 // JournalEntry).
 var JournalAttrs = [...]string{
 	"inbound", "protocol", "profile", "port", "state", "reason", "code", "backend", "mode", "version",
-	"kernel", "iface", "check", "fix", "count", "err", "error",
+	"kernel", "iface", "check", "fix", "count", "err", "error", "event", "peer",
+}
+
+// credential finds what a credential looks like in log text: an Authorization or Proxy-Authorization header (its whole value),
+// and a bare "Basic <base64>" or "Bearer <token>". An HTTP library's error text can quote a request header; the node journal
+// must not carry a TrustTunnel password because of it.
+var credential = regexp.MustCompile(`(?i)\b(?:proxy-)?authorization\b["']?\s*[:=]\s*["']?(?:(?:basic|bearer)\s+)?[A-Za-z0-9+/=._~-]+` +
+	`|\b(?:basic|bearer)\s+[A-Za-z0-9+/=._~-]{8,}`)
+
+// Credentials replaces every Authorization / Proxy-Authorization header value and every Basic or Bearer credential in s by
+// "[REDACTED]". Credentials(Credentials(s)) == Credentials(s).
+func Credentials(s string) string {
+	if len(s) < 8 {
+		return s
+	}
+	return credential.ReplaceAllString(s, "[REDACTED]")
 }
 
 // candidate finds what may be an address: a bracketed IPv6 (with zone and port), an IPv4 (with port), or an unbracketed IPv6
@@ -109,9 +124,9 @@ func parse(s string) (string, bool) {
 	}
 	a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
 	if err != nil {
-		// an IPv4 with a port netip refuses (":99999") is still an address
+		// an IPv4 with a port netip refuses (":99999", or in brackets: "[203.0.113.45]:443") is still an address
 		if k := strings.LastIndexByte(s, ':'); k > 0 && !strings.Contains(s[:k], ":") {
-			if a, err := netip.ParseAddr(s[:k]); err == nil && a.Is4() {
+			if a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(s[:k], "["), "]")); err == nil && a.Is4() {
 				if own(a) {
 					return s, true
 				}

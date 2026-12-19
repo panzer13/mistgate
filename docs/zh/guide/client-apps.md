@@ -32,9 +32,15 @@ Mistgate 没有自有客户端。用户使用现有应用连接，面板会向�
 
 只有在用户开启 AmneziaVPN 连接方式（在用户卡片或分组中的**订阅中的应用**设置），且用户所在分组有部署到节点的 AmneziaWG 协议配置时，基于 mihomo 内核的应用才会收到 AmneziaWG 服务器。此类应用首次获取订阅时，会为它的设备发放 AmneziaWG 密钥。内核版本需要足够新：面板会在每个密钥旁标出 AmneziaWG 3.1 所需的 Mihomo 1.19.30 或更新版本，以及 2.0 所需的 1.19.14 或更新版本（参见[AmneziaWG](amneziawg.md)）。
 
+**TrustTunnel。** [TrustTunnel 协议配置](trusttunnel.md)由**官方 TrustTunnel 应用**（iOS、Android、Windows、macOS、Linux 和路由器；列表见 <https://github.com/TrustTunnel/TrustTunnel> 的 Clients 一节）和 Mistgate 应用读取。官方应用不读取订阅：用户每个服务器得到一条 `tt://` 链接或一个二维码，在应用中打开即可。链接来自用户页面的 **TrustTunnel** 区块和管理后台中该用户的卡片，不会来自订阅。`tt://` 链接始终是 HTTP/2，并且要求服务器带有公共证书。
+
+这些应用不在**订阅 → 用户页面**的应用列表中。用户只需开启 **TrustTunnel** 开关（[用户与分组](users-and-groups.md#trusttunnel)）。该协议是实验性的。
+
+**DNS 隧道。** [DNS 隧道协议配置](dns-tunnel.md)只有 Mistgate 应用能读取，目前还没有任何已发布的版本使用它。链接、订阅格式和页面都不携带它；应用直接从面板获得服务器以及发送查询所用的解析器。该协议为实验性。
+
 ## 哪些应用会发送设备 ID
 
-[设备上限](subscriptions.md#订阅类应用的设备上限)按应用在 `X-HWID` 标头中发送的设备 ID 给应用计数。发送 ID 的应用有自己的名额和密钥；不发送的应用与其他同类应用共用一个名额。最后一列是面板拒绝设备时用户看到的内容（[应用会显示什么](subscriptions.md#设备被拒绝时应用会显示什么)）。
+[设备上限](subscriptions/apps.md#订阅类应用的设备上限)按应用在 `X-HWID` 标头中发送的设备 ID 给应用计数。发送 ID 的应用有自己的名额和密钥；不发送的应用与其他同类应用共用一个名额。最后一列是面板拒绝设备时用户看到的内容（[应用会显示什么](subscriptions/apps.md#设备被拒绝时应用会显示什么)）。
 
 | 应用 | 是否发送设备 ID | 被拒绝时显示什么 |
 |:--|:--|:--|
@@ -49,7 +55,7 @@ Mistgate 没有自有客户端。用户使用现有应用连接，面板会向�
 - 使用不发送 ID 的应用的用户，在默认模式下不会被排除在外：这些应用共用一个名额。在**严格**模式下它们无法连接，提示信息会引导用户使用 Happ 或 kl!ck。
 - 全部大写的 ID（INCY 就是这样发送的）或不带连字符的 ID（Happ 在桌面端的备用 ID），面板会视为与普通形式相同的设备。
 
-Xray JSON 只会按规则（**订阅 → 下发规则**）提供给应用。v2rayNG 可以读取它，v2rayN 的文档说明从 6.40 版本起支持；v2RayTun、Streisand 等应用尚未确认。Happ 也被列为可以读取，但仍使用链接列表。编写规则之前，可以先在订阅链接后加上 `?format=xray-json` 试用该应用（参见[订阅](subscriptions.md#下发规则)）。
+Xray JSON 只会按规则（**订阅 → 下发规则**）提供给应用。v2rayNG 可以读取它，v2rayN 的文档说明从 6.40 版本起支持；v2RayTun、Streisand 等应用尚未确认。Happ 也被列为可以读取，但仍使用链接列表。编写规则之前，可以先在订阅链接后加上 `?format=xray-json` 试用该应用（参见[订阅](subscriptions/link.md#下发规则)）。
 
 ## 一键添加链接
 
@@ -75,7 +81,7 @@ Xray JSON 只会按规则（**订阅 → 下发规则**）提供给应用。v2ra
 
 ## Telegram
 
-Telegram 应用是 [MTProto 协议配置](mtproto.md)的客户端，也是唯一使用它的应用。它不读取订阅：每台服务器对应用户的一条 `tg://proxy` 链接，Telegram 会提示将其添加为代理。这些链接来自用户页面上的 **Telegram 代理**区块（[用户页面](user-page.md#telegram-代理)），以及管理后台中该用户的同名区块。它们绝不会写入订阅，所以 Happ、kl!ck 和其他应用都看不到它们。
+Telegram 应用是 [MTProto 协议配置](mtproto.md)的客户端，也是唯一使用它的应用。它不读取订阅：每台服务器对应用户的一条 `tg://proxy` 链接，Telegram 会提示将其添加为代理。这些链接来自用户页面上的 **Telegram 代理**区块（[用户页面](user-page.md#telegram-代理和-trusttunnel)），以及管理后台中该用户的同名区块。它们绝不会写入订阅，所以 Happ、kl!ck 和其他应用都看不到它们。
 
 Telegram 应用不在**订阅 → 用户页面**的应用列表中：没有可下载的内容，也无需用模板添加。用户只需开启 **Telegram 代理**开关，它是链接类应用或 AmneziaVPN 之外的补充（[用户与分组](users-and-groups.md#telegram-代理)）。该协议是实验性的。
 
@@ -95,9 +101,9 @@ Telegram 应用不在**订阅 → 用户页面**的应用列表中：没有可�
 
 官方应用是 sing-box 项目的 SFA（Android）、SFI（iOS）和 SFM（macOS）。Windows 和 Linux 没有官方的 sing-box 应用，因此选择器中这两个平台没有它。Mistgate 的配置需要 sing-box 1.12 或更高版本。
 
-**面板需要做什么。** 不需要：这些应用发送形如 `SFA (sing-box 1.14.3; language en_US)` 的 User-Agent，默认规则 `sing-box` 会向它们提供 sing-box JSON（参见[订阅](subscriptions.md#下发规则)）。新面板的用户页面上没有它们；通过**已知应用** → sing-box 添加。
+**面板需要做什么。** 不需要：这些应用发送形如 `SFA (sing-box 1.14.3; language en_US)` 的 User-Agent，默认规则 `sing-box` 会向它们提供 sing-box JSON（参见[订阅](subscriptions/link.md#下发规则)）。新面板的用户页面上没有它们；通过**已知应用** → sing-box 添加。
 
-**它们会收到什么。** 一个选择器，包含它们能够使用的所有服务器（默认选第一台），以及用户的 DNS 预设。Hysteria2 仅限 Let's Encrypt 证书且不含 Gecko；VLESS 使用 TCP（RAW + Vision）或 WebSocket。不含 AmneziaWG、使用 XHTTP 的 VLESS 和自签名的 Hysteria2：参见[各格式支持哪些协议配置](subscriptions.md#各格式支持哪些协议配置)。
+**它们会收到什么。** 一个选择器，包含它们能够使用的所有服务器（默认选第一台），以及用户的 DNS 预设。Hysteria2 仅限 Let's Encrypt 证书且不含 Gecko；VLESS 使用 TCP（RAW + Vision）或 WebSocket。不含 AmneziaWG、使用 XHTTP 的 VLESS 和自签名的 Hysteria2：参见[各格式支持哪些协议配置](subscriptions/link.md#各格式支持哪些协议配置)。
 
 **设备 ID。** SFA 和 SFI 不发送设备 ID。设备上限为**严格**模式时，它们会被拒绝，并看到「此应用未提供设备 ID」。
 
@@ -129,4 +135,4 @@ Telegram 应用不在**订阅 → 用户页面**的应用列表中：没有可�
 
 ## 通过 MCP 配置
 
-具有操作员权限或更高权限的 AI 智能体可以使用 `subscription_settings_get`、`subscription_app_upsert_plan` / `subscription_app_upsert_apply` 和 `subscription_app_remove_plan` / `subscription_app_remove_apply` 管理相同的列表。所有页面更改都需要所有者批准：所有者在**集成 → 待你审批**中批准，每张卡片都会完整显示各字段。[MCP](../reference/mcp.md#示例为-windows-和-macos-添加-klck) 中有一个为 Windows 和 macOS 添加 kl!ck 的完整示例。[AI 智能体指南](../getting-started/ai-agents.md)中的提示词也包含此步骤。
+具有操作员权限或更高权限的 AI 智能体可以使用 `subscription_settings_get`、`subscription_app_upsert_plan` / `subscription_app_upsert_apply` 和 `subscription_app_remove_plan` / `subscription_app_remove_apply` 管理相同的列表。所有页面更改都需要所有者批准：所有者在**AI → 等待您处理**中批准，每张卡片都会完整显示各字段。[MCP](../reference/mcp/plan.md#示例为-windows-和-macos-添加-klck) 中有一个为 Windows 和 macOS 添加 kl!ck 的完整示例。[AI 智能体指南](../getting-started/ai-agents.md)中的提示词也包含此步骤。

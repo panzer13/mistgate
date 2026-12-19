@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -15,11 +14,14 @@ import (
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/backup"
 	"github.com/mistgate/mistgate/internal/panel/fleet"
+	"github.com/mistgate/mistgate/internal/panel/fleet/firewallrpc"
 	"github.com/mistgate/mistgate/internal/panel/health"
 	"github.com/mistgate/mistgate/internal/panel/httpserver"
+	"github.com/mistgate/mistgate/internal/panel/proposal/proposalrpc"
 	nodeprovision "github.com/mistgate/mistgate/internal/panel/provision"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/panel/telegram"
+	"github.com/mistgate/mistgate/internal/panel/telegram/usernotifyrpc"
 	"github.com/mistgate/mistgate/internal/panel/update"
 	"github.com/mistgate/mistgate/internal/panel/vault"
 	"github.com/mistgate/mistgate/internal/panel/warp"
@@ -30,11 +32,12 @@ import (
 type panelOpts struct {
 	in            instance
 	decoyDir      string
-	panelAddr     string // host:port agents dial (goes into the install command); "" = not configured
-	dataDir       string // holds dist/, the release bundle of the node-agent updates
-	updateService string // systemd unit restarted by the GitHub panel updater
-	masterKey     []byte // the effective key (including systemd credentials) used by this panel process
-	title         string // subscription title apps show (the brand name)
+	panelAddr     string         // explicit mTLS dial address; "" follows the live public URL
+	dataDir       string         // holds dist/, the release bundle of the node-agent updates
+	updateService string         // systemd unit restarted by the GitHub panel updater
+	masterKey     []byte         // the effective key (including systemd credentials) used by this panel process
+	title         string         // subscription title apps show (the brand name)
+	ops           *app.OpsConfig // the log ring and level of the process logger; nil in tests
 }
 
 // panel is the VPS listener and background-loop adapter around the shared assembly.
@@ -61,6 +64,9 @@ func newPanel(st *store.Store, vlt *vault.Vault, authSvc *auth.Service, o panelO
 	if o.in.LinkPrefix == "" {
 		o.in.LinkPrefix = newSecretPrefix()
 	}
+	if o.in.ProbePrefix == "" {
+		o.in.ProbePrefix = newSecretPrefix()
+	}
 	var healthBlipWindow time.Duration
 	if d, err := time.ParseDuration(os.Getenv("MISTGATE_HEALTH_BLIP_WINDOW")); err == nil && d > 0 {
 		healthBlipWindow = d
@@ -70,10 +76,13 @@ func newPanel(st *store.Store, vlt *vault.Vault, authSvc *auth.Service, o panelO
 		Logger: log, Instance: app.InstanceConfig{
 			PublicURL: o.in.PublicURL, AdminHost: o.in.AdminHost, AdminPrefix: o.in.AdminPrefix,
 			AdminListen: o.in.AdminListen, RPID: o.in.RPID, RPOrigins: o.in.RPOrigins,
-			AgentSNI: o.in.AgentSNI, SubPrefix: o.in.SubPrefix, LinkPrefix: o.in.LinkPrefix,
+			AgentSNI: o.in.AgentSNI, SubPrefix: o.in.SubPrefix, LinkPrefix: o.in.LinkPrefix, ProbePrefix: o.in.ProbePrefix,
 		},
 		DecoyDir: o.decoyDir, PanelAddr: o.panelAddr, DataDir: o.dataDir,
-		UpdateService: o.updateService, Title: o.title, HealthBlipWindow: healthBlipWindow,
+		UpdateService: o.updateService, Title: o.title, HealthBlipWindow: healthBlipWindow, Ops: o.ops,
+		ProposalAPI:   proposalrpc.Handler,
+		UserNotifyAPI: usernotifyrpc.Handler,
+		FirewallAPI:   firewallrpc.Handler,
 	})
 	if err != nil {
 		return nil, err
@@ -101,9 +110,9 @@ func (p *panel) run(ctx context.Context, o httpserver.ServeOptions) error {
 	return err
 }
 
-// agentAddress is the host:port agents dial, for the install command: --agent-addr, else the separate
-// agent listener if it names a concrete host, else the public URL's host and port. "" = unknown.
-func agentAddress(flagAddr, agentListen, publicURL string) string {
+// agentAddressOverride is the explicit mTLS dial address: --agent-addr, else the separate listener if it names
+// a concrete host. Without an override, enrolment follows the panel's current public address.
+func agentAddressOverride(flagAddr, agentListen string) string {
 	if flagAddr != "" {
 		return flagAddr
 	}
@@ -112,13 +121,5 @@ func agentAddress(flagAddr, agentListen, publicURL string) string {
 			return agentListen
 		}
 	}
-	u, err := url.Parse(publicURL)
-	if err != nil || u.Hostname() == "" {
-		return ""
-	}
-	port := u.Port()
-	if port == "" {
-		port = "443" // the agent endpoint is TLS
-	}
-	return net.JoinHostPort(u.Hostname(), port)
+	return ""
 }

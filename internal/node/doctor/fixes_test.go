@@ -64,9 +64,11 @@ type fixRig struct {
 	forward           *fakeForwardFixer
 	baseline          int
 	securityLaunches  int
+	nftLaunches       int
 	restarts          []string
 	warpReconnections int
 	warpRechecks      int
+	awgRepairs        int
 }
 
 func newFixRig(t *testing.T) (*fixRig, func(...func(*Env)) *Doctor) {
@@ -84,11 +86,13 @@ func newFixRig(t *testing.T) (*fixRig, func(...func(*Env)) *Doctor) {
 	f.put("/proc/sys/net/ipv4/tcp_available_congestion_control", "cubic bbr\n")
 	f.put("/run/systemd/system/.keep", "")
 	f.put("/etc/os-release", "ID=ubuntu\n")
-	f.bin("apt-config")
+	f.bin("apt-config", "apt-get") // and no nft: the install_nftables fix has something to do
 	f.cmd(securityPackageQuery, "deinstall ok config-files", nil)
 	f.cmd(securityAPTConfig, "E='0'; L='0'; U='0';", nil)
 	f.cmd(securityTimers, "masked\ndisabled\n", nil)
 	f.cmd(securityTimersActive, "inactive\ninactive\n", nil)
+	f.put("/proc/sys/kernel/osrelease", "7.0.0-38-generic\n")
+	f.put("/sys/module/amneziawg/.keep", "")  // the module is loaded now: the fallback can move back
 	f.cmd(securityJobUnit, unitNotFound, nil) // what systemd says of a unit that never ran: the fix must start it
 	mk := func(tweak ...func(*Env)) *Doctor {
 		return f.doctor(append([]func(*Env){func(e *Env) {
@@ -107,6 +111,11 @@ func newFixRig(t *testing.T) (*fixRig, func(...func(*Env)) *Doctor) {
 				f.put(hostctl.JournaldFilePath, hostctl.JournaldFileBody)
 				return nil
 			}
+			e.AwgBackend = func() AwgBackend {
+				return AwgBackend{Mode: "kernel", Name: "userspace", Available: true, Fallback: true, Reason: "the amneziawg kernel module is not loaded"}
+			}
+			e.AwgModuleRepair = func(context.Context) error { r.awgRepairs++; return nil }
+			e.LaunchInstallNftables = func(context.Context) error { r.nftLaunches++; return nil }
 			e.RestartInbound = func(_ context.Context, id string) (uint32, error) { r.restarts = append(r.restarts, id); return 1, nil }
 			e.Warp = func(context.Context) WarpInfo { return WarpInfo{Configured: true, State: "down"} }
 			e.ReconnectWarp = func(context.Context) (bool, error) { r.warpReconnections++; return true, nil }
@@ -144,7 +153,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 			t.Errorf("%s dry run found nothing to do on a host that needs it: %+v", fix, out)
 		}
 	}
-	if r.fx.vacuum != 0 || r.fx.set != 0 || r.baseline != 0 || len(r.restarts) != 0 || r.warpReconnections != 0 || r.forward.applies != 0 || r.securityLaunches != 0 {
+	if r.fx.vacuum != 0 || r.fx.set != 0 || r.baseline != 0 || len(r.restarts) != 0 || r.warpReconnections != 0 || r.forward.applies != 0 || r.securityLaunches != 0 || r.nftLaunches != 0 || r.awgRepairs != 0 {
 		t.Fatalf("a dry run acted: vacuum=%d set=%d baseline=%d restarts=%v warp_reconnects=%d forward_applies=%d security_launches=%d", r.fx.vacuum, r.fx.set, r.baseline, r.restarts, r.warpReconnections, r.forward.applies, r.securityLaunches)
 	}
 	if after := snapshot(t, r.f.root); after != before {
@@ -585,6 +594,32 @@ func TestApplyForwardingFixPlanAndConfirmation(t *testing.T) {
 	fx.plan.Needed = false
 	if got := d.Apply(context.Background(), FixAllowForwarding, true, nil); !got.OK || got.Params["noop"] != "1" {
 		t.Fatalf("no longer needed: %+v", got)
+	}
+}
+
+// The doctor fix starts a bounded systemd unit and leaves reprobe to the agent loop.
+func TestAwgModuleRepairStartsUnit(t *testing.T) {
+	r, mk := newFixRig(t)
+	d := mk()
+	plan := d.Apply(context.Background(), FixAwgModuleRepair, true, nil)
+	if !plan.OK || plan.Params["kernel"] != "7.0.0-38-generic" || !strings.Contains(plan.Detail, "would be rebuilt") || r.awgRepairs != 0 {
+		t.Fatalf("dry run: %+v repairs=%d", plan, r.awgRepairs)
+	}
+	out := d.Apply(context.Background(), FixAwgModuleRepair, false, nil)
+	if !out.OK || out.Params["kernel"] != "7.0.0-38-generic" || out.Params["moved"] != "" || !strings.Contains(out.Detail, "repair started") || r.awgRepairs != 1 {
+		t.Fatalf("apply: %+v repairs=%d", out, r.awgRepairs)
+	}
+	if got := d.Apply(context.Background(), FixAwgModuleRepair, false, map[string]string{"x": "1"}); got.Err != ErrBadParams {
+		t.Fatalf("parameters: %+v", got)
+	}
+	active := mk(func(e *Env) {
+		e.AwgBackend = func() AwgBackend { return AwgBackend{Mode: "kernel", Name: "kernel", Available: true} }
+	})
+	if got := active.Apply(context.Background(), FixAwgModuleRepair, false, nil); !got.OK || got.Params["noop"] != "1" || r.awgRepairs != 1 {
+		t.Fatalf("already on kernel: %+v repairs=%d", got, r.awgRepairs)
+	}
+	if got := newFake(t).doctor().Apply(context.Background(), FixAwgModuleRepair, true, nil); got.Err != ErrUnsupportedHost {
+		t.Fatalf("unsupported host: %+v", got)
 	}
 }
 

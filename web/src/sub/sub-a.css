@@ -1,0 +1,33 @@
+/* The "new device" window: what the board's .a-* rules (sub.css) leave to the page. Read after sub.css, so it may override it. */
+
+/* the two letters for a country that has no drawn flag (the flags themselves are SVG, servers.ts flag()) */
+.fl2.cc { display: grid; place-items: center; background: var(--surface-2); color: var(--sec); font: 600 8px/1 var(--mono); }
+
+/* the title takes the focus when a step opens: no ring on it */
+.a-h .t:focus { outline: none; }
+
+/* a way that cannot be used now: quiet, no press, the reason where the points would be */
+.a-way.off { background: none; cursor: default; }
+.a-way.off:hover { border-color: var(--hair); background: none; }
+.a-way.off:active { transform: none; }
+.a-way.off .a-app { opacity: 0.6; }
+.a-way.off .a-lnk { align-self: flex-start; margin-top: 8px; margin-inline-start: -4px; text-decoration: none; }
+
+/* no app for this device: the link itself and the way to write */
+.a-nil { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; border: 1px dashed var(--hair); border-radius: 12px; }
+.a-nil .t { font-size: 15px; line-height: 20px; font-weight: 500; }
+
+/* the buttons of the window keep the board's 16 px icons (the copy button draws its own 20 px) */
+.a-dlg .u-cpi { width: 16px; height: 16px; }
+.a-dlg .u-cpi .i { width: 16px; height: 16px; }
+
+/* a request in flight */
+.a-f .u-btn .spin { width: 14px; height: 14px; }
+
+/* values that read left to right on a right-to-left page: versions, the figures of the steps */
+.a-ver .v, .a-ver .pr, .a-n { unicode-bidi: isolate; }
+.a-ver .pr { direction: ltr; }
+.a-meta .i { flex: none; }
+.a-incl li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.a-h .t { overflow-wrap: anywhere; }
+.a-err { align-items: flex-start; }

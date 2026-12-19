@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -21,14 +22,18 @@ const TelegramProtocol = "mtproto"
 // accNotTelegramKey is the SQL condition "device d is not a Telegram key": it holds no live mtproto credential.
 const accNotTelegramKey = `NOT EXISTS (SELECT 1 FROM device_credential tk WHERE tk.device_id = d.id AND tk.protocol = '` + TelegramProtocol + `' AND tk.revoked_at IS NULL)`
 
-// accLimitDevice is the SQL condition "device d fills the device limit": it holds a live credential and is not the Telegram key.
-// It is the one definition every count of the limit uses (the AmneziaVPN key and link-device checks, the counts of the user
-// views and lists); to change how the Telegram key counts, change it here and in SubscriptionData.LimitCount.
+// accLimitDevice is the SQL condition "device d is a candidate for the device limit": it holds a live credential and is not
+// the Telegram key. Apply accLimitDeviceAt when evaluating a limit so all counters also exclude idle devices.
 const accLimitDevice = accDeviceLive + ` AND ` + accNotTelegramKey
 
-// accLimitDevices is the SQL that counts the devices of the user (the placeholder user) that fill the device limit.
-func accLimitDevices(user string) string {
-	return `SELECT count(*) FROM device d WHERE d.user_id = ` + user + ` AND d.revoked_at IS NULL AND ` + accLimitDevice
+func accLimitDeviceAt(alias string, now time.Time) string {
+	idle, _ := deviceIdleSQL(alias, now)
+	return accLimitDevice + ` AND NOT ` + idle
+}
+
+// accLimitDevices is the SQL that counts active devices of the user (the placeholder user) that fill the device limit.
+func accLimitDevices(user string, now time.Time) string {
+	return `SELECT count(*) FROM device d WHERE d.user_id = ` + user + ` AND d.revoked_at IS NULL AND ` + accLimitDeviceAt("d", now)
 }
 
 // IsTelegramKey: the device is the person's Telegram key, which the device limit does not count.
@@ -117,7 +122,12 @@ func (a Access) TelegramKeyUsers(ctx context.Context, ids []string) (map[string]
 // ErrNotFound when the user has no key.
 func (a Access) RotateTelegramKey(ctx context.Context, userID string, cred AccessCred, now time.Time) (string, error) {
 	var deviceID string
-	_, err := a.s.retryGuarded(ctx, func() ([]Stmt, error) {
+	// the owner's action: the notice "tg_key_changed" (user_owner.go) goes in the same batch, named by the new credential
+	notice, err := a.s.ownerPersonNotice(ctx, "tg_key_changed", userID, "tg_key_changed:"+cred.ID, now)
+	if err != nil {
+		return "", err
+	}
+	_, err = a.s.retryGuarded(ctx, func() ([]Stmt, error) {
 		var oldID string
 		err := a.s.R.QueryRowContext(ctx,
 			`SELECT c.id, c.device_id FROM device_credential c JOIN device d ON d.id = c.device_id AND d.revoked_at IS NULL AND d.kind = 'key'
@@ -134,7 +144,7 @@ func (a Access) RotateTelegramKey(ctx context.Context, userID string, cred Acces
 			guard(`EXISTS (SELECT 1 FROM device_credential WHERE id = ? AND revoked_at IS NULL)`, oldID),
 			{Query: `UPDATE device_credential SET revoked_at = ? WHERE id = ?`, Args: []any{unix(now), oldID}},
 		}
-		return append(stmts, accInsertCredStmts([]AccessCred{next})...), nil
+		return append(append(stmts, accInsertCredStmts([]AccessCred{next})...), notice...), nil
 	})
 	if err != nil {
 		return "", accMapErr(err)
@@ -142,7 +152,8 @@ func (a Access) RotateTelegramKey(ctx context.Context, userID string, cred Acces
 	return deviceID, nil
 }
 
-// RevokeTelegramKey revokes the user's Telegram key (see RevokeDevice) and reports whether there was one.
+// RevokeTelegramKey revokes the user's Telegram key (see RevokeDevice) and reports whether there was one. Only the owner revokes a
+// key: the notice "tg_key_changed" is in the same batch (the sender tells it only if a key is there again by then).
 func (a Access) RevokeTelegramKey(ctx context.Context, userID string, now time.Time) (bool, error) {
 	dev, _, err := a.TelegramKey(ctx, userID)
 	if errors.Is(err, ErrNotFound) {
@@ -151,7 +162,11 @@ func (a Access) RevokeTelegramKey(ctx context.Context, userID string, now time.T
 	if err != nil {
 		return false, err
 	}
-	if _, err := a.RevokeDevice(ctx, dev.ID, now); err != nil && !errors.Is(err, ErrNotFound) {
+	notice, err := a.s.ownerPersonNotice(ctx, "tg_key_changed", userID, "tg_key_changed:"+dev.ID+":"+strconv.FormatInt(now.Unix(), 10), now)
+	if err != nil {
+		return false, err
+	}
+	if _, err := a.revokeDevice(ctx, dev.ID, now, liveDeviceGuard, notice...); err != nil && !errors.Is(err, ErrNotFound) {
 		return false, err
 	}
 	return true, nil

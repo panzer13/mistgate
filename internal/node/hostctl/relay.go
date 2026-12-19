@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/mistgate/mistgate/internal/plugin"
 )
 
 // The host side of the relay forwards (agent.proto "RELAY FORWARDS"). A forward passes the encrypted traffic of one port
@@ -29,7 +31,7 @@ const (
 	// NftRelayTable is the table of the relay forwards. The doctor treats it as ours.
 	NftRelayTable = "mistgate_relay"
 	// MaxForwards bounds the forwards of one node.
-	MaxForwards = 64
+	MaxForwards = plugin.MaxRelayForwards
 	// MinForwardPort is the lowest port a forward may listen on, besides 443: well-known ports, sshd 22 and ACME 80 stay out of reach.
 	MinForwardPort = 1024
 )
@@ -71,6 +73,8 @@ type RelayHost interface {
 	// forwarding on. A call with the set that is already installed does nothing. Before anything is installed the host
 	// looks for a FORWARD chain that drops: then it installs nothing, removes a table it had, and returns ErrForwardDrop.
 	SetRelays(ctx context.Context, fs []Forward) error
+	// FlushUDPConntrack deletes the connection tracking entries of UDP flows to these local ports, in both families.
+	FlushUDPConntrack(ports []uint16) error
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
@@ -83,6 +87,32 @@ func PublicIPv4(a netip.Addr) bool {
 		return false
 	}
 	return a.As4()[0] != 0 && a.As4()[0] < 240
+}
+
+// notPublicIPv6 are global-looking IPv6 prefixes that carry IPv4 or lead nowhere: a leg to one of them would cross a translator
+// or a tunnel relay that is not the exit's, or be dropped.
+var notPublicIPv6 = []netip.Prefix{
+	netip.MustParsePrefix("::/96"),          // IPv4-compatible
+	netip.MustParsePrefix("::ffff:0:0/96"),  // IPv4-mapped
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local NAT64
+	netip.MustParsePrefix("100::/64"),       // discard
+	netip.MustParsePrefix("2001::/32"),      // Teredo
+	netip.MustParsePrefix("2002::/16"),      // 6to4
+}
+
+// PublicIPv6 says whether a is a public unicast IPv6 address: not unspecified, loopback, link-local, unique-local, multicast,
+// scoped to a link, nor one of notPublicIPv6. Documentation ranges (2001:db8::/32) pass: they are what tests use.
+func PublicIPv6(a netip.Addr) bool {
+	if !a.Is6() || a.Zone() != "" || !a.IsGlobalUnicast() || a.IsPrivate() {
+		return false
+	}
+	for _, p := range notPublicIPv6 {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	return true
 }
 
 // check is what makes a Forward renderable at all.
@@ -108,31 +138,48 @@ func ValidateForward(f Forward, accepted []Forward, g ForwardGuard) error {
 	if err := f.check(); err != nil {
 		return err
 	}
-	if len(accepted) >= MaxForwards {
-		return fmt.Errorf("forward %s: a node takes at most %d forwards", f.ID, MaxForwards)
-	}
-	for _, o := range accepted {
-		if o.Network == f.Network && o.Port == f.Port {
-			return fmt.Errorf("forward %s: %s port %d is already forwarded by %s", f.ID, f.Network, f.Port, o.ID)
-		}
-	}
-	for _, p := range g.SSHPorts {
-		if p == f.Port {
-			return fmt.Errorf("forward %s: port %d is the sshd port of this node", f.ID, f.Port)
-		}
-	}
-	for _, p := range g.Ports {
-		if p.Network == f.Network && p.Port == f.Port {
-			return fmt.Errorf("forward %s: %s port %d is used by an inbound of this node", f.ID, f.Network, f.Port)
-		}
-	}
-	for _, h := range g.Hops {
-		if h.Network == f.Network && f.Port >= h.From && f.Port <= h.To {
-			return fmt.Errorf("forward %s: %s port %d is inside the hop range %d-%d of inbound %s", f.ID, f.Network, f.Port, h.From, h.To, h.InboundID)
-		}
+	if err := ValidateForwardPort(f.ID, f.Network, f.Port, accepted, g); err != nil {
+		return err
 	}
 	if g.IsSelf != nil && g.IsSelf(f.ToIP.Unmap()) {
 		return fmt.Errorf("forward %s: %s is an address of this node", f.ID, f.ToIP)
+	}
+	return nil
+}
+
+// ValidateForwardPort checks ownership and conflicts for a relay listener without resolving or validating a DNAT target.
+// Reverse relays use this same port policy but never install a host forward.
+func ValidateForwardPort(id, network string, port uint16, accepted []Forward, g ForwardGuard) error {
+	switch {
+	case !idRe.MatchString(id):
+		return fmt.Errorf("forward %q: bad id", id)
+	case network != "tcp" && network != "udp":
+		return fmt.Errorf("forward %s: network %q", id, network)
+	case port != 443 && port < MinForwardPort:
+		return fmt.Errorf("forward %s: port %d is below %d (well-known ports, sshd 22 and ACME 80 stay out of reach; 443 is the one exception)", id, port, MinForwardPort)
+	}
+	if len(accepted) >= MaxForwards {
+		return fmt.Errorf("forward %s: a node takes at most %d forwards", id, MaxForwards)
+	}
+	for _, o := range accepted {
+		if o.Network == network && o.Port == port {
+			return fmt.Errorf("forward %s: %s port %d is already forwarded by %s", id, network, port, o.ID)
+		}
+	}
+	for _, p := range g.SSHPorts {
+		if p == port {
+			return fmt.Errorf("forward %s: port %d is the sshd port of this node", id, port)
+		}
+	}
+	for _, p := range g.Ports {
+		if p.Network == network && p.Port == port {
+			return fmt.Errorf("forward %s: %s port %d is used by an inbound of this node", id, network, port)
+		}
+	}
+	for _, h := range g.Hops {
+		if h.Network == network && port >= h.From && port <= h.To {
+			return fmt.Errorf("forward %s: %s port %d is inside the hop range %d-%d of inbound %s", id, network, port, h.From, h.To, h.InboundID)
+		}
 	}
 	return nil
 }
@@ -172,6 +219,7 @@ func RenderRelays(fs []Forward, local []netip.Addr) (string, error) {
 	fmt.Fprintf(&b, "\tset local4 {\n\t\ttype ipv4_addr\n\t\telements = { %s }\n\t}\n", strings.Join(addrs, ", "))
 	for _, f := range sorted {
 		fmt.Fprintf(&b, "\tcounter %s_%d {\n\t}\n", f.Network, f.Port)
+		fmt.Fprintf(&b, "\tcounter %s_%d_back {\n\t}\n", f.Network, f.Port)
 	}
 	b.WriteString("\tchain pre {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n")
 	for _, f := range sorted {
@@ -186,6 +234,7 @@ func RenderRelays(fs []Forward, local []netip.Addr) (string, error) {
 	b.WriteString("\t}\n\tchain pass {\n\t\ttype filter hook forward priority filter; policy accept;\n")
 	for _, f := range sorted {
 		fmt.Fprintf(&b, "\t\tmeta nfproto ipv4 ct status dnat ct original proto-dst %d ip daddr %s %s dport %d counter name %s_%d accept\n", f.Port, f.ToIP, f.Network, f.ToPort, f.Network, f.Port)
+		fmt.Fprintf(&b, "\t\tmeta nfproto ipv4 ct status dnat ct original proto-dst %d ip saddr %s %s sport %d counter name %s_%d_back accept\n", f.Port, f.ToIP, f.Network, f.ToPort, f.Network, f.Port)
 	}
 	b.WriteString("\t}\n}\n")
 	return b.String(), nil

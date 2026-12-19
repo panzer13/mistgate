@@ -81,8 +81,12 @@ func (d *Doctor) ApplyWithRefreshAck(ctx context.Context, fixID string, dryRun b
 		return fixRefreshUnit(ctx, e, dryRun, params, beforeRefresh)
 	case FixAllowForwarding:
 		return fixAllowForwarding(ctx, e, dryRun, params)
+	case FixAwgModuleRepair:
+		return fixAwgModuleRepair(ctx, e, dryRun, params)
 	case FixEnableSecurityUpdates:
 		return fixEnableSecurityUpdates(ctx, e, dryRun, params)
+	case FixInstallNftables:
+		return fixInstallNftables(ctx, e, dryRun, params)
 	case FixSetResolver:
 		return fixResolver(ctx, e, dryRun, params)
 	default:
@@ -504,6 +508,32 @@ func fixAllowForwarding(ctx context.Context, e *Env, dry bool, params map[string
 	return FixOutcome{OK: true, Affected: affected, Params: paramsOut, Detail: fmt.Sprintf(
 		"reconciled %d Mistgate-only forwarding rule changes across %d drop-policy chain(s); unrelated forwarded traffic remains governed by the host firewall",
 		affected, plan.DropChains)}
+}
+
+// fixAwgModuleRepair starts the repair unit. The agent re-applies AWG inbounds when the unit finishes and the kernel backend is usable.
+func fixAwgModuleRepair(ctx context.Context, e *Env, dry bool, params map[string]string) FixOutcome {
+	if !noParams(params) {
+		return FixOutcome{Err: ErrBadParams}
+	}
+	if e.AwgModuleRepair == nil || e.AwgBackend == nil {
+		return FixOutcome{Err: ErrUnsupportedHost}
+	}
+	b := e.AwgBackend()
+	if !b.Fallback {
+		return noop("AmneziaWG is not running on the fallback; nothing to move back")
+	}
+	rel, _ := e.read("/proc/sys/kernel/osrelease")
+	rel = clip(strings.TrimSpace(rel), 64)
+	out := FixOutcome{OK: true, Affected: 1, Params: p("kernel", rel)}
+	if dry {
+		out.Detail = "the AmneziaWG module for kernel " + rel + " would be rebuilt and loaded"
+		return out
+	}
+	if err := e.AwgModuleRepair(ctx); err != nil {
+		return failed(err)
+	}
+	out.Detail = "repair started for the AmneziaWG module for kernel " + rel
+	return out
 }
 
 func orNone(s []string) string {

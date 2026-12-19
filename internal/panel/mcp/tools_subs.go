@@ -1,6 +1,9 @@
+//go:build !js
+
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -30,9 +33,13 @@ func subscriptionTools() []toolDef {
 	return slices.Concat(
 		[]toolDef{readTool("subscription_settings_get", ProfileReadonly, procs(adminv1connect.SubscriptionServiceGetSubscriptionSettingsProcedure),
 			"The subscription page every user sees: its apps per platform in display order (name, kind, download link, add-link template, description, "+
-				"recommended), the page options, the server-name template, and the subscription title, announcement, support link and refresh interval. "+
-				"No user's link: this is the shared page. Links show query strings and long path segments as [redacted]; give a field to "+
-				"subscription_app_upsert_plan only when you change it.",
+				"recommended), ordered User-Agent serving rules, page options and Happ ping settings, instance DNS default and link-app DNS offer, "+
+				"link device-limit mode and device_idle_after_days (0 disables idling; otherwise 7 to 365), AmneziaWG-in-link and automatic-server-selection switches, server-name template, title, announcement, support link and refresh interval, "+
+				"and the owner's own response headers of a successful subscription answer (name, value, base64, the formats and groups each goes to) with the names that are reserved, "+
+				"and the owner's own Mihomo YAML templates without their text (name, group ids, bytes, a short hash and the number and codes of their warnings: read one with subscription_mihomo_template_get), "+
+				"and the owner's own routing profiles for Happ and INCY (name, groups or all groups, mode, the counts of the direct, proxied and blocked rules, DNS, size and whether the link goes in the body; the JSON itself when it is at most 4 KiB). "+
+				"Also the current shared link-user and link AmneziaWG-key counts. No user's link or key. Links show query strings and long path "+
+				"segments as [redacted]; give a field to subscription_app_upsert_plan only when you change an app.",
 			func(c *call, _ noArgs) (any, error) {
 				r, err := c.cl.Subs.GetSubscriptionSettings(c.ctx, connect.NewRequest(&adminv1.GetSubscriptionSettingsRequest{}))
 				if err != nil {
@@ -41,6 +48,9 @@ func subscriptionTools() []toolDef {
 				return subsSettingsView(r.Msg), nil
 			})},
 		change(subsAppUpsert), change(subsAppRemove),
+		change(subsRulesSet), change(subsTextsSet), change(subsLinkLimitsSet), change(subsPageSet),
+		[]toolDef{mihomoTemplateGet}, change(mihomoTemplateSet), change(routingSet),
+		change(dnsSettingsSet),
 	)
 }
 
@@ -61,9 +71,46 @@ type SubsSettingsV struct {
 		ShowQR            bool `json:"show_qr"`
 		DeviceSelfService bool `json:"device_self_service"`
 		PagePassword      bool `json:"page_password"`
-		DNSChoice         bool `json:"dns_choice"` // people pick the DNS of each server on their page (off when absent)
+		DNSChoice         bool `json:"dns_choice"`    // people pick the DNS of each server on their page (off when absent)
+		RUDirectKey       bool `json:"ru_direct_key"` // people may take the AmneziaWG key "Russian services direct" (off when absent)
 	} `json:"user_page"`
-	Apps map[string][]subsAppV `json:"apps"` // by platform, in display order
+	Apps                map[string][]subsAppV `json:"apps"` // by platform, in display order
+	Rules               []serveRuleV          `json:"rules"`
+	DefaultDNSPresetID  string                `json:"default_dns_preset_id,omitempty"`
+	LinkDNS             linkDNSView           `json:"link_dns"`
+	LinkDeviceLimit     string                `json:"link_device_limit"`
+	DeviceIdleAfterDays uint32                `json:"device_idle_after_days"` // 0 = off; otherwise 7..365
+	LinkAWG             bool                  `json:"link_awg"`
+	LinkAutoSelect      bool                  `json:"link_auto_select"`
+	LinkAutoInterval    int                   `json:"link_auto_interval"` // seconds: 60, 120, 300 or 600
+	SharedLinkUsers     uint32                `json:"shared_link_users"`
+	LinkAWGKeys         uint32                `json:"link_awg_keys"`
+	HappPing            string                `json:"happ_ping"`
+	HappPingOnOpen      bool                  `json:"happ_ping_on_open"`
+	ResponseHeaders     []responseHeaderV     `json:"response_headers"`
+	ReservedHeaders     []string              `json:"reserved_header_names"` // may not be an own header's name; "X-Hwid-*" is a prefix
+	MihomoTemplates     []mihomoTemplateV     `json:"mihomo_templates"`      // the owner's own Mihomo YAML templates, without their text
+	RoutingProfiles     []routingProfileV     `json:"routing_profiles"`      // the owner's own routing profiles for Happ and INCY
+}
+
+// responseHeaderV is one own response header: the first of two entries of one name that apply wins.
+type responseHeaderV struct {
+	Name    string   `json:"name"`
+	Value   string   `json:"value"`
+	Base64  bool     `json:"base64"`
+	Formats []string `json:"formats"`     // empty = every format
+	Only    bool     `json:"only_groups"` // false = every group
+	Groups  []string `json:"group_ids"`   // with only_groups; none listed = nobody
+}
+
+type serveRuleV struct {
+	UAContains string `json:"ua_contains"`
+	Format     string `json:"format"`
+}
+
+type linkDNSView struct {
+	PresetIDs       []string `json:"preset_ids"`
+	DefaultPresetID string   `json:"default_preset_id,omitempty"`
 }
 
 type subsAppV struct {
@@ -80,11 +127,29 @@ func subsSettingsView(r *adminv1.GetSubscriptionSettingsResponse) *SubsSettingsV
 	v := &SubsSettingsV{
 		Title: nm(s.GetTitle()), EffectiveTitle: nm(r.GetEffectiveTitle()), Announcement: clean(s.GetAnnouncement(), 1000),
 		SupportURL: clean(s.GetSupportUrl(), 500), UpdateIntervalHours: s.GetUpdateIntervalHours(), ServerNameTemplate: nm(s.GetServerNameTemplate()),
-		Apps: map[string][]subsAppV{},
+		Apps: map[string][]subsAppV{}, Rules: []serveRuleV{}, DefaultDNSPresetID: clean(s.GetDefaultDnsPresetId(), 60),
+		LinkDeviceLimit: linkModeWord(s), DeviceIdleAfterDays: s.GetDeviceIdleAfterDays(), LinkAWG: subsettings.LinkAWG(s), LinkAutoSelect: subsettings.LinkAutoSelect(s), LinkAutoInterval: subsettings.LinkAutoInterval(s), SharedLinkUsers: r.GetSharedLinkUsers(),
+		LinkAWGKeys: r.GetLinkAwgKeys(), HappPing: happPingWord(s.GetHappPing()), HappPingOnOpen: s.GetHappPingOnOpen(),
+		ResponseHeaders: []responseHeaderV{}, ReservedHeaders: r.GetReservedHeaderNames(), MihomoTemplates: mihomoTemplateViews(s), RoutingProfiles: routingProfileViews(s),
+	}
+	for _, e := range s.GetResponseHeaders() {
+		hv := responseHeaderV{Name: clean(e.GetName(), 64), Value: clean(e.GetValue(), 1000), Base64: e.GetBase64(), Formats: []string{}, Only: e.GetOnlyGroups(), Groups: cleanIDs(e.GetGroupIds())}
+		for _, f := range e.GetFormats() {
+			hv.Formats = append(hv.Formats, subFormatWord(f))
+		}
+		v.ResponseHeaders = append(v.ResponseHeaders, hv)
+	}
+	if link := s.GetLinkDns(); link != nil {
+		v.LinkDNS.PresetIDs = cleanIDs(link.GetPresetIds())
+		v.LinkDNS.DefaultPresetID = clean(link.GetDefaultPresetId(), 60)
+	}
+	for _, rule := range s.GetRules() {
+		v.Rules = append(v.Rules, serveRuleV{UAContains: clean(rule.GetUaContains(), 200), Format: subFormatWord(rule.GetFormat())})
 	}
 	o := s.GetUserPage()
 	v.UserPage.ShowAnnouncement, v.UserPage.ShowSupport, v.UserPage.ShowQR = o.GetShowAnnouncement(), o.GetShowSupport(), o.GetShowQr()
 	v.UserPage.DeviceSelfService, v.UserPage.PagePassword, v.UserPage.DNSChoice = subsettings.SelfService(s), subsettings.PagePassword(s), subsettings.DNSChoice(s)
+	v.UserPage.RUDirectKey = subsettings.RUDirect(s)
 	for _, a := range s.GetApps() {
 		p := platformWord(a.GetPlatform())
 		v.Apps[p] = append(v.Apps[p], subsAppV{
@@ -190,10 +255,31 @@ func visible(what, s string) error {
 	return nil
 }
 
-// checked normalizes and validates the changed document exactly as the admin's save does.
-func checked(s *adminv1.SubscriptionSettings) error {
+// checkSettings normalizes and validates a prospective save. Like the RPC, it excludes deleted
+// Mihomo assignments but leaves the authored YAML (including its now-inert conditions) intact.
+// Callers only pass inherited assignment IDs or new IDs they already checked against live groups.
+func (c *call) checkSettings(s *adminv1.SubscriptionSettings, groups map[string]string) error {
+	for _, t := range s.GetMihomoTemplates() {
+		if len(t.GetGroupIds()) == 0 {
+			continue
+		}
+		if groups == nil {
+			var err error
+			groups, err = c.groupNames()
+			if err != nil {
+				return err
+			}
+		}
+		t.GroupIds = slices.DeleteFunc(t.GroupIds, func(id string) bool {
+			_, live := groups[id]
+			return !live
+		})
+	}
 	subsettings.Normalize(s)
-	if err := subsettings.Validate(s); err != nil {
+	if err := subsettings.ValidateContext(c.ctx, s); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		return errors.New(strings.TrimPrefix(err.Error(), subsettings.ErrInvalid.Error()+": "))
 	}
 	return nil
@@ -213,7 +299,7 @@ type subsAppUpsertArgs struct {
 }
 
 // upsert is the document with one app added or changed; before is nil for an add.
-func (a subsAppUpsertArgs) upsert(s *adminv1.SubscriptionSettings) (next *adminv1.SubscriptionSettings, before, after *adminv1.PlatformApp, err error) {
+func (a subsAppUpsertArgs) upsert(c *call, s *adminv1.SubscriptionSettings) (next *adminv1.SubscriptionSettings, before, after *adminv1.PlatformApp, err error) {
 	p, err := platformOf(a.Platform)
 	if err != nil {
 		return nil, nil, nil, err
@@ -257,7 +343,7 @@ func (a subsAppUpsertArgs) upsert(s *adminv1.SubscriptionSettings) (next *adminv
 	if a.Recommended != nil {
 		after.Recommended = *a.Recommended
 	}
-	if err := checked(next); err != nil {
+	if err := c.checkSettings(next, nil); err != nil {
 		return nil, nil, nil, err
 	}
 	if before != nil && proto.Equal(before, after) {
@@ -273,7 +359,7 @@ type subsAppRemoveArgs struct {
 	SettingsHash string `json:"settings_hash,omitempty" jsonschema:"-"`
 }
 
-func (a subsAppRemoveArgs) remove(s *adminv1.SubscriptionSettings) (next *adminv1.SubscriptionSettings, gone *adminv1.PlatformApp, err error) {
+func (a subsAppRemoveArgs) remove(c *call, s *adminv1.SubscriptionSettings) (next *adminv1.SubscriptionSettings, gone *adminv1.PlatformApp, err error) {
 	p, err := platformOf(a.Platform)
 	if err != nil {
 		return nil, nil, err
@@ -292,7 +378,7 @@ func (a subsAppRemoveArgs) remove(s *adminv1.SubscriptionSettings) (next *adminv
 	}
 	gone = next.Apps[at]
 	next.Apps = append(next.Apps[:at], next.Apps[at+1:]...)
-	if err := checked(next); err != nil {
+	if err := c.checkSettings(next, nil); err != nil {
 		return nil, nil, err
 	}
 	return next, gone, nil
@@ -326,6 +412,20 @@ func textChange(key, from, to string) Fact {
 	return f
 }
 
+// safeTextChange keeps user or node text out of stored plan facts if it contains a credential-shaped value.
+func safeTextChange(key, from, to string) Fact {
+	return textChange(key, clean(from, maxParamValue), clean(to, maxParamValue))
+}
+
+// rejectSecretShaped refuses text the scrubber would redact; the raw value would otherwise have to be stored in the plan
+// arguments for apply. It also avoids putting bearer-like links and key material into the owner's approval record.
+func rejectSecretShaped(field, value string) error {
+	if scrub(value) != value {
+		return errors.New(field + " looks like a credential or secret link; remove it before planning")
+	}
+	return nil
+}
+
 func appChanges(before, after *adminv1.PlatformApp) []Fact {
 	var out []Fact
 	if before.GetKind() != after.GetKind() {
@@ -347,10 +447,8 @@ func appChanges(before, after *adminv1.PlatformApp) []Fact {
 	return out
 }
 
-var subsProcs = procs(adminv1connect.SubscriptionServiceGetSubscriptionSettingsProcedure, adminv1connect.SubscriptionServiceUpdateSubscriptionSettingsProcedure)
-
 var subsAppUpsert = changeSpec[subsAppUpsertArgs]{
-	name: "subscription_app_upsert", min: ProfileOperator, danger: true, procs: subsProcs,
+	name: "subscription_app_upsert", min: ProfileOperator, danger: true, procs: settingsProcs,
 	desc: "Add one app to the subscription page every user sees, or change one, identified by platform and name. For a change give only the fields " +
 		"that change; the rest stay. Checked exactly like a save in the admin panel. Always needs the owner's approval in the admin panel.",
 	plan: func(c *call, a subsAppUpsertArgs) (*planned, error) {
@@ -358,7 +456,7 @@ var subsAppUpsert = changeSpec[subsAppUpsertArgs]{
 		if err != nil {
 			return nil, err
 		}
-		_, before, after, err := a.upsert(cur)
+		_, before, after, err := a.upsert(c, cur)
 		if err != nil {
 			return nil, err
 		}
@@ -384,7 +482,7 @@ var subsAppUpsert = changeSpec[subsAppUpsertArgs]{
 		if hash != a.SettingsHash {
 			return done{}, changedSincePlan()
 		}
-		next, before, _, err := a.upsert(cur)
+		next, before, _, err := a.upsert(c, cur)
 		if err != nil {
 			return done{}, err
 		}
@@ -399,14 +497,14 @@ var subsAppUpsert = changeSpec[subsAppUpsertArgs]{
 }
 
 var subsAppRemove = changeSpec[subsAppRemoveArgs]{
-	name: "subscription_app_remove", min: ProfileOperator, danger: true, procs: subsProcs,
+	name: "subscription_app_remove", min: ProfileOperator, danger: true, procs: settingsProcs,
 	desc: "Remove one app, identified by platform and name, from the subscription page every user sees. Always needs the owner's approval in the admin panel.",
 	plan: func(c *call, a subsAppRemoveArgs) (*planned, error) {
 		cur, hash, err := c.subsSettings()
 		if err != nil {
 			return nil, err
 		}
-		_, gone, err := a.remove(cur)
+		_, gone, err := a.remove(c, cur)
 		if err != nil {
 			return nil, err
 		}
@@ -425,7 +523,7 @@ var subsAppRemove = changeSpec[subsAppRemoveArgs]{
 		if hash != a.SettingsHash {
 			return done{}, changedSincePlan()
 		}
-		next, _, err := a.remove(cur)
+		next, _, err := a.remove(c, cur)
 		if err != nil {
 			return done{}, err
 		}

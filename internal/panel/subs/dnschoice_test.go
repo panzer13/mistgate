@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
+	"github.com/mistgate/mistgate/internal/panel/instance"
 	"github.com/mistgate/mistgate/internal/panel/subs"
 	"github.com/mistgate/mistgate/internal/panel/subsettings"
 )
@@ -27,6 +28,7 @@ const (
 	familyPair  = "94.140.14.15, 94.140.15.16"
 	// The panel's own names of the nodes are unlike anything else in the page data, so that a leak is found by a plain search.
 	de1Name, nl1Name = "inner-de1", "inner-nl1"
+	nodeNotes        = "Internal billing account: team@example.com"
 )
 
 type dnsRig struct {
@@ -41,7 +43,7 @@ type dnsRig struct {
 func newDNSRig(t *testing.T, mut func(*subs.Config)) *dnsRig {
 	t.Helper()
 	m := newM3Rig(t)
-	m.st.W.Exec(`UPDATE node SET name = ?, country_code = 'DE', location = 'Frankfurt', bandwidth_mbps = 100 WHERE id = 'nod_1'`, de1Name)
+	m.st.W.Exec(`UPDATE node SET name = ?, notes = ?, country_code = 'DE', location = 'Frankfurt', bandwidth_mbps = 100 WHERE id = 'nod_1'`, de1Name, nodeNotes)
 	now := time.Now().Unix()
 	m.st.W.Exec(`UPDATE node SET last_seen_at = ? WHERE id = 'nod_1'`, now)
 	m.st.W.Exec(`INSERT INTO node_live (node_id, session, sample_at, rx_bps, tx_bps, users, live_json)
@@ -52,7 +54,7 @@ func newDNSRig(t *testing.T, mut func(*subs.Config)) *dnsRig {
 	}
 	d := m.st.DNS()
 	must(0, d.SetNodeOptions(m.ctx, "nod_1", []string{"dns_builtin_adblock", "dns_builtin_standard", "dns_builtin_family"}, "dns_builtin_adblock"))
-	must(0, d.SetNodeOptions(m.ctx, "nod_2", []string{"dns_builtin_yandex", "dns_builtin_standard"}, "dns_builtin_yandex"))
+	must(0, d.SetNodeOptions(m.ctx, "nod_2", []string{"dns_builtin_quad9", "dns_builtin_standard"}, "dns_builtin_quad9"))
 	h, cache := m.handler(func(c *subs.Config) {
 		c.MinInterval = 10 * time.Second // the cache the pick has to drop
 		if mut != nil {
@@ -140,8 +142,17 @@ func TestServersOnThePage(t *testing.T) {
 	if d["server_count"] != float64(2) {
 		t.Errorf("server_count = %v", d["server_count"])
 	}
-	// No node name, address, or sample rate as a JSON value, and no private rate fields.
-	for _, leak := range []string{de1Name, nl1Name, "de1.example.com", "nl1.example.com", "85000000"} {
+	// The node's address stands nowhere in the page data: a server has no host field, and neither address is in the answer.
+	for _, srv := range []map[string]any{de, nl} {
+		if _, has := srv["host"]; has {
+			t.Errorf("a server of the page has a host: %v", srv)
+		}
+	}
+	if n := strings.Count(raw, "de1.example.com") + strings.Count(raw, "nl1.example.com"); n != 0 {
+		t.Errorf("the page data holds the addresses %d times, want 0", n)
+	}
+	// No node name, operator notes, address, or sample rate as a JSON value, and no private rate fields.
+	for _, leak := range []string{de1Name, nl1Name, nodeNotes, "de1.example.com", "nl1.example.com", "85000000"} {
 		if jsonHasExactScalar(d, leak) {
 			t.Errorf("the page data holds the value %q", leak)
 		}
@@ -161,7 +172,7 @@ func TestServersOnThePage(t *testing.T) {
 		strings.Join(strs(dd["options"]), ",") != "dns_builtin_adblock,dns_builtin_standard,dns_builtin_family" {
 		t.Errorf("de1 dns = %v", dd)
 	}
-	if nd := obj(nl["dns"]); nd["effective"] != "dns_builtin_yandex" || len(arr(nd["options"])) != 2 {
+	if nd := obj(nl["dns"]); nd["effective"] != "dns_builtin_quad9" || len(arr(nd["options"])) != 2 {
 		t.Errorf("nl1 dns = %v", nd)
 	}
 	dns := obj(d["dns"])
@@ -175,7 +186,7 @@ func TestServersOnThePage(t *testing.T) {
 		byID[obj(p)["id"].(string)] = obj(p)
 	}
 	if len(byID) != 5 || byID["dns_builtin_adblock"]["name"] != "AdGuard: no ads" || byID["dns_builtin_adblock"]["description"] != "AdGuard DNS: no ads, no trackers" ||
-		byID["dns_builtin_adblock"]["category"] != "no_ads" || byID["dns_builtin_family"]["category"] != "family" || byID["dns_builtin_yandex"]["category"] != "regional" ||
+		byID["dns_builtin_adblock"]["category"] != "no_ads" || byID["dns_builtin_family"]["category"] != "family" || byID["dns_builtin_quad9"]["category"] != "security" ||
 		byID["dns_builtin_standard"]["category"] != "regular" || byID["dns_builtin_ru_split"]["name"] != "Russia: .ru direct" {
 		t.Errorf("dns_presets = %v", d["dns_presets"])
 	}
@@ -235,6 +246,54 @@ func jsonHasField(v any, want string) bool {
 		}
 	}
 	return false
+}
+
+// A node added by its IP: the IP stands nowhere on the page (nor the node's name or notes).
+func TestServerByIPIsNotOnThePage(t *testing.T) {
+	r := newDNSRig(t, nil)
+	if _, err := r.st.W.Exec(`UPDATE node SET address = '203.0.113.24' WHERE id = 'nod_2'`); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := r.newUser("alice", nil)
+	d, raw := r.page(tok, "Accept-Language", "en")
+	if _, has := serverByID(d, "nod_2")["host"]; has {
+		t.Errorf("a server of the page has a host: %v", serverByID(d, "nod_2"))
+	}
+	if m := regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`).FindString(raw); m != "" {
+		t.Errorf("the page data holds an IP address: %s", m)
+	}
+	for _, leak := range []string{de1Name, nl1Name, nodeNotes, "de1.example.com", "nl1.example.com"} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("the page data holds %q", leak)
+		}
+	}
+}
+
+// Whatever the language of the page, the whole page data holds no node address: no host field, no host, no IP (the rig's two nodes
+// have a host and an IP, de1.example.com and 203.0.113.24), and nothing of the node's own name or notes.
+func TestPageDataHasNoNodeAddressInAnyLanguage(t *testing.T) {
+	r := newDNSRig(t, nil)
+	if _, err := r.st.W.Exec(`UPDATE node SET address = '203.0.113.24' WHERE id = 'nod_2'`); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := r.newUser("alice", nil)
+	for _, lang := range instance.Languages {
+		d, raw := r.page(tok, "Accept-Language", lang)
+		if len(arr(d["servers"])) != 2 {
+			t.Fatalf("%s: servers = %v", lang, d["servers"])
+		}
+		if jsonHasField(d, "host") || jsonHasField(d, "address") || jsonHasField(d, "ip") {
+			t.Errorf("%s: the page data has a host, address or ip field", lang)
+		}
+		for _, leak := range []string{"de1.example.com", "203.0.113.24", de1Name, nl1Name, nodeNotes} {
+			if strings.Contains(raw, leak) {
+				t.Errorf("%s: the page data holds %q", lang, leak)
+			}
+		}
+		if m := regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`).FindString(raw); m != "" {
+			t.Errorf("%s: the page data holds an IP address: %s", lang, m)
+		}
+	}
 }
 
 // A server that no node offers anything on has no DNS row; with nothing offered anywhere there is nothing to name.
@@ -370,14 +429,14 @@ func TestPickingADNS(t *testing.T) {
 
 	// A Mihomo client fetched the profile a moment ago: the cached view must not hide the pick from its next refresh.
 	before := awgProxyDNS(t, r.h, tok)
-	if before["de1.example.com"] != adblockPair || before["nl1.example.com"] != "77.88.8.8, 77.88.8.1" {
+	if before["de1.example.com"] != adblockPair || before["nl1.example.com"] != "9.9.9.9, 149.112.112.112" {
 		t.Fatalf("node defaults in the Mihomo profile: %v", before)
 	}
 	mihomoBefore := parseYAML(t, fetch(r.h, "/"+tok, mihomoUA).Body.Bytes())
 
 	add := decodeAnswer(t, c.post("/devices", r.addBody("phone")))
 	dev := add.Device["id"].(string)
-	if got := lineValue(add.Configs[0]["conf"].(string), "DNS"); got != adblockPair && got != "77.88.8.8, 77.88.8.1" {
+	if got := lineValue(add.Configs[0]["conf"].(string), "DNS"); got != adblockPair && got != "9.9.9.9, 149.112.112.112" {
 		t.Errorf("a new key carries the DNS of its node: %q", got)
 	}
 	time.Sleep(5 * time.Millisecond) // a pick and a fetch are told apart by the millisecond
@@ -392,8 +451,9 @@ func TestPickingADNS(t *testing.T) {
 		strings.Join(strs(dd["keys_to_refresh"]), ",") != dev || len(ans.StaleDevices) != 1 || ans.StaleDevices[0] != dev {
 		t.Errorf("answer = %+v", ans)
 	}
-	if strings.Contains(rec.Body.String(), de1Name) || strings.Contains(rec.Body.String(), "de1.example.com") {
-		t.Errorf("the answer carries a node name: %s", rec.Body.String())
+	// The answer holds no node name and no address.
+	if body := rec.Body.String(); strings.Contains(body, de1Name) || strings.Contains(body, "de1.example.com") || strings.Contains(body, `"host"`) {
+		t.Errorf("the answer carries a node name or an address: %s", body)
 	}
 
 	// The page lists the key as stale because of the DNS, and the server as having a key to refresh.
@@ -417,7 +477,7 @@ func TestPickingADNS(t *testing.T) {
 		t.Errorf("device after the fetch: %v", got.Device)
 	}
 	for _, cfg := range got.Configs {
-		want := map[string]string{"nod_1": familyPair, "nod_2": "77.88.8.8, 77.88.8.1"}[cfg["node_id"].(string)]
+		want := map[string]string{"nod_1": familyPair, "nod_2": "9.9.9.9, 149.112.112.112"}[cfg["node_id"].(string)]
 		if lineValue(cfg["conf"].(string), "DNS") != want {
 			t.Errorf("%v: DNS = %q, want %q", cfg["node_id"], lineValue(cfg["conf"].(string), "DNS"), want)
 		}
@@ -498,7 +558,7 @@ func TestPickingADNSRefusals(t *testing.T) {
 	want("a server that is not theirs", c.post("/dns", pickBody("nod_nope", "dns_builtin_standard")), 404, "not_found")
 	want("a preset the node does not offer", c.post("/dns", pickBody("nod_1", "dns_builtin_quad9")), 409, "not_allowed")
 	want("a preset that does not exist", c.post("/dns", pickBody("nod_1", "dns_nope")), 409, "not_allowed")
-	want("a preset of another node", c.post("/dns", pickBody("nod_1", "dns_builtin_yandex")), 409, "not_allowed")
+	want("a preset of another node", c.post("/dns", pickBody("nod_1", "dns_builtin_quad9")), 409, "not_allowed")
 	must(0, r.st.DNS().SetNodeOptions(r.ctx, "nod_2", nil, ""))
 	want("a node that offers nothing", c.post("/dns", pickBody("nod_2", "dns_builtin_standard")), 409, "not_allowed")
 	only := call{r.h, t, func() string {
@@ -549,7 +609,7 @@ func (r *dnsRig) countRows(q string, args ...any) int {
 // The same start as the device calls, in the same order: the page password, then the token (unknown = the decoy and a miss),
 // the cross-origin check, the switch, the status, the budget (shared with the devices), and only then the body.
 func TestPickingADNSSharesTheChainOfTheDeviceCalls(t *testing.T) {
-	// 1. A locked page locks the pick, for a token that exists and for one that does not (the same answer).
+	// 1. A locked page locks the pick of a token that exists; a token that does not is the decoy, as on every other route.
 	g := newGate(t, nil)
 	set := subsettings.Defaults()
 	set.UserPage.AllowDnsChoice = proto.Bool(true)
@@ -557,11 +617,11 @@ func TestPickingADNSSharesTheChainOfTheDeviceCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid, tok := g.newUser("alice", nil)
-	for name, token := range map[string]string{"a token": tok, "no such token": strings.Repeat("z", 43)} {
-		rec := call{g.h, t, token}.post("/dns", pickBody("nod_1", ""))
-		if rec.Code != 401 || decodeDNS(t, rec).Error != "locked" {
-			t.Errorf("%s without the cookie: %d %s", name, rec.Code, rec.Body.String())
-		}
+	if rec := (call{g.h, t, tok}).post("/dns", pickBody("nod_1", "")); rec.Code != 401 || decodeDNS(t, rec).Error != "locked" {
+		t.Errorf("a token without the cookie: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := (call{g.h, t, strings.Repeat("z", 43)}).post("/dns", pickBody("nod_1", "")); rec.Code != 404 {
+		t.Errorf("no such token without the cookie: %d %s", rec.Code, rec.Body.String())
 	}
 	cookie := cookieOf(t, g.unlock(t, tok, g.password(uid)))
 	if rec := (call{g.h, t, tok}).post("/dns", pickBody("nod_1", ""), "Cookie", ck(cookie)); rec.Code != 200 {
@@ -580,8 +640,8 @@ func TestPickingADNSSharesTheChainOfTheDeviceCalls(t *testing.T) {
 			t.Fatalf("unknown token %d: %d %q", i, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := (call{m.h, t, tok2}).post("/dns", pickBody("nod_1", "")); rec.Code != 404 || rec.Body.String() != decoyBody {
-		t.Errorf("blocked client, valid token: %d %q", rec.Code, rec.Body.String())
+	if rec := (call{m.h, t, tok2}).post("/dns", pickBody("nod_1", "")); rec.Code != 200 {
+		t.Errorf("blocked client, cold valid token: %d %q", rec.Code, rec.Body.String())
 	}
 
 	// 3. The budget of writes is one for the devices and the DNS: 3 an hour here. A refusal that comes before it costs

@@ -1,9 +1,19 @@
 ---
 title: Requirements
 description: What the panel server, the node servers and the build machine need, and what the agent changes on a node.
+meta:
+  Panel: "one Linux server"
+  Nodes: "one or more Linux servers"
+  Also: "a domain name"
 ---
 
+- **The panel server.** Linux on amd64 or arm64 with systemd, TCP 443 and 80 open. Nothing else to install: the panel is one static binary.
+- **The node servers.** Ubuntu 22.04 or newer, or Debian 12 or newer, a public IPv4 address and the `nft` command. No management port: the agent dials the panel.
+- **A domain.** A name whose A record points straight at the panel server, for example `panel.example.com`: no CDN, no proxy.
+
 Mistgate needs one Linux server for the panel, one or more Linux servers for the nodes and a domain name. The binaries come from a GitHub release, or you build them from source on a machine of your own.
+
+*One server*
 
 ## The panel server
 
@@ -13,13 +23,15 @@ Mistgate needs one Linux server for the panel, one or more Linux servers for the
 | Access | root to install. The running panel only needs to bind TCP 443 and 80 and to write its data directory. |
 | Domain | A host name whose A (and, if you have IPv6, AAAA) record points at the server, for example `panel.example.com`. |
 | Inbound ports | TCP 443: the decoy site, subscriptions, user pages, the admin (in the prefix and host modes) and the node agents. TCP 80 when the panel gets its certificate from Let's Encrypt. Nothing else, unless you choose a separate admin or agent listener. |
-| Outbound | Let's Encrypt over HTTPS when you use it. The ports of your servers on the nodes: the panel checks every server as a client (Hysteria2 over UDP, AmneziaWG over UDP). SSH (TCP 22 or the port you give) to a server you install as a node from the admin. GitHub over HTTPS (`api.github.com`, `github.com` and its download host) for releases: the panel looks for a new signed node bundle every 10 minutes and for a panel update every 10 minutes. Cloudflare over HTTPS when you register WARP accounts, switch on the Turnstile captcha or back up to R2. |
+| Outbound | Let's Encrypt over HTTPS when you use it. The ports of your servers on the nodes: the panel checks every server as a client (Hysteria2 over UDP, AmneziaWG over UDP). SSH (TCP 22 or the port you give) to a server you install as a node from the admin. GitHub over HTTPS (`api.github.com`, `github.com` and its download host) for releases: the panel looks for a new signed node bundle every 10 minutes and for a panel update every 10 minutes. Cloudflare over HTTPS when you register WARP accounts, switch on the Turnstile captcha or back up to R2. The photo sources of template decoy sites, only when you set a key in the "From a template" window: `api.pexels.com` and `images.pexels.com` (Pexels), or `pixabay.com` and `cdn.pixabay.com` (Pixabay). |
 | Storage | The data directory, `/var/lib/mistgate` by default: one SQLite database, the master key, the node bundle and a few small files. |
 | Other software | None. The panel is one static binary. Only its self-update calls systemd (`systemctl`, `systemd-run`). |
 
 > **Note:** the Cloudflare edition (a preview) needs no panel server; its own requirements, Workers Paid and a domain on Cloudflare DNS, are in [Install the Cloudflare edition](install-edge.md).
 
 > **Tip:** keep the panel on a server of its own. A node on the same host would compete with the panel for TCP 443 (Hysteria2 runs an HTTPS site there by default) and TCP 80.
+
+*One or more*
 
 ## Node servers
 
@@ -28,12 +40,26 @@ Mistgate needs one Linux server for the panel, one or more Linux servers for the
 | System | Linux with systemd: Ubuntu 22.04 or newer, or Debian 12 or newer. amd64 or arm64. |
 | Access | For the SSH installer: root over SSH, or an SSH user with non-interactive `sudo -n`, with a password login; the SSH port must be reachable from the panel's server. The installer runs system changes as root, needs at least 256 MB of memory on the server and a signed node bundle in the panel, and opens the SSH port, TCP 80, TCP 443 and UDP 443 in a UFW or firewalld that is already active. Manual `mistgate-node install` also runs as root; the agent runs as root with a narrowed set of capabilities. |
 | Address | A public IPv4 address. Clients connect to the node's address: a domain that points at the server, or the IP itself. |
-| nftables | The `nft` command (installed by default on Debian 12 and Ubuntu 22.04+). The agent drives its firewall rules through it. Port hopping needs `redirect` in the `inet` family, which kernels from 5.2 have. |
+| nftables | The `nft` command (the `nftables` package). Debian 12 and Ubuntu 22.04+ usually have it, but **cloud images of Debian 13 do not**. The SSH install checks for it and installs the package itself, as a separate step you see in the wizard; the manual `mistgate-node install` stops with exit status 3 and the command to run (`apt-get install -y nftables`); on a node that already runs, the node doctor's `nftables` check offers the same install as a fix. Without `nft` the agent runs, but its SSH guard, port hopping, WARP routing and UDP delivery check do not work. The agent drives its firewall rules through it. Port hopping needs `redirect` in the `inet` family, which kernels from 5.2 have. |
 | TUN device | `/dev/net/tun` for the userspace AmneziaWG backend and for WARP. On a container VPS (OpenVZ, LXC) enable TUN in the hoster's control panel. |
 | Clock | Synchronised with NTP. The agent reports a clock that differs from the panel's by more than 30 seconds, and the doctor's `time_sync` check looks at it too. |
 | Inbound ports | The UDP port of each Hysteria2 and AmneziaWG server on the node: Hysteria2 starts at 443, an AmneziaWG profile gets a random port between 10000 and 60000. The TCP port of each VLESS server (443 by default; not 80). The port-hopping range of a Hysteria2 profile when you turn it on (from 1024 up, at most 20000 ports). TCP 443 for the HTTPS site Hysteria2 shows to everyone who is not a client, and for Let's Encrypt. TCP 80 for Let's Encrypt when nothing else holds it. |
 | Outbound | TCP to the panel (usually 443). TCP to the REALITY target of each VLESS server (usually 443): the node connects to it for every visitor who is not a client. Let's Encrypt, DNS, and Cloudflare's WARP endpoints when the node uses WARP. HTTPS to `www.speedtest.net` and the nearest Ookla speed servers (port 8080), or, as fallbacks, `speed.cloudflare.com`, `proof.ovh.net` and `cachefly.net`, only while the owner measures the node's network capacity, and once for a new node: see [Nodes](../guide/nodes.md). |
 | No management port | The agent dials the panel. Nothing on the node has to accept connections from the panel. |
+
+**Will your server do?** Pick what you have:
+
+- **System**
+  - Ubuntu 22.04+: **The system fits.** Ubuntu 22.04 and newer usually have the `nft` command already.
+  - Debian 12: **The system fits.** Debian 12 usually has the `nft` command already.
+  - Debian 13: **It fits, but check nft.** Cloud images of Debian 13 come without the `nft` command. The SSH install adds the package itself; for a manual install run `apt-get install -y nftables`.
+  - Another: **Not supported.** It takes Ubuntu 22.04 or newer, or Debian 12 or newer, with systemd, on amd64 or arm64.
+- **Server type**
+  - An ordinary VPS: **No container limits.** The agent sets its sysctl values. The AmneziaWG kernel module can be built on request when Secure Boot is off.
+  - OpenVZ or LXC: **Enable TUN in the hoster's control panel.** The userspace AmneziaWG backend and WARP need it. The agent cannot set its sysctl values, and the AmneziaWG kernel module cannot be installed there.
+- **Address**
+  - A domain: **Hysteria2 can get a Let's Encrypt certificate.** It needs an A record that points at the node.
+  - An IP only: **Hysteria2 runs with a self-signed (pinned) certificate.** Let's Encrypt does not work without a domain. AmneziaWG needs no certificate.
 
 ![The ports of a node: inbound UDP for Hysteria2, its hop range and AmneziaWG, TCP 443 for the HTTPS site, TCP 80 for Let's Encrypt and rate-limited SSH; outbound the agent's connection to the panel, Let's Encrypt and DNS, WARP and the speed test; no management port](../diagrams/node-ports.svg)
 
@@ -44,15 +70,19 @@ Good to know:
 - **AmneziaWG kernel module.** Optional. By default AmneziaWG runs in userspace and needs no module. On request, the agent (or `mistgate-node awg prepare-kernel`) builds the module on Ubuntu from the Amnezia PPA and on Debian from source. That needs apt, systemd, no container and no Secure Boot.
 - **A clean host works best.** The doctor reports what can get in the way: other VPN panels and their containers, Xray, old WireGuard interfaces, nftables NAT rules that are not Mistgate's, and Docker's FORWARD drop policy (it breaks AmneziaWG forwarding).
 
+*A GitHub release*
+
 ## Release binaries
 
 Every [GitHub release](https://github.com/Mistgate/mistgate/releases/latest) carries static Linux binaries of both programs for amd64 and arm64 (`mistgate-linux-amd64`, `mistgate-linux-arm64`, `mistgate-node-linux-amd64`, `mistgate-node-linux-arm64`), with `SHA256SUMS`, and the signed manifests the panel and the nodes update from. The binaries carry the project's release key, so a panel installed from them fetches signed node bundles from GitHub and, on a systemd installation, can update itself (see [Updates](../operations/updates.md)). No build machine is needed then.
+
+*Another way*
 
 ## Building from source
 
 | Tool | Version |
 |:--|:--|
-| Go | 1.27. `go.mod` names the toolchain (`go1.27.1`); with `GOTOOLCHAIN=auto` (the default) an older Go downloads it. |
+| Go | 1.27. `go.mod` names the toolchain (`go1.27.4`); with `GOTOOLCHAIN=auto` (the default) an older Go downloads it. |
 | Node.js | 22 (what CI builds with) or newer: the admin SPA is built and embedded into the panel binary. |
 | pnpm | 10: `web/package.json` pins `pnpm@10.33.2`, which Corepack uses when it is on. |
 | make and a POSIX shell | On Windows, Git Bash or WSL. |
@@ -69,6 +99,8 @@ make build
 
 > **Warning:** binaries you build update themselves only when they were built with your own release key (`RELEASE_KEY=<public key> make build`), and then only from bundles you sign. A node installed from a build without a key has to be updated by hand once. If you plan to use signed updates, make the key before the first build: see [Releases and signing](../operations/releases.md).
 
+*Names and trust*
+
 ## DNS and certificates
 
 - **Panel.** Point the panel's host name straight at the server, without a CDN or proxy in front of it. Node agents pin the panel's own CA and Let's Encrypt validates on the server itself; neither works through a proxy that terminates TLS.
@@ -76,6 +108,8 @@ make build
 - **Secret admin host.** If the admin lives on a secret host name, that name needs its own DNS record and must be covered by a certificate. A Let's Encrypt certificate publishes its names in public Certificate Transparency logs; a wildcard certificate of your own keeps the secret name out of them.
 - **Agent endpoint.** It needs no DNS record and no public certificate. Agents reach it at the panel's address with a secret TLS name (a random label under the panel's domain), and the panel answers that name with a certificate from its own CA.
 - **Nodes.** A Hysteria2 server with a Let's Encrypt certificate needs a domain whose A record points at the node: the node's address, or the profile's Domain (SNI). A node known only by its IP uses the self-signed (pinned) certificate instead. AmneziaWG needs no certificate.
+
+*What will appear on the server*
 
 ## What the agent changes on a node
 
@@ -117,3 +151,9 @@ The agent changes only what is listed here, and only its own objects: it never e
 | Other | `ProtectHome`, `PrivateTmp`, `SystemCallFilter=@system-service`, `UMask=0077` and the rest of the usual systemd sandboxing |
 
 What retiring a node removes, and how to clean a host by hand, is under "Remove a node" in [Add a node](add-node.md).
+
+Where to go next:
+
+- [Install the panel](install-panel.md): in one command or by hand, and the first sign-in.
+- [Install a node over SSH](ssh-install.md): the panel installs the agent itself.
+- [Add a node](add-node.md): the manual install, and what removes a node from the fleet.

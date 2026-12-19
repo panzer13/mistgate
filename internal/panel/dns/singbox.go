@@ -19,7 +19,7 @@ import (
 //     first endpoint of the rule, queried directly (no detour). Only with SplitDirect on.
 //   - a DoH/DoT resolver is written as its IPv4 address plus tls.server_name (the host name), so that it needs no
 //     lookup of its own. The assembler also needs "local" (the system resolver) for route.default_domain_resolver.
-//   - a country list of a split rule (geo.go) is two remote binary rule sets (route.rule_set), a DNS rule {rule_set: the
+//   - a country list of a split rule (geo.go; a category alone has the geosite set only) is two remote binary rule sets (route.rule_set), a DNS rule {rule_set: the
 //     geosite one} to the split resolver and a route rule {rule_set: both} to direct. No download_detour: sing-box 1.14
 //     deprecates it, and without it the implicit client downloads through the default outbound (route.final, the selector),
 //     that is through the tunnel. The geoip set decides only connections made to an address.
@@ -46,6 +46,11 @@ type SingboxDNS struct {
 	// BlockSets are the tags of the ad list's rule set (Preset.BlockAds), whose first entry in RuleSets it is: the first DNS rule
 	// answers it NXDOMAIN and the route rule after ip_is_private rejects its connections.
 	BlockSets []string
+	// BlockDomains are the suffixes of Preset.BlockMax: a DNS rule (NXDOMAIN) and a route rule (reject) each, ahead of the rule sets.
+	BlockDomains []string
+	// Torrent rules (Preset.TorrentDirect): program names, Android packages and the tracker rule set, each a route rule to the direct outbound
+	// (with the protocol bittorrent), after the blocks and before the split. The tracker set is also in RuleSets.
+	TorrentProcesses, TorrentPackages, TorrentSets []string
 	// Notes (English) say what of the preset a sing-box profile cannot carry.
 	Notes []string
 }
@@ -104,11 +109,19 @@ func (p Preset) SingboxDNS(group string) (SingboxDNS, error) {
 	if n := len(main) - 1; n > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("%d fallback resolver(s) dropped: sing-box takes one main resolver", n))
 	}
+	if p.BlockMax {
+		out.BlockDomains = maxDomains
+		out.Section.Rules = append(out.Section.Rules, SingboxDNSRule{DomainSuffix: maxDomains, Action: "predefined", Rcode: "NXDOMAIN"})
+	}
 	if p.BlockAds {
 		// predefined NXDOMAIN, not reject: sing-box turns a DNS reject into drop after 50 hits in 30 s, and the pages then wait out the timeout.
 		out.RuleSets = append(out.RuleSets, SingboxRuleSet{Type: "remote", Tag: adsTag, Format: "binary", URL: fmt.Sprintf(singboxGeositeURL, adsSite)})
 		out.BlockSets = []string{adsTag}
 		out.Section.Rules = append(out.Section.Rules, SingboxDNSRule{RuleSet: out.BlockSets, Action: "predefined", Rcode: "NXDOMAIN"})
+	}
+	if p.TorrentDirect {
+		out.RuleSets = append(out.RuleSets, SingboxRuleSet{Type: "remote", Tag: torrentTag, Format: "binary", URL: fmt.Sprintf(singboxGeositeURL, TorrentSite)})
+		out.TorrentProcesses, out.TorrentPackages, out.TorrentSets = torrentProcesses, torrentPackages, []string{torrentTag}
 	}
 	splits := 0
 	for _, sp := range split {
@@ -127,11 +140,15 @@ func (p Preset) SingboxDNS(group string) (SingboxDNS, error) {
 			out.Direct = append(out.Direct, sp.Suffixes...)
 		}
 		for _, code := range sp.Geo {
-			site, ip := geositeTag(code), geoipTag(code)
-			out.RuleSets = append(out.RuleSets,
-				SingboxRuleSet{Type: "remote", Tag: site, Format: "binary", URL: fmt.Sprintf(singboxGeositeURL, geoLists[code].Site)},
-				SingboxRuleSet{Type: "remote", Tag: ip, Format: "binary", URL: fmt.Sprintf(singboxGeoipURL, geoLists[code].IP)})
-			out.DirectSets = append(out.DirectSets, site, ip)
+			l, _ := geoListOf(code)
+			site := geositeTag(code)
+			out.RuleSets = append(out.RuleSets, SingboxRuleSet{Type: "remote", Tag: site, Format: "binary", URL: fmt.Sprintf(singboxGeositeURL, l.Site)})
+			out.DirectSets = append(out.DirectSets, site)
+			if l.IP != "" {
+				ip := geoipTag(code)
+				out.RuleSets = append(out.RuleSets, SingboxRuleSet{Type: "remote", Tag: ip, Format: "binary", URL: fmt.Sprintf(singboxGeoipURL, l.IP)})
+				out.DirectSets = append(out.DirectSets, ip)
+			}
 			out.Section.Rules = append(out.Section.Rules, SingboxDNSRule{RuleSet: []string{site}, Action: "route", Server: tag})
 		}
 	}
