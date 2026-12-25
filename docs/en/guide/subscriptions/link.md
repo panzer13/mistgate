@@ -22,7 +22,7 @@ https://sub.example.com/<secret prefix>/<token>
 ```
 
 - The base, up to and including the secret prefix, is set by `mistgate setup` on the panel server; **Settings** → **Domains** shows it (to the owner) as **Base of the subscription links**. Without it, no links are handed out. See [Install the panel](../../getting-started/install-panel.md).
-- The token is the person's own secret. **Subscription link** on the user card shows the link and its QR code; **New link** replaces it, and the old link stops working at once (the page password changes with it; to change the password alone, use **Change** in the password block, see [The page password](../user-page.md#the-page-password)).
+- The token is the person's own secret. **Subscription link** on the user card shows the link and its QR code; **New link** replaces it, and the old link stops working at once (the page password changes with it; to change the password alone, use **Change password** in the **…** menu of the password block, see [The page password](../user-page.md#the-page-password)).
 - A link nobody owns answers like any other unknown path of the site, so a link cannot be found by guessing.
 
 *Six answers*
@@ -75,13 +75,21 @@ When **Automatic server choice**, a card under the rules of **Who gets what**, i
 
 The Xray `Auto` config holds every server and sends traffic through a `leastPing` balancer fed by Xray's observatory: each new connection takes the server that answered fastest at the last check, the first server until the first check is in. Unlike Mihomo's `url-test`, it has no tolerance, so when two servers answer about as fast, new connections may move between them after a check.
 
-**Planned:** subscription mirrors.
+*Mirror address*
+
+## Subscription mirrors
+
+A mirror is a node that answers subscription requests instead of the panel when the panel’s address is blocked or the panel is down. Turn it on in advance: **Settings → Domains → Subscription mirrors**. A mirror needs a name of its own, such as `m1.example.net`, with a DNS record that points at the node. It answers on TCP port 443. There can be up to 8 mirrors.
+
+While the panel is reachable, the node passes the request on to it, and the answer is always fresh. When it is not, the node serves the last list the same device received, if it is no more than 14 days old. A new device gets a list only once the panel answers again. The subscription page needs a working panel too.
+
+Apps added by link do not switch to a mirror by themselves. Give the person a second link: it is on their page in the panel. Whoever controls the node’s server can read the subscriptions that pass through it and the password typed on the subscription page.
 
 *Profile and format*
 
 ## What works where
 
-A server that a format cannot carry is left out of that format without a word, as Gecko is already left out of the link list. The person's page is built from the link list and does not change. The **Subscription formats** line on each profile says the same ([Profiles](../profiles.md#subscription-formats-of-a-profile)).
+A server that a format cannot carry is left out of that format without a word, as Gecko is already left out of the link list. The person's page is built from the link list and does not change. The **Apps** block in a profile's settings says the same ([Profiles](../profiles.md#subscription-formats-of-a-profile)).
 
 | Profile | Link list | Mihomo YAML | Xray JSON | sing-box JSON |
 |:--|:--|:--|:--|:--|
@@ -98,6 +106,7 @@ A server that a format cannot carry is left out of that format without a word, a
 
 - sing-box has no XHTTP transport and cannot check a self-signed certificate by its fingerprint. Gecko is carried by Mihomo only.
 - AmneziaWG reaches an app only through Mihomo YAML or an AmneziaVPN key. The first can be turned off: [AmneziaWG in apps on the link](#amneziawg-in-apps-on-the-link).
+- Plain WireGuard is in no format: its file or QR code is issued on the person's card ([WireGuard](../wireguard.md)).
 - TrustTunnel is in no format: the official apps take a `tt://` link from the person's page ([TrustTunnel](../trusttunnel.md)).
 - MTProto is in no format. A `tg://proxy` line would be a broken server in every VPN app, so the Telegram links come only from the person's page and the admin ([MTProto](../mtproto.md)).
 - A WARP copy is the node's exit; nothing changes on the client, so it follows the profile it copies.
@@ -134,7 +143,7 @@ Turn it off when people use AmneziaWG in AmneziaVPN anyway: in a Mihomo app it o
 
 - each Mihomo app gets the subscription without the AmneziaWG servers at its next refresh;
 - at that refresh the AmneziaWG keys of that app are removed, and their addresses in the AmneziaWG network are freed. The confirmation **Take AmneziaWG out of the apps on the link?** says how many keys the apps hold now; when they hold none, the switch turns off at once;
-- AmneziaVPN keys, the person's page and the other formats do not change. The Mistgate app (not released publicly yet) is not one of the apps on the link here: it gets AmneziaWG on its own and keeps it whatever this switch says (its own switch is the row **Mistgate app** on the person's card), and its keys are not counted in the confirmation;
+- AmneziaVPN keys, the person's page and the other formats do not change. The Mistgate app is not one of the apps on the link here: it gets AmneziaWG on its own and keeps it whatever this switch says (its own switch is the row **Mistgate app** on the person's card), and its keys are not counted in the confirmation;
 - a person whose only servers are AmneziaWG gets the placeholder entry in a Mihomo app: see [When no server fits the app](apps.md#when-no-server-fits-the-app).
 
 Through a [relay](../relays.md#amneziawg-through-a-relay), a Mihomo app gets a twin of the AmneziaWG server (` · via RU`) with its own key, and the Mistgate app gets it at its next sync. The link lists still carry no AmneziaWG.
@@ -155,4 +164,4 @@ Turned back on, the apps get new keys at their next refresh. While it is off, **
 
 - [What the apps receive](apps.md): headers, server names and the device limit
 - [Templates and headers](templates.md): your own Mihomo profile and your own headers
-- [Profiles](../profiles.md#subscription-formats-of-a-profile): the Subscription formats line of each profile
+- [Profiles](../profiles.md#subscription-formats-of-a-profile): where the panel shows it for each profile

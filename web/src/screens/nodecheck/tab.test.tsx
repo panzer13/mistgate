@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   getLatencyMap: vi.fn(),
   getNodeSpeed: vi.fn(),
   runNodeCheck: vi.fn(),
+  getCheckSources: vi.fn(),
   listAlerts: vi.fn(),
   dismissAlert: vi.fn(),
   updateNode: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("@/lib/api", () => ({
     getLatencyMap: (...a: unknown[]) => api.getLatencyMap(...a),
     getNodeSpeed: (...a: unknown[]) => api.getNodeSpeed(...a),
     runNodeCheck: (...a: unknown[]) => api.runNodeCheck(...a),
+    getCheckSources: (...a: unknown[]) => api.getCheckSources(...a),
   },
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -64,6 +66,7 @@ beforeEach(() => {
   api.getIpRegion.mockImplementation(unimplemented);
   api.getNodeSpeed.mockImplementation(unimplemented);
   api.getSiteAccess.mockImplementation(unimplemented);
+  api.getCheckSources.mockImplementation(unimplemented);
   api.getTspuMatrix.mockResolvedValue(matrix());
   api.getLatencyMap.mockResolvedValue(latency());
   api.runNodeCheck.mockResolvedValue({ state: "queued", error: "", retryAfterS: 0 });
@@ -72,7 +75,7 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   root = host = null;
-  for (const m of [api.getIpRegion, api.getSiteAccess, api.getTspuMatrix, api.getLatencyMap, api.getNodeSpeed, api.runNodeCheck, api.navigate, api.listAlerts, api.dismissAlert, api.updateNode]) m.mockReset();
+  for (const m of [api.getCheckSources, api.getIpRegion, api.getSiteAccess, api.getTspuMatrix, api.getLatencyMap, api.getNodeSpeed, api.runNodeCheck, api.navigate, api.listAlerts, api.dismissAlert, api.updateNode]) m.mockReset();
   api.search = {};
 });
 
@@ -328,13 +331,47 @@ describe("the country of the address", () => {
     expect(groupOf("The services themselves").textContent).toContain("not parsed");
   });
 
-  it("a source the owner switched off says so, not 'no data'", async () => {
+  it("a source the owner switched off is muted, out of the count and the bar, folded to '1 more switched off'", async () => {
     const list: Src[] = [...geoList, ["geojs", "", 0, "disabled", "online"]];
-    api.getIpRegion.mockResolvedValue(region({ geo: vote(list, "DE") }));
+    // the panel leaves a switched-off source out of k of n (total) itself
+    api.getIpRegion.mockResolvedValue(region({ geo: { ...vote(list, "DE"), total: 6 } }));
     await mount({ search: { ck: "country" } });
-    const r = groupOf("Address databases").querySelector("[data-source=geojs]");
-    expect(r?.textContent).toContain("switched off");
+    const geo = groupOf("Address databases");
+    expect(geo.textContent).toContain("4 of 6 answered");
+    expect(geo.querySelector("[data-source=geojs]")).toBeNull();
+    expect(geo.querySelectorAll(".ck-votes i")).toHaveLength(6);
+    expect(geo.querySelector(".ck-offl")?.textContent).toBe("1 more switched off in Integrations");
+    expect(geo.querySelector(".ck-offl a")?.getAttribute("data-search")).toBe(JSON.stringify({ tab: "src" }));
+    await click(button("Show all 6"));
+    const r = geo.querySelector("[data-source=geojs]");
+    expect(r?.className).toContain("off");
+    expect(r?.textContent).toContain("switched off in Integrations");
     expect(r?.textContent).not.toContain("no data");
+  });
+
+  it("credits IP2Location.io only while its answer is on the page", async () => {
+    api.getIpRegion.mockResolvedValue(region({ geo: vote([...geoList, ["ip2location_io", "NL", 280, "ok", "online"]], "DE") }));
+    await mount({ search: { ck: "country" } });
+    const credit = () => [...document.querySelectorAll(".ck-foot a")].find((a) => a.textContent === "IP geolocation");
+    expect(credit()?.getAttribute("href")).toBe("https://www.ip2location.io");
+    expect(document.querySelector(".ck-foot")?.textContent).toContain("IP geolocation by IP2Location.io");
+    act(() => root?.unmount());
+    host?.remove();
+    api.getIpRegion.mockResolvedValue(region({ geo: vote([...geoList, ["ip2location_io", "", 0, "disabled", "online"]], "DE") }));
+    await mount({ search: { ck: "country" } });
+    expect(credit()).toBeUndefined();
+  });
+
+  it("Cloudflare switched off: the check says so, leads to Integrations and has no Check button", async () => {
+    const off = { ...region(), results: [4, 6].map((family) => ({ head: head("ip_region", "sources_off", { family }), egressIsNodeAddress: false, flags: [] })) };
+    api.getIpRegion.mockResolvedValue(off);
+    api.getCheckSources.mockResolvedValue({ sources: [{ id: "cloudflare", check: "ip_region", group: "geo_db", host: "www.cloudflare.com", enabled: false, optIn: false, v6: true, plain: false, canary: true }] });
+    await mount({ search: { ck: "country" } });
+    expect(text()).toContain("The country check is off: Cloudflare is switched off in Integrations");
+    const open = [...document.querySelectorAll(".ck-card a")].find((a) => a.textContent === "Open Integrations");
+    expect(open?.getAttribute("data-search")).toBe(JSON.stringify({ tab: "src" }));
+    expect(document.querySelector(".ck-card")?.querySelector("button")).toBeNull();
+    expect(document.querySelector(".ck-tl[aria-pressed=true]")?.textContent).toContain("Off");
   });
 
   it("shows every source on request, the offline ones marked as on the panel", async () => {
@@ -385,6 +422,40 @@ describe("the country of the address", () => {
     expect(api.updateNode).toHaveBeenCalledWith({ nodeId: "nod_de1", countryCode: "NL" });
   });
 
+  it("asks the owner before a node with the resolver on moves to Russia, and sends the change again with the yes", async () => {
+    api.getIpRegion.mockResolvedValue(region({ geo: { consensus: "RU" } }));
+    api.updateNode.mockRejectedValueOnce(new ConnectError("node_resolver_country_unconfirmed", Code.FailedPrecondition));
+    await mount({ search: { ck: "country" } });
+    await click(button("Change the node's country"));
+    for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    expect(document.querySelector("[role=dialog]:not([aria-modal=false])")?.textContent).toContain("Change the country of de1 to Russia?");
+    await click(button("Change"));
+    for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    expect(api.updateNode).toHaveBeenLastCalledWith({ nodeId: "nod_de1", countryCode: "RU", nodeResolverCountryConfirmed: true });
+    expect(text()).toContain("Undo");
+  });
+
+  it("asks it too when a change away from Russia is undone, though the databases agree by then and the note is gone", async () => {
+    await mount({ node: { name: "msk1", countryCode: "RU" }, search: { ck: "country" } });
+    api.getIpRegion.mockResolvedValue(region({ geo: { matchDeclared: "match" } }));
+    await click(button("Change the node's country"));
+    await act(async () => vi.waitFor(() => expect(button("Change the node's country")).toBeUndefined()));
+    api.updateNode.mockRejectedValueOnce(new ConnectError("node_resolver_country_unconfirmed", Code.FailedPrecondition));
+    await click(button("Undo"));
+    await act(async () => vi.waitFor(() => expect(document.querySelector("[role=dialog]:not([aria-modal=false])")?.textContent).toContain("Change the country of msk1 to Russia?")));
+    expect(api.updateNode).toHaveBeenLastCalledWith({ nodeId: "nod_de1", countryCode: "RU" });
+  });
+
+  it("a helper cannot confirm that move: a note says it is the owner's", async () => {
+    api.getIpRegion.mockResolvedValue(region({ geo: { consensus: "RU" } }));
+    api.updateNode.mockRejectedValue(new ConnectError("node_resolver_country_unconfirmed", Code.FailedPrecondition));
+    await mount({ role: Role.HELPER, search: { ck: "country" } });
+    await click(button("Change the node's country"));
+    for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    expect(text()).toContain("only the owner can change its country to Russia");
+    expect(api.updateNode).toHaveBeenCalledTimes(1);
+  });
+
   it("has no buttons for an observer, and no note when the country is the declared one", async () => {
     await mount({ role: Role.READONLY, search: { ck: "country" } });
     expect(button("This is normal")).toBeUndefined();
@@ -405,6 +476,13 @@ describe("the country of the address", () => {
     expect(note.textContent).toContain("By IPv4 the node is Netherlands, by IPv6 it is Germany");
     expect(note.textContent).toContain("9 sources differ");
     expect(note.querySelector("a")?.getAttribute("data-search")).toBe('{"tab":"exit"}');
+  });
+
+  it("does not say 'No' to the block lists when the panel could not ask them all", async () => {
+    api.getIpRegion.mockResolvedValue(region({ reputation: { listsMatched: 0, listNames: [], listsUnknown: true } }));
+    await mount({ search: { ck: "country" } });
+    const lists = [...document.querySelectorAll(".ck-kv > div")].find((d) => d.querySelector("dt")?.textContent === "Blacklists");
+    expect(lists?.querySelector("dd")?.textContent).toBe("No data");
   });
 
   it("leaves out the reputation when the panel has none", async () => {
@@ -450,6 +528,15 @@ describe("UDP", () => {
     expect(text()).toContain("UDP from Russia cannot be checked reliably");
     expect(text()).toContain("0.4%");
     expect(text()).toContain("From msk1 to the port: loss");
+  });
+
+  it("names plain WireGuard, which is not AmneziaWG", async () => {
+    api.getTspuMatrix.mockResolvedValue({ ...matrix(), summary: [summary(), { ...summary(), port: 51820, proto: "udp", role: "wg" }] });
+    await mount({ search: { ck: "port" } });
+    expect(radio("UDP · WireGuard")).toBeDefined();
+    api.getTspuMatrix.mockResolvedValue({ ...matrix(), summary: [summary(), { ...summary(), port: 51820, proto: "udp", role: "awg" }] });
+    await mount({ search: { ck: "port" } });
+    expect(radio("UDP · AmneziaWG")).toBeDefined();
   });
 });
 

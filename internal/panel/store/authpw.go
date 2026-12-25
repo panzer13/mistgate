@@ -172,9 +172,9 @@ func (s *Store) AdminLogins(ctx context.Context) ([]AdminLogin, error) {
 
 // ResetPasswordLogin is the operator's way back in (mistgate auth reset-login), in one atomic batch: c becomes the
 // admin's password login (a new password and authenticator secret for its existing login, or a new login when create
-// is set), the lockouts named in clearLocks are lifted, every session of the admin ends, and the audit row is written.
+// is set), the lockouts named in clearLocks (and every one whose key starts with a clearLockPrefixes entry) are lifted, every session of the admin ends, and the audit row is written.
 // The last accepted authenticator step of an existing login never goes back. It returns how many sessions ended.
-func (s *Store) ResetPasswordLogin(ctx context.Context, c PasswordCred, create bool, clearLocks []string, now time.Time, audit AuditEntry) (int, error) {
+func (s *Store) ResetPasswordLogin(ctx context.Context, c PasswordCred, create bool, clearLocks, clearLockPrefixes []string, now time.Time, audit AuditEntry) (int, error) {
 	var condition string
 	var conditionArgs []any
 	var credential Stmt
@@ -193,6 +193,9 @@ func (s *Store) ResetPasswordLogin(ctx context.Context, c PasswordCred, create b
 	statements := []Stmt{guard(condition, conditionArgs...), credential}
 	for _, k := range clearLocks {
 		statements = append(statements, Stmt{Query: `DELETE FROM login_failure WHERE login = ?`, Args: []any{k}})
+	}
+	for _, p := range clearLockPrefixes {
+		statements = append(statements, Stmt{Query: `DELETE FROM login_failure WHERE substr(login, 1, length(?)) = ?`, Args: []any{p, p}})
 	}
 	sessionIndex := len(statements)
 	statements = append(statements, Stmt{Query: `DELETE FROM session WHERE admin_id = ?`, Args: []any{c.AdminID}})
@@ -274,8 +277,8 @@ func (s *Store) LoginFailures(ctx context.Context, login string, now time.Time, 
 }
 
 // RecordLoginFailure counts one failed sign-in for login. Reaching maxFailures failures within
-// window locks the login for lock. It also drops stale rows, so the table cannot grow
-// without bound from names an attacker makes up.
+// window locks the login for lock. At most once a minute it also drops stale rows, so the table cannot grow
+// without bound from names an attacker makes up, and a flood of attempts does not read all of it each time.
 func (s *Store) RecordLoginFailure(ctx context.Context, login string, now time.Time, maxFailures int, window, lock time.Duration) (LoginFailure, error) {
 	nowUnix := unix(now)
 	cutoff := now.Add(-window)
@@ -286,10 +289,8 @@ func (s *Store) RecordLoginFailure(ctx context.Context, login string, now time.T
 	expired := `(login_failure.locked_until <> 0 AND login_failure.locked_until <= ?)
 		OR (login_failure.locked_until = 0 AND login_failure.last_at < ?)`
 	count := `CASE WHEN ` + expired + ` THEN 1 ELSE login_failure.failures + 1 END`
-	results, err := s.batch(ctx,
-		Stmt{Query: `DELETE FROM login_failure WHERE last_at < ? AND locked_until < ?`,
-			Args: []any{unix(now.Add(-window)), nowUnix}},
-		Stmt{Query: `INSERT INTO login_failure (login, failures, locked_until, last_at)
+	stmts := []Stmt{
+		{Query: `INSERT INTO login_failure (login, failures, locked_until, last_at)
 			VALUES (?, 1, CASE WHEN 1 >= ? THEN ? ELSE 0 END, ?)
 			ON CONFLICT(login) DO UPDATE SET
 				failures = ` + count + `,
@@ -298,15 +299,21 @@ func (s *Store) RecordLoginFailure(ctx context.Context, login string, now time.T
 			RETURNING failures, locked_until, last_at`,
 			Args: []any{login, int64(maxFailures), unix(now.Add(lock)), nowUnix,
 				nowUnix, staleBefore, nowUnix, staleBefore, int64(maxFailures), unix(now.Add(lock))}, Returning: true},
-	)
+	}
+	// a clock that went back sweeps too
+	if swept := s.loginFailureSwept.Load(); (nowUnix < swept || nowUnix-swept >= 60) && s.loginFailureSwept.CompareAndSwap(swept, nowUnix) {
+		stmts = append(stmts, Stmt{Query: `DELETE FROM login_failure WHERE last_at < ? AND locked_until < ?`,
+			Args: []any{unix(now.Add(-window)), nowUnix}})
+	}
+	results, err := s.batch(ctx, stmts...)
 	if err != nil {
 		return LoginFailure{}, err
 	}
-	if len(results[1].Rows) != 1 {
+	if len(results[0].Rows) != 1 {
 		return LoginFailure{}, errors.New("store: login failure update returned no row")
 	}
-	failures, _ := results[1].Rows[0][0].(int64)
-	lockedUntil, _ := results[1].Rows[0][1].(int64)
+	failures, _ := results[0].Rows[0][0].(int64)
+	lockedUntil, _ := results[0].Rows[0][1].(int64)
 	f := LoginFailure{Failures: int(failures)}
 	if lockedUntil != 0 {
 		f.LockedUntil = fromUnix(lockedUntil)

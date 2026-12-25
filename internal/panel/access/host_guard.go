@@ -5,13 +5,14 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/plugin"
 )
 
 // The subscription host's 443 (design/adr/0018-panel-behind-nat.md): while a node is a host, a change of its inbounds that
 // would make the role unfit there (plugin.SubHostRoutes: a REALITY server showing someone else's site, a Hysteria2 site holding
 // TCP 443, a service that cannot share the port, one that asks for the subscription name) is refused, as the agent would refuse
-// to run the role.
+// to run the role. A subscription mirror keeps its 443 the same way.
 
 // subHostRoles is the role of a node, set by the subscription host (SetSubHostRoles).
 type subHostRoles = func(nodeID string) (plugin.SubHostRole, bool)
@@ -28,17 +29,53 @@ func (s *Service) hostRole(nodeID string) (plugin.SubHostRole, bool) {
 	return plugin.SubHostRole{}, false
 }
 
-// hostReservesRelayPort applies to a relay's entry listener, including a standalone reverse bridge site.
-func (s *Service) hostReservesRelayPort(nodeID, network string, port uint16) bool {
+// reservedRelayPort is the refusal code when the port belongs to the node's own role, a subscription host or a mirror, and ""
+// when it does not. It applies to a relay's entry listener, including a standalone reverse bridge site.
+func (s *Service) reservedRelayPort(ctx context.Context, nodeID, network string, port uint16) (string, error) {
 	if network != "tcp" || port != plugin.SubHostPort {
-		return false
+		return "", nil
 	}
-	_, ok := s.hostRole(nodeID)
-	return ok
+	n, err := s.st.Node(ctx, nodeID)
+	if err != nil {
+		return "", s.internal("get node", err)
+	}
+	return s.roleOn443(n), nil
 }
 
-func hostRelayRefusal(node string) error {
-	return coded(connect.CodeFailedPrecondition, "sub_host_relay_conflict", "node", node)
+// roleOn443 is reservedRelayPort for TCP 443 of a node that is read already.
+func (s *Service) roleOn443(n store.NodeRow) string {
+	if _, ok := s.hostRole(n.ID); ok {
+		return "sub_host_relay_conflict"
+	}
+	if n.SubMirrorName != "" {
+		return "sub_mirror_relay_conflict"
+	}
+	return ""
+}
+
+// nodeRoutes are the routes a subscription host or a mirror adds on TCP 443 beside the given inbounds, as the agent plans them: none
+// when the inbounds leave no place for the role.
+func (s *Service) nodeRoutes(n store.NodeRow) func([]plugin.InboundSpec) []plugin.TCPExtraRoute {
+	return func(specs []plugin.InboundSpec) []plugin.TCPExtraRoute {
+		var routes []plugin.TCPExtraRoute
+		if role, ok := s.hostRole(n.ID); ok {
+			routes, _ = plugin.SubHostRoutes(role, specs)
+		}
+		if n.SubMirrorName != "" {
+			mirror, _ := plugin.SubMirrorRoutesOn(plugin.SubHostPort, n.SubMirrorName, specs, routes)
+			routes = append(routes, mirror...)
+		}
+		return routes
+	}
+}
+
+// relayPortRefusal refuses the entry port of l that belongs to the node's own role.
+func (s *Service) relayPortRefusal(ctx context.Context, l store.RelayLink, port uint16) error {
+	code, err := s.reservedRelayPort(ctx, l.ViaNodeID, l.Network, port)
+	if err != nil || code == "" {
+		return err
+	}
+	return coded(connect.CodeFailedPrecondition, code, "node", l.ViaNodeName)
 }
 
 // enabledSpecs are the specs of the enabled inbounds among listens.
@@ -52,27 +89,82 @@ func enabledSpecs(listens []nodeListen, skip string) []plugin.InboundSpec {
 	return out
 }
 
-// hostRefusal refuses a change that leaves the node's inbounds after (the enabled ones) unfit for its subscription host role,
-// when the inbounds before it were not unfit for that same reason.
-func (s *Service) hostRefusal(nodeID, node string, before, after []plugin.InboundSpec) error {
-	role, ok := s.hostRole(nodeID)
-	if !ok {
+// hostRefusal refuses a change that leaves the inbounds of n after (the enabled ones) unfit for its role on TCP 443: a subscription
+// host when the inbounds before it were not unfit for that same reason, a mirror when it could be served before.
+func (s *Service) hostRefusal(n store.NodeRow, before, after []plugin.InboundSpec) error {
+	if role, ok := s.hostRole(n.ID); ok {
+		_, was := plugin.SubHostRoutes(role, before)
+		if _, now := plugin.SubHostRoutes(role, after); now != "" && now != was {
+			return coded(connect.CodeFailedPrecondition, "sub_host_inbound_unfit", "node", n.Name, "reason", now)
+		}
+	}
+	return mirrorRefusal(n, before, after)
+}
+
+func mirrorRefusal(n store.NodeRow, before, after []plugin.InboundSpec) error {
+	if mirrorUnfit(n, before) == "" {
+		if now := mirrorUnfit(n, after); now != "" {
+			return coded(connect.CodeFailedPrecondition, "sub_mirror_inbound_unfit", "node", n.Name, "reason", now)
+		}
+	}
+	return nil
+}
+
+// mirrorUnfit says why n cannot serve its mirror beside the given inbounds, as the agent decides it; "" when it can or is no mirror.
+func mirrorUnfit(n store.NodeRow, specs []plugin.InboundSpec) string {
+	if n.SubMirrorName == "" {
+		return ""
+	}
+	// Without the routes of the node's host role: no inbound changes the names it answers to.
+	_, why := plugin.SubMirrorRoutesOn(plugin.SubHostPort, n.SubMirrorName, specs, nil)
+	return why
+}
+
+// MirrorAddressRefusal refuses address as the new address of n when it would stop the node's mirror (fleet.Config.AddressRefusal): a server
+// with no name of its own answers to the node's address, and has none under an IP address.
+func (s *Service) MirrorAddressRefusal(ctx context.Context, n store.NodeRow, address string) error {
+	if n.SubMirrorName == "" {
 		return nil
 	}
-	_, now := plugin.SubHostRoutes(role, after)
-	if now == "" {
-		return nil
+	all, err := s.st.Access().InboundsFull(ctx, n.ID)
+	if err != nil {
+		return s.internal("inbounds", err)
 	}
-	if _, was := plugin.SubHostRoutes(role, before); was == now {
-		return nil
+	var before, after []plugin.InboundSpec
+	for _, f := range all {
+		if !f.Inbound.Enabled {
+			continue
+		}
+		merged, err := s.mergedSettings(f.Profile)
+		if err != nil {
+			return s.internal("open profile secrets", err)
+		}
+		// one that does not build is not run
+		if spec, err := s.buildSpec(f, merged); err == nil {
+			before = append(before, spec)
+		}
+		f.Node.Address = address
+		if spec, err := s.buildSpec(f, merged); err == nil {
+			after = append(after, spec)
+		}
 	}
-	return coded(connect.CodeFailedPrecondition, "sub_host_inbound_unfit", "node", node, "reason", now)
+	return mirrorRefusal(n, before, after)
+}
+
+// roleNode is the node when it has a role on TCP 443, a subscription host or a mirror.
+func (s *Service) roleNode(ctx context.Context, nodeID string) (store.NodeRow, bool, error) {
+	n, err := s.st.Node(ctx, nodeID)
+	if err != nil {
+		return n, false, s.internal("get node", err)
+	}
+	return n, s.roleOn443(n) != "", nil
 }
 
 // hostRefusalOf is hostRefusal for spec (new, changed, switched on or off) among the node's inbounds as they are stored.
-func (s *Service) hostRefusalOf(ctx context.Context, nodeID, node string, spec plugin.InboundSpec, enabled bool) error {
-	if _, ok := s.hostRole(nodeID); !ok {
-		return nil
+func (s *Service) hostRefusalOf(ctx context.Context, nodeID string, spec plugin.InboundSpec, enabled bool) error {
+	n, ok, err := s.roleNode(ctx, nodeID)
+	if err != nil || !ok {
+		return err
 	}
 	all, _, err := s.nodeInbounds(ctx, nodeID, "")
 	if err != nil {
@@ -82,21 +174,18 @@ func (s *Service) hostRefusalOf(ctx context.Context, nodeID, node string, spec p
 	if enabled {
 		after = append(after, spec)
 	}
-	return s.hostRefusal(nodeID, node, enabledSpecs(all, ""), after)
+	return s.hostRefusal(n, enabledSpecs(all, ""), after)
 }
 
 // hostRefusalOfDelete is hostRefusal for the removal of inbound id.
 func (s *Service) hostRefusalOfDelete(ctx context.Context, nodeID, id string) error {
-	if _, ok := s.hostRole(nodeID); !ok {
-		return nil
-	}
-	node, err := s.st.Access().Node(ctx, nodeID)
-	if err != nil {
-		return s.internal("get node", err)
+	n, ok, err := s.roleNode(ctx, nodeID)
+	if err != nil || !ok {
+		return err
 	}
 	all, _, err := s.nodeInbounds(ctx, nodeID, "")
 	if err != nil {
 		return err
 	}
-	return s.hostRefusal(nodeID, node.Name, enabledSpecs(all, ""), enabledSpecs(all, id))
+	return s.hostRefusal(n, enabledSpecs(all, ""), enabledSpecs(all, id))
 }

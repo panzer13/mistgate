@@ -481,8 +481,28 @@ func TestD1RecordedUpdateStepMethods(t *testing.T) {
 	if ok, err := st.SetStepAnswer(ctx, "nod_alice", "req_d1", `{"ok":false}`); err != nil || ok {
 		t.Fatalf("SetStepAnswer(duplicate) = %v, %v", ok, err)
 	}
-	if ok, err := st.SetRolloutStatus(ctx, ro.ID, []string{RolloutPaused}, RolloutCancelled, "", nil, now.Add(time.Minute)); err != nil || !ok {
+	if ok, err := st.CancelRollout(ctx, ro.ID, "cancelled", "cancel_wait", now.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("cancel rollout = %v, %v", ok, err)
+	}
+	waiting, err := st.Rollout(ctx, ro.ID)
+	if err != nil || waiting.Status != RolloutPaused || waiting.PauseKey != "cancel_wait" || !waiting.FinishedAt.IsZero() {
+		t.Fatalf("cancelled with a step on the node = %+v, %v", waiting, err)
+	}
+	if ok, err := st.FinishRollout(ctx, waiting, RolloutCancelled, now.Add(time.Minute)); err != nil || ok {
+		t.Fatalf("finish with a step on the node = %v, %v", ok, err)
+	}
+	if loaded, err = st.RolloutSteps(ctx, ro.ID); err != nil {
+		t.Fatal(err)
+	}
+	loaded[0].State = StepFailed
+	if err := st.SaveStep(ctx, &loaded[0]); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.FinishRollout(ctx, waiting, RolloutCancelled, now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("finish = %v, %v", ok, err)
+	}
+	if ok, err := st.CancelRollout(ctx, ro.ID, "cancelled", "cancel_wait", now.Add(time.Hour)); err != nil || ok {
+		t.Fatalf("cancel an ended rollout = %v, %v", ok, err)
 	}
 	if _, _, err := st.DownloadStep(ctx, "nod_alice"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("DownloadStep(inactive rollout) = %v, want ErrNotFound", err)
@@ -675,7 +695,7 @@ func TestD1FleetBatchSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := st.Enroll(ctx, []byte("d1-enroll-token"), []byte("d1-key"), now, func(nodeID string) (CertRow, error) {
+	result, err := st.Enroll(ctx, []byte("d1-enroll-token"), []byte("d1-key"), now, false, func(nodeID string) (CertRow, error) {
 		return CertRow{Serial: "serial-d1", NodeID: nodeID, CAID: "cas_d1", PEM: "certificate", NotBefore: now,
 			NotAfter: now.Add(24 * time.Hour), IssuedAt: now}, nil
 	})
@@ -844,6 +864,16 @@ func TestD1AnnouncementStorage(t *testing.T) {
 	announcementStoreProof(t, openD1Store(t))
 }
 
+func TestD1SubscriptionLarge(t *testing.T) {
+	subscriptionLargeProof(t, openD1Store(t))
+}
+
+func TestD1SubMirrorStorage(t *testing.T) {
+	subMirrorStoreProof(t, openD1Store(t))
+	subMirrorBatchProof(t, openD1Store(t))
+	subMirrorChosenProof(t, openD1Store(t))
+}
+
 func TestD1TCPChecksStorage(t *testing.T) {
 	tcpCheckStoreProof(t, openD1Store(t))
 }
@@ -976,6 +1006,24 @@ func TestD1NodeOrder(t *testing.T) {
 
 func TestD1ProfileOrder(t *testing.T) {
 	exerciseProfileOrder(t, openD1Store(t))
+}
+
+func TestD1GiveResolver(t *testing.T) {
+	exerciseGiveResolver(t, openD1Store(t))
+}
+
+func TestD1NodeResolverState(t *testing.T) {
+	st := openD1Store(t)
+	exerciseNodeResolverState(t, st)
+	// The list of node cards takes the reports with the live rows: one call, however many nodes.
+	var rows []NodeLiveRow
+	var err error
+	calls := countD1Queries(t, js.Global().Get("__d1"), "NodeLiveWithResolver", func() {
+		rows, err = st.NodeLive(context.Background(), time.Now(), "", true)
+	})
+	if err != nil || len(rows) != 3 || calls.queries != 1 {
+		t.Fatalf("NodeLive: %d rows in %d D1 calls, %v", len(rows), calls.queries, err)
+	}
 }
 
 func openD1Store(t *testing.T) *Store {
@@ -1170,7 +1218,7 @@ func TestD1RewrittenAuthStoreMethods(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess := Session{TokenHash: []byte("session-clears-failures"), AdminID: a.ID, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}
-		if err := st.CreatePasswordSession(ctx, sess, cred); err != nil {
+		if err := st.CreatePasswordSession(ctx, sess, cred, "owner", "code:owner"); err != nil {
 			t.Fatalf("create session and clear prior failures: %v", err)
 		}
 		if failure, err := st.LoginFailures(ctx, "owner", now, time.Hour); err != nil || failure.Failures != 0 {
@@ -1202,7 +1250,7 @@ func TestD1RewrittenAuthStoreMethods(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess := Session{TokenHash: []byte("locked-session"), AdminID: a.ID, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}
-		if err := st.CreatePasswordSession(ctx, sess, cred); !errors.Is(err, ErrNotFound) {
+		if err := st.CreatePasswordSession(ctx, sess, cred, "owner", "code:owner"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("CreatePasswordSession under lock: %v", err)
 		}
 	})
@@ -1210,8 +1258,13 @@ func TestD1RewrittenAuthStoreMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("ResetPasswordLogin", func(t *testing.T) {
+		for _, k := range []string{"pair:owner|203.0.113.1", "pair:owner|2001:db8::/64", "pair:owner2|203.0.113.1"} {
+			if _, err := st.RecordLoginFailure(ctx, k, now, 5, time.Hour, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
 		ended, err := st.ResetPasswordLogin(ctx, PasswordCred{AdminID: a.ID, Login: "owner", Hash: "hash-reset", TOTPSecret: []byte("sealed-new"), TOTPStep: 3}, false,
-			[]string{"owner"}, now.Add(time.Minute), AuditEntry{Actor: a.ID, Action: "reset_login", Result: "ok"})
+			[]string{"owner"}, []string{"pair:owner|"}, now.Add(time.Minute), AuditEntry{Actor: a.ID, Action: "reset_login", Result: "ok"})
 		if err != nil || ended != 1 {
 			t.Fatalf("update: ended=%d err=%v", ended, err)
 		}
@@ -1220,6 +1273,11 @@ func TestD1RewrittenAuthStoreMethods(t *testing.T) {
 		}
 		if failure, err := st.LoginFailures(ctx, "owner", now.Add(time.Minute), time.Hour); err != nil || failure.Failures != 0 {
 			t.Fatalf("lock clear: %+v %v", failure, err)
+		}
+		for k, want := range map[string]int{"pair:owner|203.0.113.1": 0, "pair:owner|2001:db8::/64": 0, "pair:owner2|203.0.113.1": 1} {
+			if failure, err := st.LoginFailures(ctx, k, now.Add(time.Minute), time.Hour); err != nil || failure.Failures != want {
+				t.Fatalf("prefix clear %s: %+v %v, want %d", k, failure, err, want)
+			}
 		}
 		if rows, err := st.ListAudit(ctx, "", 0, 10); err != nil || len(rows) != 1 || rows[0].Action != "reset_login" {
 			t.Fatalf("audit: %+v %v", rows, err)
@@ -1236,7 +1294,7 @@ func TestD1RewrittenAuthStoreMethods(t *testing.T) {
 	}
 	t.Run("ResetPasswordLoginCreate", func(t *testing.T) {
 		ended, err := st.ResetPasswordLogin(ctx, PasswordCred{AdminID: "adm_helper", Login: "helper", Hash: "helper-hash", TOTPSecret: []byte("helper-secret")}, true,
-			nil, now.Add(2*time.Minute), AuditEntry{Actor: "cli", Action: "reset_login", Result: "ok"})
+			nil, nil, now.Add(2*time.Minute), AuditEntry{Actor: "cli", Action: "reset_login", Result: "ok"})
 		if err != nil || ended != 0 {
 			t.Fatalf("create: ended=%d err=%v", ended, err)
 		}
@@ -1538,11 +1596,17 @@ func TestD1RewrittenAccessMethods(t *testing.T) {
 		if err := st.Access().UpdateUser(ctx, gone, gone, false, AccessGroupChange{}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("missing person = %v, want ErrNotFound", err)
 		}
-		if err := st.Access().SetUserExpiry(ctx, u.ID, time.Time{}, time.Unix(1_900_000_000, 0)); err != nil {
+		// an extension is one statement: the person with a term is moved, one without is left alone
+		if _, err := st.W.ExecContext(ctx, `UPDATE user SET expires_at = ? WHERE id = ?`, int64(1_900_000_000), u.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.Access().SetUserExpiry(ctx, u.ID, time.Time{}, time.Unix(1_900_000_001, 0)); !errors.Is(err, ErrAccessVersion) {
-			t.Fatalf("extension over an old term end = %v, want ErrAccessVersion", err)
+		createUser(t, st, "usr_update_forever", "Forever", "grp_update_user")
+		n, err := st.Access().ExtendUsers(ctx, []string{u.ID, "usr_update_forever"}, time.Unix(1_800_000_000, 0), 2)
+		if err != nil || n != 1 {
+			t.Fatalf("extend = %d, %v; want 1", n, err)
+		}
+		if got, err := st.Access().User(ctx, u.ID); err != nil || got.ExpiresAt.Unix() != 1_900_000_000+2*86400 {
+			t.Fatalf("term end = %v, %v", got.ExpiresAt, err)
 		}
 	})
 	t.Run("EnsureImplicitDeviceWithoutCredentials", func(t *testing.T) {
@@ -1742,7 +1806,7 @@ func TestD1RewrittenAccessMethods(t *testing.T) {
 		if list, err := st.Access().BlockedDevices(ctx, userID); err != nil || len(list) != 1 || list[0].ID != "dev_ll_b" || len(list[0].Fingerprint) != 6 {
 			t.Fatalf("BlockedDevices = %+v, %v", list, err)
 		}
-		if _, err := st.Access().UnblockDevice(ctx, "dev_ll_b"); err != nil {
+		if _, err := st.Access().UnblockDevice(ctx, "dev_ll_b", now); err != nil {
 			t.Fatal(err)
 		}
 		if r, err := st.Access().EnsureLinkDevice(ctx, AccessDevice{ID: "dev_ll_b2", UserID: userID, HWIDHash: hash("b")}, 2, now, issue("b2")); err != nil || r.Device.ID != "dev_ll_b2" {
@@ -2844,7 +2908,9 @@ func TestD1NodeShare(t *testing.T) {
 func TestD1RelayTargetChange(t *testing.T) { relayTargetChangeProof(t, openD1Store(t)) }
 
 func TestD1InboundTraffic(t *testing.T) { inboundTrafficProof(t, openD1Store(t)) }
-func TestD1InboundKey(t *testing.T)     { inboundKeyProof(t, openD1Store(t)) }
+
+func TestD1WireGuardTraffic(t *testing.T) { wireGuardTrafficProof(t, openD1Store(t)) }
+func TestD1InboundKey(t *testing.T)       { inboundKeyProof(t, openD1Store(t)) }
 
 func TestD1UserNoticeWeekCounts(t *testing.T) { userNoticeWeekProof(t, openD1Store(t)) }
 

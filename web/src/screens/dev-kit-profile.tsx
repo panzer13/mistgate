@@ -11,6 +11,7 @@ import { SubFormat } from "@/gen/mistgate/admin/v1/subscription_pb";
 import { BundleStatus } from "@/gen/mistgate/admin/v1/update_pb";
 import { isLang, setLang, useLang } from "@/i18n";
 import { awg as awgApi, profiles as profilesApi } from "@/lib/api";
+import { wgKeepalive } from "@/lib/awg";
 import { setEffectsEnabled } from "@/lib/effects";
 import { checksQuery } from "@/lib/health";
 import { awaitingQuery } from "@/lib/integrations";
@@ -21,7 +22,7 @@ import { noteServerVersion, setLoadedVersion } from "@/lib/stale";
 import { setTheme, useTheme } from "@/lib/theme";
 import { updatesQuery } from "@/lib/updates";
 import { Shot } from "@/screens/dev-kit-redesign";
-import { checksOf, connectionsOf, GROUPS, NODES, NOW, nid, nodeRows, PROFILES, PROTOCOLS, relaysOf, summaries, type Fleet } from "@/screens/dev-kit-profiles-data";
+import { checksOf, connectionsOf, GROUPS, engineOf, NODES, NOW, nid, nodeRows, profilesOf, PROTOCOLS, relaysOf, summaries, type Fleet, type Versions } from "@/screens/dev-kit-profiles-data";
 import { ProfilePage, type PageScene } from "@/screens/profiles/page";
 import { setAt, type Settings } from "@/screens/profiles/schema";
 import type { PageData } from "@/screens/profiles/page-types";
@@ -36,8 +37,8 @@ import { ShellLayout } from "./shell";
 // side-by-side with the board:
 //   /dev-kit?only=profile-page&state=<profile>.<tab>[.<variant>][&lang=en|ru|zh|fa|tr][&theme=light|dark][&role=owner|helper|readonly][&fx=1]
 // <profile>: hy1 (Hysteria2, one server did not start) | hy2 (through WARP) | hy3 (on no node) | vl1 (VLESS XHTTP) | vl2 (VLESS TCP, a check fails,
-// one server starts) | vl3 (behind a CDN, in no group) | aw1 (AmneziaWG 3.1) | aw2 (2.0, one node off) | tt1 (TrustTunnel) | tg1 (MTProto, on no node).
-// <tab>: settings | servers | people. <variant> is what a scene adds: dirty (changes typed) | panelold (the panel was updated, the page is old) | stale (saved elsewhere) | gone (deleted) |
+// one server starts) | vl3 (behind a CDN, in no group) | aw1 (AmneziaWG 3.1) | aw2 (2.0, one node off) | tt1 (TrustTunnel) | wg1 (plain WireGuard) | mi1 (Mist) | tg1 (MTProto, on no node).
+// <tab>: settings | servers | people. <variant> is what a scene adds: dirty (changes typed) | sent (saved: whom to give new WireGuard files) | net, conf (AmneziaWG and WireGuard: the network fold, its .conf box) | panelold (the panel was updated, the page is old) | stale (saved elsewhere) | gone (deleted) |
 // load | err | nf (the page's own load states) | the windows put, take, twin, del and what the tabs name (dev-kit-profile-tabs.tsx).
 // Made-up data of the board: de1 … spb1, the groups family and friends, documentation addresses.
 
@@ -45,6 +46,7 @@ const SCHEMAS: Record<string, string> = {
   hysteria2: fixture.hy2,
   vless: fixture.vless,
   trusttunnel: fixture.trusttunnel,
+  mist: JSON.stringify({ type: "object", properties: { port: { type: "integer", title: "Dedicated TCP port", "x-group": "basics", "x-order": 10, "x-critical": true }, sni: { type: "string", title: "Certificate name", "x-group": "basics", "x-order": 20, "x-critical": true } } }),
   awg: fixture.awg,
   mtproto: JSON.stringify({
     type: "object",
@@ -106,21 +108,26 @@ const SETTINGS: Record<string, string> = {
   hy3: JSON.stringify({ port: 2053, hop: { from: 0, to: 0 }, tls_mode: "self_signed", obfs: { type: "none", password: "" }, masquerade: { type: "decoy" }, up_mbps: 0, udp: true }),
   aw1: JSON.stringify(awgSettings("3.1")),
   aw2: JSON.stringify(awgSettings("2.0")),
+  // plain WireGuard, as the server fills it in: a block with every value neutral around the keepalive
+  wg1: JSON.stringify({ version: "wg", port: 51842, mtu: 1420, egress: "direct", subnet4: "10.66.8.0/22", subnet6: "fd66:66:0:2::/64", obfuscation: { ...Object.fromEntries(Object.entries(awgSettings("2.0").obfuscation).map(([k, v]) => [k, typeof v === "number" ? 0 : typeof v === "boolean" ? false : ""])), preset: "custom", h1: "1", h2: "2", h3: "3", h4: "4", persistent_keepalive: "25" } }),
+  mi1: JSON.stringify({ port: 9443, sni: "" }),
   tg1: JSON.stringify({ port: 8443, fake_tls: { kind: "own", domain: "" } }),
 };
 
 const kid = (id: string) => id.replace("prf_", "");
 
 /** The profile a scene shows, as the panel answers GetProfile for it. */
-export function pageDataOf(profileKey: string): PageData {
-  const spec = PROFILES.find((p) => kid(p.id) === profileKey) ?? PROFILES[0]!;
+export function pageDataOf(profileKey: string, versions: Versions = ""): PageData {
+  const specs = profilesOf(versions);
+  const spec = specs.find((p) => kid(p.id) === profileKey) ?? specs[0]!;
   const info = PROTOCOLS.find((p) => p.id === spec.protocol)!;
-  const sum = summaries().find((s) => s.id === spec.id)!;
+  const sum = summaries(versions).find((s) => s.id === spec.id)!;
   const inbounds = Object.entries(spec.sv).map(([node, st]) => ({
     id: `inb_${kid(spec.id)}_${node}`,
     profileId: spec.id,
     profileName: spec.name,
     protocol: spec.protocol,
+    awgVersion: spec.awgVersion ?? "",
     nodeId: nid(node),
     nodeName: node,
     port: spec.port,
@@ -128,13 +135,14 @@ export function pageDataOf(profileKey: string): PageData {
     state: st === "ok" ? InboundState.ACTIVE : st === "bad" ? InboundState.FAILED : st === "start" ? InboundState.PENDING : InboundState.DISABLED,
     lastError: st === "bad" ? (spec.err?.[node] ?? "") : "",
     certPinSha256: "",
-    certNotAfterUnix: spec.protocol === "hysteria2" || spec.protocol === "trusttunnel" ? NOW + 60 * 86400 : 0,
+    certNotAfterUnix: spec.protocol === "hysteria2" || spec.protocol === "trusttunnel" || spec.protocol === "mist" ? NOW + 60 * 86400 : 0,
     egress: spec.warp ? "warp" : "direct",
     portOverride: 0,
     tlsServerNameOverride: "",
     enabled: st !== "off",
     directInSubscriptions: true,
     cdn: false,
+    engine: engineOf(spec, node, versions),
   }));
   const settings = SETTINGS[profileKey] ?? (spec.protocol === "vless" ? JSON.stringify({ security: "reality", port: spec.port }) : spec.protocol === "trusttunnel" ? JSON.stringify({ port: 443 }) : "{}");
   return {
@@ -142,6 +150,7 @@ export function pageDataOf(profileKey: string): PageData {
     info: { ...info, settingsSchemaJson: SCHEMAS[spec.protocol] ?? "{}", defaultSettingsJson: settings } as never,
     inbounds: inbounds as never,
     initial: { name: spec.name, settingsJson: settings },
+    awg: { awgKeys: spec.keys ?? 0, awgKeyOwners: spec.keys ? 2 : 0, awgAddressesUsed: spec.keys ? 6 : 0, awgAddressesTotal: spec.keys ? 1021 : 0 },
   };
 }
 
@@ -153,23 +162,27 @@ export const partsOf = (state: string): Parts => {
 
 /** The scene's own part of the page: the tab, the window and the page's states. */
 export function sceneOf(state: string): PageScene {
-  const { tab, variant } = partsOf(state);
+  const { tab, variant, profile } = partsOf(state);
+  const wg = profile === "wg1";
   const dlg = (["put", "take", "twin", "del"] as const).find((d) => variant.split(".").includes(d));
   const v = variant.split(".");
-  const bumped = (b: Settings) => setAt(b, ["port"], 9443);
+  const bumped = (b: Settings) => setAt(b, ["port"], wg ? 51999 : 9443);
   return {
     tab,
     ...(dlg && { dlg }),
     ...(v.includes("stale") && { stale: true }),
     ...(v.includes("gone") && { gone: true }),
     ...(v.includes("saved") && { saved: true }),
-    ...((v.includes("dirty") || v.includes("impact")) && { seed: { settings: bumped, ...(v.includes("impact") && { impact: { criticalFields: ["/port"], inboundsRestarted: 2, usersOnline: 3, devicesNeedReissue: 0, affectedUserNames: ["alice", "bob", "carol"] } as never }) } }),
+    ...(v.includes("sent") && { saved: true, sent: ["alice", "bob"] }),
+    ...((v.includes("dirty") || v.includes("impact")) && { seed: { settings: bumped, ...(v.includes("impact") && { impact: { criticalFields: ["/port"], inboundsRestarted: 2, usersOnline: 3, devicesNeedReissue: wg ? 3 : 0, affectedUserNames: ["alice", "bob", "carol"], keyOwnerNames: wg ? ["alice", "bob"] : [] } as never }) } }),
     ...(v.includes("errors") && { seed: { settings: (b: Settings) => setAt(b, ["port"], 0), name: "" } }),
     variant,
   };
 }
 
-const fleetOf = (variant: string): Fleet => ({ out: variant.split(".").includes("out"), noChecks: variant.split(".").includes("nochecks") });
+/** The versions a scene is about: mix | upd | unk among its variants (dev-kit-profiles-data.ts). */
+export const versionsOf = (state: string): Versions => (["mix", "upd", "unk"] as const).find((x) => state.split(".").includes(x)) ?? "";
+const fleetOf = (variant: string): Fleet => ({ versions: versionsOf(variant), out: variant.split(".").includes("out"), noChecks: variant.split(".").includes("nochecks") });
 
 /** The panel's calls of the page's own load states (the scene is its own page, so patching the shared client is safe). */
 function fakeCalls(variant: string) {
@@ -183,6 +196,16 @@ function fakeCalls(variant: string) {
   const awgView = (json: string) => {
     const st = JSON.parse(json) as Record<string, unknown>;
     const ob = (st.obfuscation ?? {}) as Record<string, unknown>;
+    if (st.version === "wg") {
+      const bad = !/^\d+$/.test(String(ob.persistent_keepalive ?? "25"));
+      return {
+        errors: bad ? [{ pointer: "/obfuscation/persistent_keepalive", code: "not_in_wg", message: "", params: {} }] : errors,
+        warnings: bad ? [] : [{ pointer: "/version", code: "wg_visible", message: "", params: {} }],
+        clientPreview: `[Interface]\nPrivateKey = ••••\nAddress = 10.66.8.x/32,\n  fd66:66:0:2::x/128\nDNS = 1.1.1.1, 8.8.8.8\nMTU = ${String(st.mtu)}\n\n[Peer]\nPublicKey = ••••\nPresharedKey = ••••\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = de1.example.org:${String(st.port)}\nPersistentKeepalive = ${wgKeepalive(st)}`,
+        clientLabel: "WireGuard · .conf",
+        formats: [],
+      };
+    }
     const v31 = st.version !== "2.0";
     const ka = Number(String(ob.persistent_keepalive ?? "").split("-")[0]) || 0;
     const dnsOff = ob.preset === "dns" && Number(st.port) !== 53;
@@ -249,7 +272,7 @@ export function seeded(state: string, role: Role) {
   fakeCalls(variant);
   const c = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false, refetchOnWindowFocus: false, refetchInterval: false } } });
   c.setQueryData(meQuery.queryKey, { admin: { id: "adm_1", displayName: "owner", role }, version: "0.1.71", sourceUrl: "https://github.com/example/mistgate", sourceStars: 298, stepUpUntilUnix: 0 } as never);
-  c.setQueryData(nodesQuery.queryKey, { nodes: nodeRows(), expectedAgentVersion: "0.1.71" } as never);
+  c.setQueryData(nodesQuery.queryKey, { nodes: nodeRows(fleetOf(variant)), expectedAgentVersion: "0.1.71" } as never);
   c.setQueryData(overviewQuery().queryKey, { nodesTotal: NODES.length, nodes: nodeRows().map((n) => ({ id: n.id, name: n.name, countryCode: n.countryCode, location: n.location, status: NodeStatus.ONLINE, online: [], sparkBytes: [] })), alertsActive: 0, alertsCritical: 0 } as never);
   c.setQueryData(userCountQuery.queryKey, { counts: { all: 140, online: 31, devicesUsed: 0, devicesOnline: 0 } } as never);
   c.setQueryData(awaitingQuery.queryKey, { awaiting: 0 } as never);
@@ -258,7 +281,7 @@ export function seeded(state: string, role: Role) {
   c.setQueryData(protocolsQuery.queryKey, PROTOCOLS as never);
   c.setQueryData(groupsQuery.queryKey, GROUPS as never);
   c.setQueryData(checksQuery("").queryKey, checksOf(fleetOf(variant)) as never);
-  c.setQueryData(fleetConnectionsQuery.queryKey, connectionsOf() as never);
+  c.setQueryData(fleetConnectionsQuery.queryKey, connectionsOf(versionsOf(variant)) as never);
   c.setQueryData(relaysQuery("").queryKey, (role === Role.OWNER ? relaysOf() : []) as never);
   seedTabs(c, state, role);
   return c;
@@ -282,7 +305,7 @@ export function ProfileScenePage() {
       <ToastProvider>
         <AddNodeProvider>
           <ShellLayout current="profiles" fab={<ChatButton onClick={() => {}} running={false} unread={0} />}>
-            <ProfilePage data={tabsData(pageDataOf(partsOf(state).profile), state)} scene={sceneOf(state)} />
+            <ProfilePage data={tabsData(pageDataOf(partsOf(state).profile, versionsOf(state)), state)} scene={sceneOf(state)} />
           </ShellLayout>
         </AddNodeProvider>
       </ToastProvider>
@@ -311,6 +334,14 @@ export const frames: Frame[] = [
   { id: "profile-vl3", state: "vl3.settings", title: "In no group: the verdict says so", w: 1440, h: 1200 },
   { id: "profile-vl2", state: "vl2.settings", title: "VLESS TCP", w: 1440, h: 1400 },
   { id: "profile-aw1", state: "aw1.settings", title: "AmneziaWG 3.1: Основное, Маскировка и обход, Сеть; the remarks have their buttons, the score is a pill in the second card", w: 1440, h: 2000 },
+  { id: "profile-wg1", state: "wg1.settings.net", title: "Plain WireGuard: the bar over the tabs, no version and no look, the network fold open", w: 1440, h: 1300 },
+  { id: "profile-wg1-light", state: "wg1.settings.net", title: "The same on the light theme", w: 1440, h: 1300, params: "&theme=light" },
+  { id: "profile-wg1-phone", state: "wg1.settings.net", title: "The same on a phone, 390 wide", w: 390, h: 2300 },
+  { id: "profile-wg1-fa", state: "wg1.settings.net.conf", title: "Right to left (fa), the .conf box open", w: 1440, h: 1400, params: "&lang=fa" },
+  { id: "profile-wg1-impact", state: "wg1.settings.impact", title: "A new port: how many keys stop working, and whose", w: 1440, h: 1000 },
+  { id: "profile-wg1-sent", state: "wg1.settings.sent", title: "Saved: on whose cards the new files are", w: 1440, h: 1200 },
+  { id: "profile-wg1-gone", state: "wg1.settings.gone", title: "Deleted: its keys cannot be brought back", w: 1440, h: 700 },
+  { id: "profile-wg1-readonly", state: "wg1.settings", title: "An observer: the bar has no button", w: 1440, h: 1100, params: "&role=readonly" },
   { id: "profile-aw1-light", state: "aw1.settings", title: "AmneziaWG on the light theme", w: 1440, h: 2000, params: "&theme=light" },
   { id: "profile-aw1-phone", state: "aw1.settings", title: "AmneziaWG on a phone, 400 wide", w: 400, h: 3400 },
   { id: "profile-aw1-fa", state: "aw1.settings", title: "AmneziaWG right to left (fa)", w: 1440, h: 2000, params: "&lang=fa" },

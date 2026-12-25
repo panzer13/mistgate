@@ -130,6 +130,16 @@ func (s *Service) serveAssistant(w http.ResponseWriter, r *http.Request, next ht
 	}
 	p := principalOf(tok, ChannelMCP)
 	p.Assistant = true
+	if id.scheduled {
+		// unattended tasks run with the operator profile and never see node addresses, whatever the owner allows the assistant
+		p.AllowNodeAddresses = false
+	} else {
+		allow, err := s.st.AssistantNodeAddresses(r.Context())
+		if err != nil {
+			s.log.Warn("read assistant node address setting", "code", "assistant_node_addresses_read_failed", "err", err)
+		}
+		p.AllowNodeAddresses = err == nil && allow
+	}
 	id.adminName = current.DisplayName
 	p.Name = "Assistant of " + id.adminName
 	if id.adminName == "" {
@@ -141,6 +151,7 @@ func (s *Service) serveAssistant(w http.ResponseWriter, r *http.Request, next ht
 	admin := current
 	ctx := context.WithValue(r.Context(), adminKey{}, admin)
 	ctx = context.WithValue(ctx, principalKey{}, p)
+	ctx = s.withNodeNames(ctx, p)
 	ctx = context.WithValue(ctx, procedureKey{}, r.URL.Path)
 	ctx = store.WithAuditSource(ctx, store.AuditAssistant)
 	r = r.WithContext(ctx)
@@ -162,7 +173,7 @@ func (s *Service) serveAssistant(w http.ResponseWriter, r *http.Request, next ht
 		}
 		s.auditCall(ctx, p, r.URL.Path, status, ClientIPFrom(ctx), gateKey)
 	}()
-	next.ServeHTTP(sw, r)
+	serveFiltered(ctx, sw, r, next, r.URL.Path)
 }
 
 // AssistantProfile is the token profile the assistant of an admin of the role acts with; "" for a role the assistant is not for.

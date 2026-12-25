@@ -19,7 +19,7 @@ import { cx } from "@/lib/cx";
 import { errorCode, errorText, errorVars } from "@/lib/errors";
 import { lossPct, portNotes, withNotes } from "@/lib/port-check";
 import type { Plain } from "@/lib/plain";
-import { protocolName } from "@/lib/series";
+import { protocolName, shownAs } from "@/lib/series";
 import { groupsQuery, profileListQuery } from "@/screens/users/rpc";
 import { useTx, type Tx } from "@/screens/users/t";
 import { asMode, AwgBackendChoice, canPrepare, useSaveAwgBackend, type AwgMode } from "./awg-backend";
@@ -36,13 +36,14 @@ type Node = NonNullable<Plain<GetNodeResponse>["node"]>;
 const isIp = (address: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(address) || address.includes(":");
 
 /** A profile in the list: its name, and under it the line that tells it apart ("Hysteria2 · UDP 443 · Salamander · Let's Encrypt · exit via WARP"). */
-export function profileLine(t: Tx, p: Pick<ProfileSummary, "protocol" | "summary">): string {
+export function profileLine(t: Tx, p: Pick<ProfileSummary, "protocol" | "summary"> & { awgVersion?: string }): string {
   const words: Record<string, string> = { "Self-signed": t("node.profiles.sum.selfSigned"), "No obfuscation": t("node.profiles.sum.noObfs"), WARP: t("node.profiles.sum.warp") };
+  const name = protocolName(shownAs(p));
   const parts = (p.summary ?? "")
     .split(" · ")
-    .filter(Boolean)
+    .filter((s) => s && s !== name)
     .map((s) => words[s] ?? s.replace(/^hop (\d+)-(\d+)$/, (_, a: string, b: string) => t("node.profiles.sum.hop", { range: `${a}–${b}` })));
-  return [protocolName(p.protocol), ...parts].join(" · ");
+  return [name, ...parts].join(" · ");
 }
 
 /**
@@ -197,7 +198,7 @@ function AddForm({
         : undefined;
   const sniError = refused?.code === "sni_needs_domain" || refused?.code === "sni_invalid" ? t(`err.${refused.code}`, refused.vars) : undefined;
   const effective = check.state === "ok" ? check.inbound : undefined;
-  const blocking = refused && ["hop_taken", "already_on_node", "node_retired"].includes(refused.code) ? refused : null;
+  const blocking = refused && ["hop_taken", "already_on_node", "node_retired", "sub_host_inbound_unfit", "sub_mirror_inbound_unfit"].includes(refused.code) ? refused : null;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3.5">
@@ -454,7 +455,7 @@ function QuickProfile({ node, taken, selfSigned, onDone, onBack }: { node: Node;
         added = await profilesApi.createInbound({ profileId: made.id, nodeId: node.id, tlsServerNameOverride: sni });
       }
       for (const g of groups.data ?? []) {
-        if (chosen.includes(g.id)) await groupsApi.updateGroup({ groupId: g.id, profileIds: { values: [...g.profileIds, made.id] } });
+        if (chosen.includes(g.id)) await groupsApi.updateGroup({ groupId: g.id, addProfileIds: [made.id] });
       }
       markFresh("profile", made.id);
       if (added?.inbound) markFresh("inbound", added.inbound.id);

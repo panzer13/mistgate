@@ -8,7 +8,7 @@ import { ApprovalState, TokenProfile, type ListApiTokensResponse, type ListAppro
 import { useT, type T } from "@/i18n";
 import { en, type MessageKey } from "@/i18n/en";
 import { apiTokens, approvals } from "./api";
-import { errorText } from "./errors";
+import { errorText, subHostVars } from "./errors";
 import type { Fmt } from "./format";
 import { plain, type Plain } from "./plain";
 import { useIsOwner } from "./updates";
@@ -179,7 +179,7 @@ export const pieceText = (pieces: readonly Piece[]) => pieces.map((p) => (typeof
 
 /** The plan tools whose facts carry no name, so their title is the general one ("approval.tool.<tool>") only (plan-vocabulary.test.ts). */
 export const planTitleWithoutNames = [
-  "announcement_delete", "announcement_upsert", "dns_settings_set", "node_check_source", "node_server_keys_add", "os_rollout_cancel", "os_rollout_pause", "os_rollout_resume", "os_rollout_start", "profile_deploy", "profile_update", "retention",
+  "announcement_delete", "announcement_upsert", "dns_settings_set", "node_check_source", "node_server_keys_add", "os_rollout_cancel", "os_rollout_pause", "os_rollout_resume", "os_rollout_start", "profile_deploy", "profile_update", "resolver_rules_set", "retention",
   "subscription_link_limits_set", "subscription_page_set", "subscription_rules_set", "subscription_texts_set", "user_broadcast", "user_notify_settings_set",
 ];
 /**
@@ -600,7 +600,8 @@ export function outcomeText(t: T, fmt: Fmt, a: Pick<Approval, "state" | "outcome
   const code = a.outcomeCode;
   if (!code) return null;
   if (a.state === ApprovalState.FAILED) {
-    const why = lookup(t, `approval.fail.${code}`);
+    // a change that would have stopped the node's mirror says so in the same words as on the profile's own screen
+    const why = code === "sub_mirror_inbound_unfit" ? t(`err.${code}`, subHostVars(t, a.outcomeParams ?? {})) : lookup(t, `approval.fail.${code}`);
     return why ? t("approval.failed", { text: why }) : null;
   }
   const key = `approval.outcome.${code}`;
@@ -633,7 +634,7 @@ export function callErrorText(e: unknown, t: T): string {
   }
 }
 
-export type NewToken = { name: string; profile: TokenProfile; ttlDays: number; rateLimitPerMin: number; allowBulkUserChanges: boolean };
+export type NewToken = { name: string; profile: TokenProfile; ttlDays: number; rateLimitPerMin: number; allowBulkUserChanges: boolean; allowNodeAddresses: boolean };
 
 /** A read-only token changes nobody: the hourly limit of user changes and its exemption mean nothing for it. */
 export const changesUsers = (profile: TokenProfile) => profile !== TokenProfile.READONLY;
@@ -651,7 +652,7 @@ export function useTokenActions() {
   // The secret goes to `onSecret` and nowhere else: it must not sit in the mutation cache after the dialog is closed.
   const create = useMutation({
     mutationFn: async ({ token, onSecret }: { token: NewToken; onSecret: (secret: string) => void }) => {
-      const r = await guard(() => apiTokens.createApiToken(token));
+      const r = await guard(() => apiTokens.createApiToken(token), token.allowNodeAddresses ? t("aip.adr.newWhat", { name: token.name }) : undefined);
       onSecret(r.secret);
       return r.token?.name ?? token.name;
     },
@@ -678,7 +679,19 @@ export function useTokenActions() {
     onError: fail,
     onSettled: refresh,
   });
-  return { create, revoke, setBulk };
+  // Whether the token sees node addresses (PnAI "Токены: адреса нод"): the owner's call, behind the step-up; its own failure line.
+  const setAdr = useMutation({
+    mutationFn: async (tok: { id: string; name: string; allow: boolean }) => {
+      await guard(() => apiTokens.setApiTokenNodeAddresses({ id: tok.id, allow: tok.allow }), tok.allow ? t("aip.adr.what", { name: tok.name }) : undefined);
+      return tok;
+    },
+    onSuccess: (tok) => toast(t(tok.allow ? "aip.adr.savedOn" : "aip.adr.savedOff", { name: tok.name })),
+    onError: (e) => {
+      if (!isStepUpCancelled(e)) toast.error(t("aip.adr.fail"));
+    },
+    onSettled: refresh,
+  });
+  return { create, revoke, setBulk, setAdr };
 }
 
 export function useApprovalActions() {

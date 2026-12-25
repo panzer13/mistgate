@@ -208,6 +208,12 @@ Setup link (one-time; the token is valid for 30 minutes from the panel's first s
 | 更新面板 | 不支持自更新：需再次运行命令更新（见下文）。 |
 | 自有伪装站点 | 节点无法使用**自有站点**伪装内容：此版本不保存上传的站点包。 |
 | TSPU 探测 | 国家视角检测的 [TSPU 探测](../operations/reachability.md#tspu-探测)不运行：一次运行需要几分钟，而此版本的定时任务只有几秒。卡片会说明它不可用。Globalping 和封锁名单可用。 |
+| 节点检查 | 节点的**检查**标签页和节点群比较不可用。 |
+| [TrustTunnel](../guide/trusttunnel.md)、Mist 和 [DNS 隧道](../guide/dns-tunnel.md) | 无法使用这些协议的配置。 |
+| 服务器系统更新 | 无法从面板进行[系统更新](../operations/updates/os.md)。 |
+| 自有探测点 | [自有探测点](../operations/probes.md)不可用。 |
+| 查找邻近网站 | 用于 REALITY 目标的**查找附近的站点**不可用。 |
+| 订阅主机 | 无法设置[订阅主机](../guide/subscription-host.md)（家中 NAT 后的面板）。 |
 
 ### 与设备相关的限制
 
@@ -253,6 +259,7 @@ mistgate edge deploy --host panel.example.com --rollback
 更新上传任何内容之前，命令会把六个脚本各自的当前版本和 cron 计划记入密钥文件。`--rollback` 通过 Cloudflare 的部署功能恢复它们：先恢复前端 Worker，再按上传的相反顺序恢复其他脚本，并恢复 cron 计划。它使用同一个令牌，不需要发布包，也不上传任何内容；与 `--dry-run` 一起使用时只列出将要恢复的内容。上次更新新建的脚本没有旧版本，保持原样。
 
 - D1 数据库不会回滚。发布版本只应通过添加内容来更改数据库结构，因此更新前的版本仍可在其上运行。
+- 如果要回到还没有 [WireGuard](../guide/wireguard.md) 协议配置的版本，请先删除这些协议配置。该版本无法运行它们，其他协议配置会继续工作。
 - 只能回到上一次更新：密钥文件只保留上一个新发布包之前的版本。首次部署之后无处可回。
 - 下一次 `mistgate edge deploy` 会重新上传全部六个脚本。
 

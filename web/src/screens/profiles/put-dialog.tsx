@@ -9,12 +9,16 @@ import { InboundState, NodeStatus } from "@/gen/mistgate/admin/v1/common_pb";
 import { PrepareAwgOutcome } from "@/gen/mistgate/admin/v1/node_pb";
 import { nodes as nodesApi, profiles as profilesApi } from "@/lib/api";
 import { cx } from "@/lib/cx";
+import { errorText } from "@/lib/errors";
+import { meQuery } from "@/lib/session";
 import { useFmt } from "@/lib/format";
 import { countryLook } from "@/lib/health";
+import { holdTab, readIsOver, samePerson } from "@/lib/hold-tab";
 import { inboundErrorKind, inboundErrorText, nameFixes } from "@/lib/inbound-error";
 import { agentLinked } from "@/lib/node-status";
 import { portNotes } from "@/lib/port-check";
 import { nodesQuery } from "@/lib/queries";
+import { runsAwg, shownAs } from "@/lib/series";
 import { useT } from "@/i18n";
 import { asMode, AwgBackendFields, canPrepare } from "@/screens/node/awg-backend";
 import { useTx } from "@/screens/users/t";
@@ -88,10 +92,10 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
   const askedOf = (i: number): Asked => asks[i]?.data ?? { state: "pending" };
   const checking = phase === "pick" && (list.isPending || asks.some((q) => q.isPending));
 
-  const nodeIn = (n: (typeof cands)[number]) => ({ id: n.id, name: n.name, address: n.address, linked: agentLinked(n.status), entry: srv.entries.has(n.id), firstAwg: awg && !n.protocols.includes("awg"), awgMode: n.awgBackend });
+  const nodeIn = (n: (typeof cands)[number]) => ({ id: n.id, name: n.name, address: n.address, linked: agentLinked(n.status), entry: srv.entries.has(n.id), firstAwg: awg && !runsAwg(n.protocols), awgMode: n.awgBackend });
   const view = cands.map((n, i) => {
     const ni = nodeIn(n);
-    const r: NodeRow = rowOf(askedOf(i), ni, { t, protocol: profile.protocol, fix: fix[n.id] ?? {} });
+    const r: NodeRow = rowOf(askedOf(i), ni, { t, protocol: profile.protocol, fix: fix[n.id] ?? {}, wg: ctx.wg });
     const on = !r.need && (picked[n.id] ?? (preselect ? preselect.map(idOf).includes(n.id) : r.on));
     const c = srv.country?.byNode.get(n.id);
     const k = c ? countryLook(tt, fmt, c).kind : "";
@@ -115,7 +119,7 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
     patch(id, { phase: "put", text: "", since: Date.now(), mend: "" });
     try {
       const mode = f.backend ?? asMode(n.awgBackend);
-      if (awg && !n.protocols.includes("awg") && mode !== asMode(n.awgBackend)) {
+      if (awg && !runsAwg(n.protocols) && mode !== asMode(n.awgBackend)) {
         if (mode === "kernel" && canPrepare(n)) {
           const plan = await nodesApi.prepareAwgKernel({ nodeId: id, confirm: false });
           if (plan.outcome !== PrepareAwgOutcome.READY) throw new ConnectError("kernel_not_ready", Code.FailedPrecondition);
@@ -127,8 +131,12 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
       const linked = agentLinked(n.status);
       patch(id, { phase: linked ? "apply" : "off", inboundId: added.inbound?.id, text: linked ? "" : t("ps.pt.offline"), notes: portNotes(tt, added.warnings), mend: "" });
     } catch (e) {
-      const ref = refusalOf(e, t, n, profile.protocol);
-      if (ref.kind === "already") return patch(id, { phase: "ok", text: t("pf.st.works") });
+      const ref = refusalOf(e, t, n, shownAs(profile));
+      // "already" says the inbound is there, not that it runs (a node that failed to start it, say): `follow` reads which
+      if (ref.kind === "already") {
+        const linked = agentLinked(n.status);
+        return patch(id, { phase: linked ? "apply" : "off", text: linked ? "" : t("ps.pt.offline") });
+      }
       patch(id, { phase: "bad", text: ref.text, mend: ref.kind === "port" ? "port" : ref.kind === "domain" || ref.kind === "share" ? "domain" : "", free: ref.kind === "port" ? ref.free : undefined, lossy: ref.kind === "port" ? ref.lossy : undefined });
       if (ref.kind === "port" && ref.free) setFix((x) => ({ ...x, [id]: { ...f, port: ref.free } }));
     }
@@ -136,14 +144,24 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
 
   /** Reads the profile's inbounds once: a node that runs is "ok", one that failed says why. Returns whether any row still waits. */
   async function follow(): Promise<boolean> {
-    const got = await profilesApi.getProfile({ profileId: profile.id });
+    // a read that failed is no news: the rows wait on, and are let go after PATIENCE_MS like any other. Signed out, or the
+    // profile gone, is the end of it
+    let got: Awaited<ReturnType<typeof profilesApi.getProfile>> | null = null;
+    try {
+      got = await profilesApi.getProfile({ profileId: profile.id });
+    } catch (e) {
+      if (readIsOver(e)) {
+        for (const [id, r] of Object.entries(live.current)) if (r.phase === "apply") patch(id, { phase: "off", text: errorText(e, tt) });
+        return false;
+      }
+    }
     for (const [id, r] of Object.entries(live.current)) {
       if (r.phase !== "apply") continue;
-      const i = got.inbounds.find((x) => x.nodeId === id);
+      const i = got?.inbounds.find((x) => x.nodeId === id);
       if (i?.state === InboundState.ACTIVE) patch(id, { phase: "ok", text: t("pf.st.works") });
       else if (i?.state === InboundState.FAILED) {
         const kind = i.lastError ? inboundErrorKind(i.lastError) : "other";
-        patch(id, { phase: "bad", inboundId: i.id, text: t("ps.pt.failed", { why: inboundErrorText(tt, i.lastError, { port: i.port, protocol: profile.protocol }) }), mend: kind === "port" ? "port" : nameFixes(kind) ? "domain" : "" });
+        patch(id, { phase: "bad", inboundId: i.id, text: t("ps.pt.failed", { why: inboundErrorText(tt, i.lastError, { port: i.port, protocol: profile.protocol, awgVersion: i.awgVersion }) }), mend: kind === "port" ? "port" : nameFixes(kind) ? "domain" : "" });
       } else if (Date.now() - r.since > PATIENCE_MS) patch(id, { phase: "off", text: t("ps.pt.slow") });
     }
     return Object.values(live.current).some((r) => r.phase === "apply");
@@ -154,15 +172,23 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
     setRunIds((was) => [...new Set([...was, ...ids])]);
     setPhase("run");
     for (const id of ids) patch(id, { phase: "wait", text: "", since: Date.now(), mend: "" });
-    for (const id of ids) await put(id, fix[id] ?? {});
-    await refresh();
-    try {
-      while (await follow()) {
-        await sleep(POLL_MS);
-        await refresh();
+    // the window may be closed while this runs; the tab asks first, or the rest of the nodes would be left out
+    await holdTab(async () => {
+      const still = samePerson(qc.getQueryData(meQuery.queryKey)?.admin?.id);
+      for (const id of ids) {
+        try {
+          await still();
+        } catch (e) {
+          for (const left of ids) if (live.current[left]?.phase === "wait") patch(left, { phase: "off", text: errorText(e, tt) });
+          break;
+        }
+        await put(id, fix[id] ?? {});
       }
-    } catch {
-      /* the Servers tab goes on following it */
+    });
+    await refresh();
+    while (await follow()) {
+      await sleep(POLL_MS);
+      await refresh();
     }
     await refresh();
     setPhase("done");
@@ -334,7 +360,7 @@ export function PutDialog({ ctx, onClose, preselect, autorun }: { ctx: TabCtx; o
                       {settled && r.backend && on && (
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
                           <span>
-                            {t("where.awgFirst", { node: n.name, mode: tt(`awg.backend.${f.backend ?? asMode(n.awgBackend)}`) })}{" "}
+                            {ctx.wg ? `${t("wiz.res.wgFirst", { mode: tt(`awg.backend.${f.backend ?? asMode(n.awgBackend)}`) })}.` : t("where.awgFirst", { node: n.name, mode: tt(`awg.backend.${f.backend ?? asMode(n.awgBackend)}`) })}{" "}
                             {!backendOpen[n.id] && (
                               <button type="button" className="an-lk" onClick={() => setBackendOpen((x) => ({ ...x, [n.id]: true }))}>
                                 {t("where.awgChange")}

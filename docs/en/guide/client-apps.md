@@ -7,11 +7,11 @@ meta:
   For keys: "AmneziaVPN"
 ---
 
-- **Ready-made apps.** Mistgate has no client of its own: people connect with existing apps, and the panel hands each app what it reads.
+- **Ready-made apps.** Mistgate has its own app, for Windows only so far; on other platforms people connect with existing apps, and the panel hands each app what it reads.
 - **One link.** One subscription link serves every app; the panel picks the format by the app's User-Agent.
 - **The list can be changed.** An app can be added, removed, reordered and marked as recommended.
 
-Mistgate has no client of its own. People connect with existing apps, and the panel hands each app what it reads. This page says which app fits which platform, what each one receives, how the one-tap **Add** button of the [user page](user-page.md) works, and how you set the apps up.
+Mistgate has its own app, for Windows only so far; a macOS version is in the works. On other platforms people connect with existing apps, and the panel hands each app what it reads. This page says which app fits which platform, what each one receives, how the one-tap **Add** button of the [user page](user-page.md) works, and how you set the apps up.
 
 *Platforms*
 
@@ -40,15 +40,18 @@ One subscription link serves every app. The panel picks the format by the app's 
 | v2rayNG, v2rayN and other apps on the Xray core | Link list (base64), or Xray JSON by a rule of yours | Hysteria2 and VLESS servers. In the link list, whether the app reads `hysteria2://` and `vless://` (REALITY, XHTTP) links depends on its version. In Xray JSON, one config per server; no AmneziaWG, no Hysteria2 with Gecko. |
 | sing-box apps (SFA, SFI, SFM) | sing-box JSON: their User-Agent starts with `SFA (sing-box …`, `SFI (sing-box …` or `SFM (sing-box …`, which the default rule `sing-box` takes | One switch with Hysteria2 (Let's Encrypt, no Gecko) and VLESS (TCP or WebSocket) servers and the person's DNS. See [sing-box](#sing-box). |
 | AmneziaVPN, AmneziaWG apps | No subscription: a key per device (`vpn://`, a `.conf` file or a QR code) from the person's page | AmneziaWG only. |
+| WireGuard, routers, NAS | No subscription: a `.conf` file or a QR code per device, issued on the person's card in the admin panel | [WireGuard](wireguard.md) only. |
 | Telegram | No subscription: a `tg://proxy` link from the person's page or the admin | The MTProto servers only, with one key per person. See [Telegram](#telegram). |
 
 The AmneziaWG servers reach an app on the mihomo core only when the person has the AmneziaVPN way switched on (**Apps in the subscription** on the user card or the group) and the group has an AmneziaWG profile on a node. The first fetch by such an app gives its device the AmneziaWG keys. The core must be new enough: the panel lists Mihomo 1.19.30 or newer for AmneziaWG 3.1 and 1.19.14 for 2.0, next to every key ([AmneziaWG](amneziawg.md)).
 
-**TrustTunnel.** The [TrustTunnel profile](trusttunnel.md) is read by the **official TrustTunnel apps** (iOS, Android, Windows, macOS, Linux and routers; the list is in the Clients section of <https://github.com/TrustTunnel/TrustTunnel>) and by the Mistgate app. The official apps read no subscription: the person gets one `tt://` link per server, or a QR code, and opens it in the app. The links come from the **TrustTunnel** block of the person's page ([User page](user-page.md#telegram-proxy-and-trusttunnel)) and of the person in the admin, never from a subscription. A `tt://` link is always HTTP/2, and it needs a server with a public certificate.
+**TrustTunnel.** The [TrustTunnel profile](trusttunnel.md) is read by the **official TrustTunnel apps** (iOS, Android, Windows, macOS, Linux and routers; the list is in the Clients section of <https://github.com/TrustTunnel/TrustTunnel>) and by the Mistgate app. The official apps read no subscription: the person gets one `tt://` link per server, or a QR code, and opens it in the app. The links come from the **TrustTunnel key** window of the person's page (the **Devices** tab, [User page](user-page.md#telegram-proxy-and-trusttunnel)) and of the person in the admin, never from a subscription. A `tt://` link is always HTTP/2, and it needs a server with a public certificate.
 
 The apps are not in the apps list of **Subscriptions → User page**. The person needs the switch **TrustTunnel** on ([Users and groups](users-and-groups.md#trusttunnel)). The protocol is experimental.
 
-**DNS tunnel.** The [DNS tunnel profile](dns-tunnel.md) is read by the Mistgate app only, and no released version uses it yet. No link, subscription format or page carries it; the app gets the server and the resolvers to send its queries to straight from the panel. The protocol is experimental.
+**DNS tunnel.** The [DNS tunnel profile](dns-tunnel.md) is read by the Mistgate app for Windows only, since version 0.1.12; it has not been tried against a live server yet. No link, subscription format or page carries it; the app gets the server and the resolvers to send its queries to straight from the panel. The protocol is experimental.
+
+**Mist.** The [Mist profile](profiles.md) is read by the Mistgate app for Windows only, since version 0.1.11 and with panel v0.2.3 or newer. No link, subscription format or page carries it; the app gets the server straight from the panel. The protocol is experimental.
 
 *Device limit*
 

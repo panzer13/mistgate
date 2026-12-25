@@ -1,6 +1,8 @@
 package awg
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mistgate/mistgate/internal/dnsdefaults"
 	"github.com/mistgate/mistgate/internal/panel/protocols/awg/mimicry"
 )
 
@@ -232,8 +235,9 @@ func TestGenerateSignature(t *testing.T) {
 	if o != (Obfuscation{}) {
 		t.Errorf("a signature carries more than the packets: %+v", o)
 	}
-	a, _ := GenerateSignature(mimicry.DNS, "")
-	b, _ := GenerateSignature(mimicry.DNS, "")
+	// SIP: a random address and user in every packet. DNS has about 1500 variants, and two draws met now and then.
+	a, _ := GenerateSignature(mimicry.SIP, "")
+	b, _ := GenerateSignature(mimicry.SIP, "")
 	if a == b {
 		t.Error("two signatures are identical")
 	}
@@ -401,6 +405,22 @@ func TestSubnetsFor(t *testing.T) {
 	}
 	if _, _, err := SubnetsFor(-1); err == nil {
 		t.Error("slot -1 accepted")
+	}
+}
+
+// The node resolver's ports, every pair of them, are drawn and thrown away.
+func TestRandomPortSkipsTheResolverPorts(t *testing.T) {
+	old := rand.Reader
+	defer func() { rand.Reader = old }()
+	var draws []byte
+	for _, pair := range dnsdefaults.NodeResolverPortPairs {
+		for _, port := range pair {
+			draws = append(draws, byte((port-10000)>>8), byte(port-10000))
+		}
+	}
+	rand.Reader = bytes.NewReader(append(draws, 0, 1))
+	if p, err := RandomPort(); err != nil || p != 10001 {
+		t.Fatalf("port %d, %v", p, err)
 	}
 }
 

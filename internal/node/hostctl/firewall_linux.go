@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,17 +52,26 @@ func (h *linuxHost) SyncInboundPorts(ctx context.Context, udp []UDPInboundPort, 
 	h.inboundUDP, h.inboundTCP = desiredUDP, desiredTCP
 
 	ufwOn := ufwEnabled(h.ufwConf)
-	key := fmt.Sprint(ufwOn, desiredUDP, desiredTCP)
+	// While the DNS table stands, the node resolver's ports are its own: they are no public listeners then. Without it they
+	// are like any other, and may be an inbound's.
+	h.tun.mu.Lock()
+	resolverPorts := slices.Clone(h.tun.dnsPorts)
+	h.tun.mu.Unlock()
+	isResolverPort := func(p string) bool { return slices.Contains(resolverPorts, p) }
+	key := fmt.Sprint(ufwOn, resolverPorts, desiredUDP, desiredTCP)
 	if h.inboundSynced && h.inboundKey == key && (h.inboundErr == nil || time.Since(h.inboundAt) < firewallRetry) {
 		return h.inboundErr
 	}
 	var errs []error
 	if ufwOn {
 		h.guardKey = "" // the inbound rules move: the guard set of a managed UFW is looked at again right after
-		if err := h.syncUFWInboundPorts(ctx, desiredUDP, desiredTCP); err != nil {
+		if err := h.syncUFWInboundPorts(ctx, desiredUDP, desiredTCP, resolverPorts); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	// A firewalld that does not open the resolver's ports is no reason to warn the owner or to hold the relays back.
+	desiredUDP = slices.DeleteFunc(slices.Clone(desiredUDP), isResolverPort)
+	desiredTCP = slices.DeleteFunc(slices.Clone(desiredTCP), isResolverPort)
 	if len(desiredUDP) > 0 {
 		if err := h.checkFirewalldInboundPorts(ctx, "udp", desiredUDP); err != nil {
 			errs = append(errs, err)
@@ -168,7 +178,20 @@ func splitUFWInboundRuleKey(key string) (ufwInboundRule, bool) {
 	return ufwInboundRule{protocol: protocol, expr: expr}, true
 }
 
-func (h *linuxHost) syncUFWInboundPorts(ctx context.Context, desiredUDP, desiredTCP []string) error {
+func (h *linuxHost) syncUFWInboundPorts(ctx context.Context, desiredUDP, desiredTCP, resolverPorts []string) (err error) {
+	// stands says whether a rule for the port is there, whoever's it is; nil until UFW's list is read.
+	var stands func(protocol, expr string) bool
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, expr := range resolverPorts {
+			if stands == nil || !stands("udp", expr) || !stands("tcp", expr) {
+				err = errors.Join(err, ErrResolverRules)
+				return
+			}
+		}
+	}()
 	out, err := h.ufw(ctx, "status")
 	if err != nil {
 		return fmt.Errorf("check UFW status: %w: %s", err, strings.TrimSpace(string(out)))
@@ -189,6 +212,14 @@ func (h *linuxHost) syncUFWInboundPorts(ctx context.Context, desiredUDP, desired
 	// a port firewall management already holds open: adding ours would make UFW retag that rule as an inbound one, and a
 	// later inbound delete would then close SSH
 	guard := guardKeysIn(string(added))
+	addedNow := map[string]bool{}
+	stands = func(protocol, expr string) bool {
+		key := ufwInboundRuleKey(protocol, expr)
+		_, ours := owned[key]
+		_, held := guard[key]
+		_, theirs := foreign[key]
+		return ours || held || theirs || addedNow[key]
+	}
 	desired := make([]ufwInboundRule, 0, len(desiredUDP)+len(desiredTCP))
 	for _, expr := range desiredUDP {
 		desired = append(desired, ufwInboundRule{protocol: "udp", expr: expr})
@@ -246,7 +277,7 @@ func (h *linuxHost) syncUFWInboundPorts(ctx context.Context, desiredUDP, desired
 		}
 		if action, ok := foreign[key]; ok {
 			// The owner's (or the installer's) own rule for this port: never rewrite or later delete it.
-			if action == "deny" || action == "reject" {
+			if (action == "deny" || action == "reject") && !slices.Contains(resolverPorts, rule.expr) {
 				blocked = append(blocked, fmt.Sprintf("%s %s/%s", action, rule.expr, rule.protocol))
 			}
 			continue
@@ -254,6 +285,7 @@ func (h *linuxHost) syncUFWInboundPorts(ctx context.Context, desiredUDP, desired
 		if err := h.runUFWRule(ctx, "allow", rule.protocol, rule.expr); err != nil {
 			return err
 		}
+		addedNow[key] = true
 	}
 	if len(blocked) > 0 {
 		return fmt.Errorf("UFW has your own rule(s) %s for a Mistgate listener; Mistgate left them as they are", strings.Join(blocked, ", "))

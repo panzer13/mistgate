@@ -18,24 +18,31 @@ import (
 //   - rules: a split rule becomes {domain_suffix, action route, server split-N}; the resolver of a split rule is the
 //     first endpoint of the rule, queried directly (no detour). Only with SplitDirect on.
 //   - a DoH/DoT resolver is written as its IPv4 address plus tls.server_name (the host name), so that it needs no
-//     lookup of its own. The assembler also needs "local" (the system resolver) for route.default_domain_resolver.
+//     lookup of its own. Node hostnames use a direct TCP resolver before the tunnel connects.
 //   - a country list of a split rule (geo.go; a category alone has the geosite set only) is two remote binary rule sets (route.rule_set), a DNS rule {rule_set: the
 //     geosite one} to the split resolver and a route rule {rule_set: both} to direct. No download_detour: sing-box 1.14
 //     deprecates it, and without it the implicit client downloads through the default outbound (route.final, the selector),
 //     that is through the tunnel. The geoip set decides only connections made to an address.
 //   - BlockAds is one more remote rule set, the first DNS rule ({rule_set, action predefined, rcode NXDOMAIN}) and a route rule
-//     {rule_set, action reject} that the assembler puts right after ip_is_private (sing-box 1.12+ has predefined).
+//     {rule_set, action reject} that the assembler puts right after ip_is_private (sing-box 1.12+ has predefined). Left out
+//     when the node's blocking resolver does the job (Preset.singboxAds).
 //   - strategy ipv4_only: no AAAA answers, like Mihomo's ipv6: false.
+//   - the node's resolver (Preset.NodeResolver) is "remote"; node names are still asked of the preset's servers. It answers
+//     through the tunnel only, so the profile then offers no `direct` in its selector (SingboxDNS.TunnelOnly): with it chosen,
+//     every query would leave from home for an address nobody there answers. The VPN is switched off with the app's button.
 
 // Tags of the servers in the block that the rest of the profile refers to.
 const (
-	SingboxRemoteTag = "remote" // dns.final
-	SingboxLocalTag  = "local"  // route.default_domain_resolver
+	SingboxRemoteTag = "remote"        // dns.final
+	SingboxLocalTag  = "local"         // fallback system resolver
+	SingboxNodeTag   = "node-resolver" // route.default_domain_resolver
 )
 
 // SingboxDNS is the dns block of one preset and what the assembler needs around it.
 type SingboxDNS struct {
 	Section SingboxSection
+	// TunnelOnly: "remote" is the node's resolver, so the selector it goes through must not offer `direct`.
+	TunnelOnly bool
 	// Direct are the suffix bodies (lower-case punycode, no leading dot) whose traffic goes direct; they are exactly
 	// the suffixes of the DNS rules.
 	Direct []string
@@ -71,7 +78,7 @@ type SingboxSection struct {
 	Strategy string           `json:"strategy"`
 }
 
-// SingboxServer is one entry of dns.servers (types udp, tls, https and local).
+// SingboxServer is one entry of dns.servers (types udp, tcp, tls, https and local).
 type SingboxServer struct {
 	Type       string            `json:"type"`
 	Tag        string            `json:"tag"`
@@ -105,15 +112,19 @@ func (p Preset) SingboxDNS(group string) (SingboxDNS, error) {
 		return SingboxDNS{}, err
 	}
 	out := SingboxDNS{Notes: notes, Section: SingboxSection{Final: SingboxRemoteTag, Strategy: "ipv4_only"}}
-	out.Section.Servers = append(out.Section.Servers, singboxServer(main[0], SingboxRemoteTag, group))
-	if n := len(main) - 1; n > 0 {
+	remote := main[0]
+	if p.NodeResolver != "" {
+		remote, out.TunnelOnly = p.nodeEndpoint(), true
+	}
+	out.Section.Servers = append(out.Section.Servers, singboxServer(remote, SingboxRemoteTag, group))
+	if n := len(main) - 1; n > 0 && !out.TunnelOnly {
 		out.Notes = append(out.Notes, fmt.Sprintf("%d fallback resolver(s) dropped: sing-box takes one main resolver", n))
 	}
 	if p.BlockMax {
 		out.BlockDomains = maxDomains
 		out.Section.Rules = append(out.Section.Rules, SingboxDNSRule{DomainSuffix: maxDomains, Action: "predefined", Rcode: "NXDOMAIN"})
 	}
-	if p.BlockAds {
+	if p.singboxAds() {
 		// predefined NXDOMAIN, not reject: sing-box turns a DNS reject into drop after 50 hits in 30 s, and the pages then wait out the timeout.
 		out.RuleSets = append(out.RuleSets, SingboxRuleSet{Type: "remote", Tag: adsTag, Format: "binary", URL: fmt.Sprintf(singboxGeositeURL, adsSite)})
 		out.BlockSets = []string{adsTag}
@@ -152,7 +163,21 @@ func (p Preset) SingboxDNS(group string) (SingboxDNS, error) {
 			out.Section.Rules = append(out.Section.Rules, SingboxDNSRule{RuleSet: []string{site}, Action: "route", Server: tag})
 		}
 	}
-	out.Section.Servers = append(out.Section.Servers, SingboxServer{Type: "local", Tag: SingboxLocalTag})
+	// Some networks redirect UDP/53; use TCP for node names before the tunnel exists.
+	// A DoH/DoT server goes direct as it is, not as its bootstrap IP over port 53 (that IP need not run a resolver there).
+	node := SingboxServer{Type: "local", Tag: SingboxLocalTag}
+	for _, e := range main {
+		if e.Kind != KindPlain {
+			node = singboxServer(e, SingboxNodeTag, "")
+			break
+		}
+		ip, port := plainAddr(e.Address)
+		if a, err := netip.ParseAddr(ip); err == nil && a.Is4() {
+			node = SingboxServer{Type: "tcp", Tag: SingboxNodeTag, Server: ip, ServerPort: portOff(strconv.Itoa(port), 53)}
+			break
+		}
+	}
+	out.Section.Servers = append(out.Section.Servers, node)
 	return out, nil
 }
 

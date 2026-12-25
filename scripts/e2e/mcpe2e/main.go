@@ -448,9 +448,10 @@ func externalReadArgs() map[string]map[string]any {
 		"decoy_sites_list": {}, "decoy_site_get": {"site_id": "dsi_missing"}, "decoy_site_file": {"site_id": "dsi_missing", "path": "index.html"},
 		"path_speed_results": {}, "subscription_mihomo_template_get": {"name": "missing"}, "proposals_list": {}, "automation_get": {},
 		"user_notify_settings_get": {}, "user_notify_log": {},
-		"client_logs": {}, "dnstunnel_records": {"node": "de1"}, "subscription_host_get": {},
+		"client_logs": {}, "dnstunnel_records": {"node": "de1"}, "subscription_host_get": {}, "subscription_mirrors_list": {},
 		"node_ip_region": {"node": "de1"}, "node_ip_reputation": {"node": "de1"}, "node_site_access": {"node": "de1"}, "node_speed": {"node": "de1"}, "node_tspu_matrix": {"node": "de1"},
 		"node_latency_map": {"node": "de1", "hours": 24}, "fleet_checks_summary": {}, "integrations_status": {}, "announcements_list": {},
+		"node_check_sources": {}, "resolver_rules_get": {},
 	}
 }
 
@@ -484,6 +485,7 @@ type env struct {
 	mode, dir      string
 	pub, admin     string // base URLs, admin ends with "/"
 	cookie         string
+	cookieKey      string // the name the panel gave the session cookie: sid on the plain-HTTP admin listener, __Host-sid on the public one
 	totp           string
 	lastStep       int64
 	stepUntil      int64
@@ -605,7 +607,7 @@ func (e *env) rpc(cookie, bearer, svc, method string, body any) (int, map[string
 	req, _ := http.NewRequest("POST", e.admin+"api/mistgate.admin.v1."+svc+"/"+method, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	if cookie != "" {
-		req.Header.Set("Cookie", cookieName(e.admin)+"="+cookie)
+		req.Header.Set("Cookie", e.cookieKey+"="+cookie)
 	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
@@ -662,8 +664,8 @@ func (e *env) signup(setupToken string) error {
 		return fmt.Errorf("FinishSetup %d", resp.StatusCode)
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == cookieName(e.admin) {
-			e.cookie = c.Value
+		if c.Name == "sid" || c.Name == "__Host-sid" {
+			e.cookie, e.cookieKey = c.Value, c.Name
 		}
 	}
 	if e.cookie == "" {
@@ -1057,11 +1059,12 @@ func (e *env) scenario() {
 		"timeline": {"hours": 24}, "fleet_digest": {}, "user_diagnose": {"user_id": userIDs[0]}, "node_runtime": {}, "path_loss_matrix": {"hours": 24},
 		// they send test traffic between nodes, so they are not read-only; the throwaway panel has no connected nodes (needsFixture)
 		"path_probe": {"from": "de1", "to": "nl1", "kind": "udp"}, "node_trace": {"from": "de1", "to": "nl1"}, "node_dns_check": {"node": "de1"}, "node_neighbor_sites": {"node": "de1", "stored_only": true},
-		"panel_logs": {"min_level": "debug"}, "retention_status": {}, "access_report": {}, "block_diagnosis": {}, "node_debug_logs": {}, "capacity_report": {"hours": 24}, "panel_resources": {},
+		"resolver_rules_get": {}, "panel_logs": {"min_level": "debug"}, "retention_status": {}, "access_report": {}, "block_diagnosis": {}, "node_debug_logs": {}, "capacity_report": {"hours": 24}, "panel_resources": {},
 		"tasks_list": {}, "os_updates_status": {}, "client_api_settings": {}, "outdated_devices": {},
 		"user_notify_settings_get": {}, "user_notify_log": {},
 		"node_ip_region": {"node": "de1"}, "node_ip_reputation": {"node": "de1"}, "node_site_access": {"node": "de1"}, "node_speed": {"node": "de1"}, "node_tspu_matrix": {"node": "de1"},
 		"node_latency_map": {"node": "de1", "hours": 24}, "fleet_checks_summary": {}, "integrations_status": {}, "announcements_list": {},
+		"proposals_list": {}, "automation_get": {}, "client_logs": {}, "dnstunnel_records": {"node": "de1"}, "subscription_host_get": {}, "subscription_mirrors_list": {}, "node_check_sources": {},
 	}
 	// These need a fixture the throwaway panel does not have (a connected node, a profile, a relay): a clean tool error is
 	// an answer; a protocol error never is.
@@ -1072,6 +1075,7 @@ func (e *env) scenario() {
 		"node_ip_region": true, "node_ip_reputation": true, "node_site_access": true, "node_speed": true, "node_tspu_matrix": true, "node_latency_map": true,
 		// the throwaway panel has no scheduled task: task_not_found is a clean answer
 		"task_get": true, "task_runs": true, "task_run_now": true,
+		"dnstunnel_records": true, // the throwaway panel has no node, so no DNS tunnel server: "no such node" is a clean answer
 		// the throwaway panel has no Mihomo template of its own: the owner makes one through an approved plan, so the name is
 		// answered with a clean "no such template" (the text of a real one is read in internal/panel/mcp's tests)
 		"subscription_mihomo_template_get": true,
@@ -1176,6 +1180,8 @@ func (e *env) scenario() {
 	np := e.call3(ad, "node_fix_plan", map[string]any{"node": "de1", "fix_id": "ntp_sync"})
 	e.check("node_fix_plan reaches the doctor (dry run) without an approval error", !strings.Contains(np, "not allowed") && !strings.Contains(np, "step-up"), "%.100s", np)
 
+	e.nodePort(ad)
+
 	// -- the API with a Bearer token: allowed, audited as token:<id>, rate limited
 	st, b = e.rpc("", opSecret, "UserService", "ListUsers", nil)
 	e.check("operator token over /api: ListUsers works", st == 200, "status %d", st)
@@ -1272,6 +1278,58 @@ func (e *env) scenario() {
 	e.leakScan.WriteString("\n#tokens(owner)\n" + mustJSON(ab))
 }
 
+// nodePort moves a profile that is on the node to another port through node_update: a taken port is refused with a free one, the new one
+// waits for the owner and is what the panel has for the node then (no agent runs here).
+func (e *env) nodePort(ad *sdk.ClientSession) {
+	defaults := ""
+	_, b := e.owner("ProfileService", "ListProtocols", map[string]any{}, false)
+	protocols, _ := b["protocols"].([]any)
+	for _, p := range protocols {
+		if m, _ := p.(map[string]any); str(m, "id") == "hysteria2" {
+			defaults = str(m, "defaultSettingsJson")
+		}
+	}
+	var inbounds []string
+	for i, port := range []int{4433, 4434} {
+		settings := map[string]any{}
+		if err := json.Unmarshal([]byte(defaults), &settings); err != nil {
+			e.check("the default Hysteria2 settings", false, "%v", err)
+			return
+		}
+		settings["tls_mode"], settings["port"], settings["hop"], settings["obfs"] = "self_signed", port, map[string]any{"from": 0, "to": 0}, map[string]any{"password": "$generate"}
+		st, b := e.owner("ProfileService", "CreateProfile", map[string]any{"protocol": "hysteria2", "name": "e2e-hy2-" + strconv.Itoa(i), "settingsJson": mustJSON(settings)}, true)
+		profile, _ := b["profile"].(map[string]any)
+		e.check("a Hysteria2 profile on "+strconv.Itoa(port), st == 200, "status %d %v", st, str(b, "message"))
+		st, b = e.owner("NodeService", "ListNodes", map[string]any{}, false)
+		nodes, _ := b["nodes"].([]any)
+		if st != 200 || len(nodes) == 0 {
+			e.check("the fixture node is listed", false, "status %d", st)
+			return
+		}
+		node, _ := nodes[0].(map[string]any)
+		st, b = e.owner("ProfileService", "CreateInbound", map[string]any{"profileId": str(profile, "id"), "nodeId": str(node, "id")}, true)
+		inbound, _ := b["inbound"].(map[string]any)
+		e.check("the profile is put on de1", st == 200 && str(inbound, "id") != "", "status %d %v", st, str(b, "message"))
+		inbounds = append(inbounds, str(inbound, "id"))
+	}
+	args := func(port int) map[string]any {
+		return map[string]any{"node": "de1", "port": []any{map[string]any{"inbound_id": inbounds[0], "port": port}}}
+	}
+	tx, isErr, _ := e.call(ad, "node_update_plan", args(4434))
+	e.check("node_update_plan refuses a taken port and names a free one", isErr && strings.Contains(tx, "port_taken") && strings.Contains(tx, "is free here"), "%.160s", tx)
+	// there, and back to the profile's own port: 0 is told from "no change" by the override node_update reads
+	for _, step := range []struct{ port, want int }{{2053, 2053}, {0, 4433}} {
+		what := fmt.Sprintf("port %d", step.port)
+		pl := decode[mcp.PlanOut](e.mustCall(ad, "node_update_plan", args(step.port)))
+		e.check("node_update_plan of "+what+" waits for the owner", pl.NeedsApproval && slices.Contains(pl.Danger, "fleet"), "%+v", pl.Danger)
+		st, b := e.owner("ApprovalService", "Approve", map[string]any{"id": pl.PlanID}, true)
+		e.check("owner approves "+what, st == 200, "status %d %v", st, str(b, "message"))
+		ap := decode[mcp.ApplyOut](e.mustCall(ad, "node_update_apply", map[string]any{"confirm_token": pl.ConfirmToken}))
+		tx = e.mustCall(ad, "node_get", map[string]any{"node": "de1"})
+		e.check("node_update_apply of "+what+" moves the server", ap.Status == "applied" && strings.Contains(tx, fmt.Sprintf(`"port":%d`, step.want)), "%s %s", ap.Status, ap.Result)
+	}
+}
+
 func (e *env) call3(s *sdk.ClientSession, n string, a map[string]any) string {
 	t, _, err := e.call(s, n, a)
 	if err != nil {
@@ -1321,12 +1379,4 @@ func (e *env) leaks() {
 		}
 	}
 	e.check(fmt.Sprintf("no secret in the panel log (%d bytes)", len(log)), len(lhit) == 0, "leaked: %v", lhit)
-}
-
-// cookieName is the session cookie of the admin listener: __Host-sid over HTTPS, sid on the plain-HTTP admin listener.
-func cookieName(admin string) string {
-	if strings.HasPrefix(admin, "http://") {
-		return "sid"
-	}
-	return "__Host-sid"
 }

@@ -70,12 +70,18 @@ func (a *Agent) applyDesired(ctx context.Context, ds *pb.DesiredState) *pb.Apply
 	}
 	a.clearChangedApplyMarkers(ds, next)
 	if ds.Settings != nil {
+		// Latched before the store: a switch-off that marks the node leaves no moment without DNS. ds.Settings is also
+		// next.settings, so the saved model keeps the mark too.
+		a.keepResolverGiven(ds.Settings)
 		a.settings.Store(ds.Settings)
+		a.kickResolverHealth()
 		a.applySubHost(ds.Settings) // before the fronts are planned below
 		if ds.Settings.GetOsStatus() {
 			a.wakeOsStatusReader()
 		}
 		a.configureNetworks(ds.Settings)
+		a.wakeBlocklist()
+		a.mirror.set(ds.Settings.SubMirrorKey, ds.Settings.SubMirror)
 		a.applyPanelLink(ds.Settings) // a new address is tried at the next reconnect: this session and its work go on
 	}
 	a.startAwgKmod(ctx, next)
@@ -209,6 +215,7 @@ func (a *Agent) reconcile(ctx context.Context, next *model, force map[string]boo
 	a.syncTCPClaims(ctx, claimedTCP) // a Hysteria2 site gives its TCP port up here, before the front binds it
 	a.syncFronts(fronts)
 	a.syncHost(ctx, fronts)
+	a.syncMirror(ctx, fronts)
 	now := a.now()
 	results := make([]*pb.InboundResult, 0, len(next.inbounds))
 	for _, id := range next.ids() {
@@ -640,8 +647,19 @@ func (a *Agent) syncInboundPorts(ctx context.Context, next *model, active map[st
 			}
 		}
 	}
+	if port := a.mirrorPort(); port != 0 { // no inbound may open it
+		tcpSet[port] = struct{}{}
+	}
 	if a.bridgeSite != nil {
 		if port := a.bridgeSite.Port(); port != 0 {
+			tcpSet[port] = struct{}{}
+		}
+	}
+	if a.resolverUp {
+		// A closed UFW would drop the tunnels' DNS: an accept in our own table does not undo its drop. The sockets are on
+		// tunnel addresses only, and the tunnel table drops what comes to them from any other interface.
+		for _, port := range a.resolverPorts {
+			udpSet[hostctl.UDPInboundPort{Port: port}] = struct{}{}
 			tcpSet[port] = struct{}{}
 		}
 	}
@@ -675,7 +693,9 @@ func (a *Agent) syncInboundPorts(ctx context.Context, next *model, active map[st
 		tcp = append(tcp, port)
 	}
 	sort.Slice(tcp, func(i, j int) bool { return tcp[i] < tcp[j] })
-	if err := a.syncInbound(ctx, udp, tcp); err != nil {
+	err := a.syncInbound(ctx, udp, tcp)
+	a.noteResolverUFW(a.resolverUp && errors.Is(err, hostctl.ErrResolverRules))
+	if err != nil {
 		errs = append(errs, err)
 	}
 	if fm, ok := a.firewallManager(); ok {
@@ -738,14 +758,20 @@ func (a *Agent) clearHostFirewallSyncFailure() {
 	a.event(pb.Severity_SEVERITY_INFO, "host_firewall_sync_recovered", "", map[string]string{"resolved_error": resolved})
 }
 
-// checkHop is hostctl.ValidateHop plus what only the agent knows: the ports of the node's other inbounds
-// on the same network and the hops already accepted in this round (ids are visited in order, so the
-// lower id wins an overlap and the higher one is refused).
+// checkHop is hostctl.ValidateHop plus what only the agent knows: the ports and side listeners of the
+// node's inbounds on the same network and the hops already accepted in this round (ids are visited in
+// order, so the lower id wins an overlap and the higher one is refused).
 func checkHop(h hostctl.Hop, accepted []hostctl.Hop, m *model, ssh []uint16) error {
 	reserved := append([]uint16(nil), ssh...)
 	for id, in := range m.inbounds {
-		if id != h.InboundID && in.spec.Listen.Network == h.Network {
-			reserved = append(reserved, in.spec.Listen.Port)
+		for _, listen := range append([]plugin.Listen{in.spec.Listen}, plugin.SideListens(in.spec)...) {
+			if listen.Network != h.Network || listen.Port == 0 {
+				continue
+			}
+			if id == h.InboundID && listen.Network == in.spec.Listen.Network && listen.Port == in.spec.Listen.Port {
+				continue // ValidateHop lets the inbound's own port lie in its range
+			}
+			reserved = append(reserved, listen.Port)
 		}
 	}
 	if err := hostctl.ValidateHop(h, reserved); err != nil {

@@ -187,6 +187,39 @@ func TestHealthViewsRemoveAddressesFromErrorDetailsAndAlertParams(t *testing.T) 
 	}
 }
 
+// Plain WireGuard and AmneziaWG are one plugin: every answer that names the protocol of a profile also gives the version, "protocol"
+// stays the plugin id the plans take, and the other protocols have no such field.
+func TestAnswersTellWireGuardFromAmneziaWG(t *testing.T) {
+	for name, view := range map[string]func(protocol, version string) any{
+		"node_get inbounds": func(p, v string) any {
+			return nodeGetView(&adminv1.GetNodeResponse{Node: &adminv1.Node{}, Inbounds: []*adminv1.Inbound{{Protocol: p, AwgVersion: v}}}).Inbounds[0]
+		},
+		"profiles_list, profile_get": func(p, v string) any {
+			return profileSummaryView(&adminv1.ProfileSummary{Protocol: p, AwgVersion: v}, nil)
+		},
+		"relays_list": func(p, v string) any { return relayView(&adminv1.Relay{Protocol: p, AwgVersion: v}) },
+		"relay_candidates": func(p, v string) any {
+			return relayCandidatesView("nod_1", "de1", &adminv1.ListRelayCandidatesResponse{Candidates: []*adminv1.RelayCandidate{{Protocol: p, AwgVersion: v}}}).Candidates[0]
+		},
+		"user_get profiles": func(p, v string) any { return profileRefs([]*adminv1.ProfileRef{{Protocol: p, AwgVersion: v}})[0] },
+		"checks_results": func(p, v string) any {
+			return checksView(&adminv1.GetChecksResponse{Columns: []*adminv1.CheckColumn{{Protocol: p, AwgVersion: v}}}).Columns[0]
+		},
+	} {
+		for _, c := range []struct{ protocol, version string }{{"awg", "wg"}, {"awg", "3.1"}, {"hysteria2", ""}} {
+			b, err := json.Marshal(view(c.protocol, c.version))
+			var got map[string]any
+			if err != nil || json.Unmarshal(b, &got) != nil {
+				t.Fatalf("%s: %s, %v", name, b, err)
+			}
+			version, has := got["awg_version"]
+			if got["protocol"] != c.protocol || has != (c.version != "") || has && version != c.version {
+				t.Errorf("%s of %s %q: protocol %v, awg_version %v", name, c.protocol, c.version, got["protocol"], version)
+			}
+		}
+	}
+}
+
 // checks_results splits the response time from the connect time and names the UDP loss of the panel's host.
 func TestChecksResultsContent(t *testing.T) {
 	e := newTestEnv(t)
@@ -330,6 +363,7 @@ func TestGroupsList(t *testing.T) {
 // Text from data is cut and cleaned: no line breaks, no invisible characters, no run of blanks.
 func TestUntrustedTextIsCleaned(t *testing.T) {
 	e := newTestEnv(t)
+	e.w.inboundCDN = true
 	_, secret := e.token(ProfileReadonly)
 	s := e.session(secret)
 	v := decode[UserGetV](t, mustOK(t, s, "user_get", map[string]any{"user_id": "usr_evil"}))
@@ -421,6 +455,7 @@ func TestBadArguments(t *testing.T) {
 
 func TestNodePortsReadonlyUsesStoredRowsAndOperatorCanCheck(t *testing.T) {
 	e := newTestEnv(t)
+	e.w.inboundCDN = true
 	_, readonlySecret := e.token(ProfileReadonly)
 	readonly := e.session(readonlySecret)
 	stored := decode[NodePortsV](t, mustOK(t, readonly, "node_ports", map[string]any{"node": "de1"}))

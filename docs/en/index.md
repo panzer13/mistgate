@@ -51,7 +51,7 @@ The app talks to the panel only when it fetches its link. VPN traffic goes strai
 - **Panel.** One per installation. It holds the people, the protocol settings and the servers, and serves the admin, the subscriptions and the user pages.
 - **Node and agent.** A Linux server that carries the traffic, and the `mistgate-node` service on it.
 - **Profile.** A ready set of settings of a protocol. It does nothing until it is put on a node.
-- **Group.** A set of profiles. Every user is in one group and gets its profiles.
+- **Group.** A set of profiles. A user is in one or several groups and gets their profiles.
 - **User.** A person with access: a group, a traffic quota, a term and a device limit.
 - **Subscription link.** One secret link per person: an app gets its servers, a browser gets the person's page.
 
@@ -184,6 +184,7 @@ You know it works when a device appears in the user's **Devices** list, the pers
 - [TrustTunnel](guide/trusttunnel.md): a VPN over ordinary HTTPS with official apps on every platform (experimental): what it needs, the settings, the person's `tt://` key, and its limits.
 - [DNS tunnel](guide/dns-tunnel.md): an emergency channel inside DNS queries for networks where only DNS gets out (experimental): the domain it needs, the two records at the registrar and their check, the settings, and who receives it.
 - [AmneziaWG](guide/amneziawg.md): AmneziaWG 2.0 and 3.1 profiles, userspace or the kernel module, devices and keys.
+- [WireGuard](guide/wireguard.md): plain WireGuard for routers, NAS and TV boxes, a file or a QR code per device.
 - [WARP](guide/warp.md): sending a profile's traffic out through Cloudflare WARP.
 - [Relays through an entry node](guide/relays.md): when a relay helps people whose network blocks a node, what it cannot solve, what the entry sees, and how to add one.
 
@@ -215,7 +216,7 @@ You know it works when a device appears in the user's **Devices** list, the pers
 
 - [Health](operations/health.md): client-eye checks, the node doctor and alerts.
   - [Client-eye checks](operations/health/checks.md): how the panel tests every profile as a real client: the matrix, the numbers, MTProto and the UDP notice.
-  - [Node doctor](operations/health/doctor.md): the 23 checks of the host, the ten one-click fixes and accepting a warning.
+  - [Node doctor](operations/health/doctor.md): the 26 checks of the host, the eleven one-click fixes and accepting a warning.
   - [Alerts](operations/health/alerts.md): how alerts open and close, their kinds, badges, buttons and muting.
 - [Reachability](operations/reachability.md): whether the nodes open from inside a country: Globalping, the block lists, the TSPU probe, each node's week and the alert.
 - [Own probes](operations/probes.md): a router or a server of yours inside a country checks the nodes from its own network; Keenetic, install, update, remove, what it does and what the provider sees.

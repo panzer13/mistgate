@@ -28,6 +28,7 @@ vi.mock("@/lib/api", async (orig) => ({
         profiles: [
           { id: "p_hy", name: "hy2 · 443", protocol: "hysteria2" },
           { id: "p_awg", name: "AWG 3.1", protocol: "awg" },
+          { id: "p_wg", name: "WG home", protocol: "awg", awgVersion: "wg" },
         ],
       }),
     listProtocols: () => Promise.resolve({ protocols: [{ id: "hysteria2", apps: [App.HAPP] }, { id: "awg", apps: [App.AMNEZIA] }] }),
@@ -107,13 +108,25 @@ describe("the Groups tab", () => {
     // the subscription works on two nodes; the AmneziaWG profile is in the group but runs on no node: said in warning colour
     expect(c.textContent).toContain("Happ · 2 nodes");
     expect(c.textContent).toContain("AmneziaVPN keys");
-    expect(c.textContent).toContain("no AmneziaWG of the group runs on an enabled node");
+    expect(c.textContent).toContain("no AmneziaWG or WireGuard of the group runs on an enabled node");
     expect(c.textContent).toContain("Hysteria2");
     expect(c.textContent).toContain("AmneziaWG");
     // the facts: people, profiles, nodes, DNS
     expect([...c.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["People", "Profiles", "Nodes", "DNS"]);
     expect([...c.querySelectorAll("dd")].map((d) => d.textContent)[0]).toBe("5");
     expect(card("test").textContent).toContain("No profiles: the group gives nothing");
+  });
+
+  it("names the keys by what the group has: AmneziaVPN, WireGuard or both", async () => {
+    await mount([
+      group({ id: "g1", name: "awg", profileIds: ["p_awg"], amneziaNodes: 1 }),
+      group({ id: "g2", name: "wg", profileIds: ["p_wg"], amneziaNodes: 1 }),
+      group({ id: "g3", name: "both", profileIds: ["p_awg", "p_wg"], amneziaNodes: 1 }),
+    ]);
+    expect(card("awg").textContent).toContain("AmneziaVPN keys");
+    expect(card("wg").textContent).toContain("WireGuard keys");
+    expect(card("wg").textContent).not.toContain("Amnezia");
+    expect(card("both").textContent).toContain("AmneziaVPN and WireGuard keys");
   });
 
   it("offers a dashed tile for a new group, and a click on it opens the window", async () => {
@@ -142,7 +155,7 @@ describe("the Groups tab", () => {
     expect(text()).toContain("No groups yet");
     await click(button("Create “Everyone” with all profiles"));
     await settle();
-    expect(createGroup).toHaveBeenCalledWith({ name: "Everyone", profileIds: ["p_hy", "p_awg"] });
+    expect(createGroup).toHaveBeenCalledWith({ name: "Everyone", profileIds: ["p_hy", "p_awg", "p_wg"] });
   });
 
   it("shows no actions to a read-only admin: no Delete, no tile", async () => {
@@ -218,7 +231,7 @@ describe("the window of a new group", () => {
     await type(d.querySelector<HTMLInputElement>("input")!, "colleagues");
     expect(create().getAttribute("aria-disabled")).toBe("false");
     // both ways start on; switching the keys off takes the AmneziaWG profile out
-    const awg = [...d.querySelectorAll<HTMLElement>("[role=switch]")].find((s) => s.getAttribute("aria-label") === "AmneziaVPN")!;
+    const awg = [...d.querySelectorAll<HTMLElement>("[role=switch]")].find((s) => s.getAttribute("aria-label") === "AmneziaVPN and WireGuard keys")!;
     expect(awg.getAttribute("aria-checked")).toBe("true");
     await click(awg);
     expect(awg.getAttribute("aria-checked")).toBe("false");
@@ -254,6 +267,15 @@ describe("the window of a new group", () => {
 });
 
 describe("editing a group in its window", () => {
+  it("names the keys of a plain WireGuard profile that goes", async () => {
+    updateGroup.mockResolvedValue({ group: group(), impact: { users: 5, lost: [{ id: "p_awg", name: "Routers", protocol: "awg", awgVersion: "wg", awgDevices: 2 }], gained: [], gainedNodeIds: [], lostNodeIds: [] } });
+    await mount([group()], { children: <GroupEditModal group={group()} open onOpenChange={() => {}} /> });
+    await click(button("AWG 3.1"));
+    await click(button("Save"));
+    await settle();
+    expect(dialog().textContent).toContain("5 people lose: “Routers” (2 WireGuard keys stop working)");
+  });
+
   it("asks before taking a profile away from its people, with what they lose, and then saves", async () => {
     updateGroup.mockImplementation(async (r: { dryRun?: boolean }) =>
       r.dryRun
@@ -266,7 +288,7 @@ describe("editing a group in its window", () => {
     await click(button("Save"));
     await settle();
     expect(updateGroup).toHaveBeenCalledTimes(1);
-    expect(updateGroup).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: true, profileIds: { values: ["p_hy"] } }));
+    expect(updateGroup).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: true, removeProfileIds: ["p_awg"] }));
     expect(dialog().textContent).toContain("5 people lose: “AWG 3.1” (2 AmneziaVPN keys stop working)");
     await click(button("Take it away from 5 people"));
     await settle();

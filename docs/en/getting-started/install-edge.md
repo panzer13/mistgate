@@ -209,6 +209,12 @@ The admin shows "Not available in the Cloudflare edition yet" in the places belo
 | Updating the panel | There is no self-update: update by running the command again (below). |
 | Own decoy site | A node cannot get the **Own site** decoy: this edition does not store uploaded bundles. |
 | TSPU probe | The [TSPU probe](../operations/reachability.md#tspu-probe) of the country check does not run: a run takes minutes and the scheduled jobs of this edition have seconds. The card says it is unavailable. Globalping and the block lists work. |
+| Node checks | The **Checks** tab of a node and the fleet comparison do not work. |
+| [TrustTunnel](../guide/trusttunnel.md), Mist and the [DNS tunnel](../guide/dns-tunnel.md) | Profiles of these protocols are not available. |
+| System updates of servers | [System updates](../operations/updates/os.md) from the panel do not work. |
+| Own probes | [Own probes](../operations/probes.md) are not available. |
+| Sites nearby | **Find sites nearby** for a REALITY target does not work. |
+| Subscription host | A [subscription host](../guide/subscription-host.md) (a panel at home behind NAT) cannot be set up. |
 
 ### Limits that matter for devices
 
@@ -237,7 +243,7 @@ Download a newer `mistgate` (or pass `--version vX.Y.Z`) and run the command aga
 mistgate edge deploy --host panel.example.com
 ```
 
-It reads the key file, so the keys, the database and the secret paths stay. It uploads the scripts whose content changed (a release that leaves the front Worker alone does not restart the agents' connections), applies the new Durable Object migrations and makes a new setup token, which you can ignore (it is why admin is uploaded every time). A bundle that is older than what is deployed is refused before anything is uploaded. While the front Worker is replaced, connected agents reconnect on their own and an SSH install in progress is retried (its third interruption fails it). The key file is rewritten with the new bundle version; the master key stays, so your earlier backup of the file still opens everything. Read the release notes first: there is no backup of the database to go back to, and a rollback does not touch it.
+It reads the key file, so the keys, the database and the secret paths stay. It uploads the scripts whose content changed (a release that leaves the front Worker alone does not restart the agents' connections), applies the new Durable Object migrations and makes a new setup token, which you can ignore (it is why admin is uploaded every time). A bundle that is older than what is deployed is refused before anything is uploaded (`--allow-older` deploys an older release anyway; the database stays as the newer one left it). While the front Worker is replaced, connected agents reconnect on their own and an SSH install in progress is retried (its third interruption fails it). The key file is rewritten with the new bundle version; the master key stays, so your earlier backup of the file still opens everything. Read the release notes first: there is no backup of the database to go back to, and a rollback does not touch it.
 
 #### How to update the nodes themselves
 
@@ -254,6 +260,7 @@ mistgate edge deploy --host panel.example.com --rollback
 Before an update uploads anything, the command notes in the key file the active version of each of the six scripts and its cron schedule. `--rollback` puts them back through Cloudflare's deployments, the front Worker first and then the others in the reverse order of the upload, and restores the schedules. It uses the same token, takes no bundle and uploads nothing; with `--dry-run` it only lists what it would restore. A script that the last update created has no earlier version and stays as it is.
 
 - The D1 database is not rolled back. A release is meant to change its schema only by adding to it, so the version before the update still runs on it.
+- Before you go back to a version that has no [WireGuard](../guide/wireguard.md) profiles, delete them. That version cannot run them; the other profiles keep working.
 - It goes back one update: the key file keeps the versions before the last new bundle. After the first deploy there is nothing to go back to.
 - The next `mistgate edge deploy` uploads all six scripts again.
 

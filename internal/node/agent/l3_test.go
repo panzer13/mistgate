@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -278,6 +279,24 @@ type tunHost struct {
 	err      error
 	v6       string // TunnelV6Fallback
 	counters map[uint16]uint64
+	dnsSets  [][]hostctl.Tunnel // every redirect asked for (SetTunnelDNS)
+	dnsErr   error              // what SetTunnelDNS answers
+}
+
+func (h *tunHost) SetTunnelDNS(_ context.Context, ts []hostctl.Tunnel) error {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	h.dnsSets = append(h.dnsSets, slices.Clone(ts))
+	h.ord.add(fmt.Sprintf("redirect:%d", len(ts)))
+	return h.dnsErr
+}
+
+func (h *tunHost) RetryNow() { h.ord.add("retry") }
+
+func (h *tunHost) redirects() [][]hostctl.Tunnel {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	return slices.Clone(h.dnsSets)
 }
 
 func (h *tunHost) TunnelV6Fallback() string {
@@ -1160,5 +1179,182 @@ func TestDoctorSeesTheL3Path(t *testing.T) {
 	rep, _ = x.a.doc.Run(context.Background(), []string{"awg_backend"})
 	if h := rep.Results[0].Params["hint"]; rep.Results[0].Status.String() != "FAIL" || h != "unit_outdated" {
 		t.Errorf("awg_backend = %v %v", rep.Results[0].Status, rep.Results[0].Params)
+	}
+}
+
+func TestTunnelResolverFollowsFirewall(t *testing.T) {
+	calls := make(chan []netip.Prefix, 10)
+	x := newL3Tuned(t, 3, false, func(a *Agent) {
+		a.sweepEvery = time.Hour // a sweep would ask for the sockets on its own, between the steps
+		a.cfg.ResolverListen = func(want []netip.Prefix, _ [2]uint16) (served []netip.Addr, err error) {
+			calls <- append([]netip.Prefix(nil), want...)
+			for _, p := range want {
+				served = append(served, p.Addr())
+			}
+			return served, nil
+		}
+	})
+	x.waitConnected()
+	first := fullState(1, awgInb("inb_a", 51842, "10.66.4", "direct", awgCred("c1")))
+	first.Settings = &pb.NodeSettings{NodeResolverEnabled: true}
+	mustApply(t, x.panel, first)
+	select {
+	case got := <-calls:
+		if len(got) != 1 || got[0] != netip.MustParsePrefix("10.66.4.1/22") {
+			t.Fatalf("addresses %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no resolver call")
+	}
+	// The ports are opened in UFW for as long as there is a tunnel, and only then.
+	opened := func() (n int) {
+		udp, tcp := x.host.udpPorts(), x.host.tcpPorts()
+		for _, port := range []uint16{15353, 15354} {
+			if slices.Contains(udp[len(udp)-1], hostctl.UDPInboundPort{Port: port}) {
+				n++
+			}
+			if slices.Contains(tcp[len(tcp)-1], port) {
+				n++
+			}
+		}
+		return n
+	}
+	if got := opened(); got != 4 {
+		t.Errorf("%d of the 4 resolver ports are among those the host firewall lets in", got)
+	}
+	// A refused tunnel table: the sockets are asked for before it, the redirect is left as it was.
+	x.tun.setErr(errors.New("firewall failure"))
+	redirects := len(x.tun.redirects())
+	mustApply(t, x.panel, fullState(2, awgInb("inb_a", 51842, "10.66.4", "direct", awgCred("c1"))))
+	if got := len(x.tun.redirects()); got != redirects {
+		t.Fatalf("%d redirects after a firewall failure, had %d", got, redirects)
+	}
+	for len(calls) > 0 {
+		<-calls
+	}
+	x.tun.setErr(nil)
+	mustApply(t, x.panel, fullState(3))
+	select {
+	case got := <-calls:
+		if len(got) != 0 {
+			t.Fatalf("addresses %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no removal call")
+	}
+	if opened() != 0 {
+		t.Error("a resolver port stays open without a tunnel")
+	}
+}
+
+// The node resolver is off until the owner switches it on: no socket is asked for, no rule and no open port names it. A
+// switch-off takes everything down once and then leaves it alone.
+func TestNodeResolverOffByDefault(t *testing.T) {
+	calls := make(chan []netip.Prefix, 32)
+	x := newL3Tuned(t, 3, false, func(a *Agent) {
+		a.sweepEvery = time.Hour // a sweep would ask for the sockets on its own, between the steps
+		a.cfg.ResolverListen = func(want []netip.Prefix, _ [2]uint16) (served []netip.Addr, err error) {
+			calls <- append([]netip.Prefix(nil), want...)
+			for _, p := range want {
+				served = append(served, p.Addr())
+			}
+			return served, nil
+		}
+	})
+	x.waitConnected()
+	state := func(rev uint64, on bool) *pb.DesiredState {
+		ds := fullState(rev, awgInb("inb_a", 51842, "10.66.4", "direct", awgCred("c1")))
+		ds.Settings = &pb.NodeSettings{NodeResolverEnabled: on}
+		return ds
+	}
+	traces := func() (rules, port bool) {
+		x.tun.tmu.Lock()
+		set := x.tun.sets[len(x.tun.sets)-1]
+		x.tun.tmu.Unlock()
+		text, err := hostctl.RenderTunnels(set, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		udp, tcp := x.host.udpPorts(), x.host.tcpPorts()
+		for _, p := range []uint16{15353, 15354} {
+			port = port || slices.Contains(udp[len(udp)-1], hostctl.UDPInboundPort{Port: p}) || slices.Contains(tcp[len(tcp)-1], p)
+		}
+		return strings.Contains(text, "15353") || strings.Contains(text, "15354"), port
+	}
+	noSettings := state(1, false)
+	noSettings.Settings = nil // a panel that says nothing about it
+	mustApply(t, x.panel, noSettings)
+	mustApply(t, x.panel, state(2, false))
+	if rules, port := traces(); rules || port || len(calls) != 0 {
+		t.Fatalf("off by default: rules %v, open port %v, %d calls for sockets", rules, port, len(calls))
+	}
+	mustApply(t, x.panel, state(3, true))
+	if rules, port := traces(); !rules || !port || len(calls) == 0 {
+		t.Fatalf("on: rules %v, open port %v, %d calls for sockets", rules, port, len(calls))
+	}
+	for len(calls) > 0 {
+		<-calls
+	}
+	mustApply(t, x.panel, state(4, false))
+	if rules, port := traces(); rules || port {
+		t.Errorf("switched off: rules %v, open port %v", rules, port)
+	}
+	if len(calls) != 1 || len(<-calls) != 0 {
+		t.Error("switched off: the sockets were not closed once")
+	}
+	mustApply(t, x.panel, state(5, false))
+	if len(calls) != 0 {
+		t.Errorf("off: %d more calls", len(calls))
+	}
+}
+
+// servedListen is a ResolverListen that opens everything it is asked for and reports how much that was.
+func servedListen(calls chan<- int) func([]netip.Prefix, [2]uint16) ([]netip.Addr, error) {
+	return func(want []netip.Prefix, _ [2]uint16) (served []netip.Addr, err error) {
+		calls <- len(want)
+		for _, p := range want {
+			served = append(served, p.Addr())
+		}
+		return served, nil
+	}
+}
+
+// Switched off while the node was away: the HelloAck brings it, the rules follow, and a restart does not bring it back.
+func TestNodeResolverSwitchedOffWhileOfflineStaysOff(t *testing.T) {
+	x := newL3Tuned(t, 3, false, func(a *Agent) {
+		a.sweepEvery = time.Hour
+		a.cfg.ResolverListen = servedListen(make(chan int, 32))
+	})
+	x.waitConnected()
+	ds := fullState(1, awgInb("inb_a", 51842, "10.66.4", "direct", awgCred("c1")))
+	ds.Settings = &pb.NodeSettings{NodeResolverEnabled: true, StatsIntervalS: 7}
+	mustApply(t, x.panel, ds)
+	x.panel.settings.Store(&pb.NodeSettings{})
+	x.panel.dropConn()
+	x.waitConnected()
+	eventually(t, func() bool { s := x.tun.lastSet(); return len(s) == 1 && s[0].DNSPorts == [2]uint16{} }, "the rules follow the HelloAck")
+	eventually(t, func() bool {
+		m, err := loadState(x.dir, func(string) bool { return true })
+		return err == nil && !m.settings.GetNodeResolverEnabled() && m.settings.GetStatsIntervalS() == 7
+	}, "a restart must not switch it on again, nor lose the other settings")
+}
+
+func TestNodeResolverOffClosesSocketsWhenTheFirewallFails(t *testing.T) {
+	calls := make(chan int, 32)
+	x := newL3Tuned(t, 3, false, func(a *Agent) {
+		a.sweepEvery = time.Hour
+		a.cfg.ResolverListen = servedListen(calls)
+	})
+	x.waitConnected()
+	ds := fullState(1, awgInb("inb_a", 51842, "10.66.4", "direct", awgCred("c1")))
+	ds.Settings = &pb.NodeSettings{NodeResolverEnabled: true}
+	mustApply(t, x.panel, ds)
+	for len(calls) > 0 {
+		<-calls
+	}
+	x.tun.setErr(errors.New("nft failed"))
+	mustApply(t, x.panel, &pb.DesiredState{Revision: 2, BaseRevision: 1, Settings: &pb.NodeSettings{}})
+	if len(calls) != 1 || <-calls != 0 {
+		t.Fatal("the sockets stay open")
 	}
 }

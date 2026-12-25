@@ -3,7 +3,7 @@ title: İstemci uygulamaları
 description: "Her platformda hangi uygulamanın önerileceği, her birinin abonelikten ne aldığı, tek dokunuşla ekleme bağlantıları ve yedekleri ile uygulamaların yönetim panelinde ve MCP üzerinden nasıl ayarlanacağı. kl!ck, Mistgate'in önerdiği masaüstü uygulamasıdır."
 ---
 
-Mistgate'in kendi istemcisi yoktur. İnsanlar mevcut uygulamalarla bağlanır ve panel her uygulamaya onun okuyabildiğini verir. Bu sayfa hangi uygulamanın hangi platforma uyduğunu, her birinin ne aldığını, [kullanıcı sayfasındaki](user-page.md) tek dokunuşluk **Ekle** düğmesinin nasıl çalıştığını ve uygulamaları nasıl ayarladığınızı anlatır.
+Mistgate'in kendi uygulaması şimdilik yalnızca Windows için var; macOS sürümü hazırlanıyor. Diğer platformlarda insanlar mevcut uygulamalarla bağlanır ve panel her uygulamaya onun okuyabildiğini verir. Bu sayfa hangi uygulamanın hangi platforma uyduğunu, her birinin ne aldığını, [kullanıcı sayfasındaki](user-page.md) tek dokunuşluk **Ekle** düğmesinin nasıl çalıştığını ve uygulamaları nasıl ayarladığınızı anlatır.
 
 ## Hangi platformda hangi uygulama
 
@@ -28,6 +28,7 @@ Tek bir abonelik bağlantısı her uygulamaya hizmet eder. Panel biçimi uygulam
 | v2rayNG, v2rayN ve Xray çekirdekli diğer uygulamalar | Bağlantı listesi (base64) ya da sizin bir kuralınızla Xray JSON | Hysteria2 ve VLESS sunucuları. Bağlantı listesinde uygulamanın `hysteria2://` ve `vless://` (REALITY, XHTTP) bağlantılarını okuyup okumadığı sürümüne bağlıdır. Xray JSON'da sunucu başına bir yapılandırma; AmneziaWG yok, Gecko'lu Hysteria2 yok. |
 | sing-box uygulamaları (SFA, SFI, SFM) | sing-box JSON: User-Agent değerleri `SFA (sing-box …`, `SFI (sing-box …` ya da `SFM (sing-box …` ile başlar, varsayılan `sing-box` kuralı bunu alır | Hysteria2 (Let's Encrypt, Gecko yok) ve VLESS (TCP ya da WebSocket) sunucularından oluşan tek bir anahtar ve kişinin DNS'i. Bkz. [sing-box](#sing-box). |
 | AmneziaVPN, AmneziaWG uygulamaları | Abonelik yok: kişinin sayfasından cihaz başına bir anahtar (`vpn://`, bir `.conf` dosyası ya da QR kodu) | Yalnızca AmneziaWG. |
+| WireGuard, yönlendiriciler, NAS | Abonelik yok: cihaz başına bir `.conf` dosyası ya da QR kodu, yönetim panelinde kişinin kartından verilir | Yalnızca [WireGuard](wireguard.md). |
 | Telegram | Abonelik yok: kişinin sayfasından ya da yönetim panelinden bir `tg://proxy` bağlantısı | Yalnızca MTProto sunucuları, kişi başına bir anahtarla. Bkz. [Telegram](#telegram). |
 
 AmneziaWG sunucuları mihomo çekirdekli bir uygulamaya yalnızca kişinin AmneziaVPN yolu açıksa (kullanıcı kartında ya da grupta **Abonelikteki uygulamalar**) ve grubun bir düğümde AmneziaWG profili varsa ulaşır. Böyle bir uygulamanın ilk çekişi cihazına AmneziaWG anahtarlarını verir. Çekirdek yeterince yeni olmalıdır: panel, her anahtarın yanında AmneziaWG 3.1 için Mihomo 1.19.30 ya da daha yenisini, 2.0 için 1.19.14'ü listeler ([AmneziaWG](amneziawg.md)).

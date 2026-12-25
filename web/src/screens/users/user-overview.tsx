@@ -3,12 +3,16 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Scramble } from "@/components/fx/scramble-react";
 import { Button } from "@/components/ui/button";
+import { FilterChips } from "@/components/ui/chips";
 import { Flag } from "@/components/ui/flag";
 import { ProtocolTag } from "@/components/ui/protocol-tag";
-import { users } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { useFmt, type Fmt } from "@/lib/format";
+import { mirrorsQuery } from "@/lib/queries";
+import { onlyWireGuard, protocolName, shownAs } from "@/lib/series";
+import { mirrorState } from "@/lib/submirror";
+import { useIsOwner } from "@/lib/updates";
 import { UserStatus } from "@/gen/mistgate/admin/v1/user_pb";
 import { useLinkAppNames } from "@/screens/subscriptions/queries";
 import { useDnsLabel } from "./dns-select";
@@ -16,7 +20,8 @@ import { DAY, daysLeft, nowSec } from "./format";
 import { ConnectionAlerts } from "./user-connection";
 import { CopyBtn, CardHead, G, GroupTags, P } from "./user-bits";
 import type { DetailN, UserN as User } from "./model";
-import { PagePasswordBlock } from "./page-password";
+import { PagePasswordBlock, usePagePassword } from "./page-password";
+import { usePersonLink } from "./sub-link";
 import { protocolsQuery } from "./rpc";
 import { useTx, type Tx } from "./t";
 import { useReadonly } from "./user-actions";
@@ -33,7 +38,7 @@ export function TrafficPanel({ data, fmt }: { data: DetailN; fmt: Fmt }) {
   const t = useTx();
   const user = data.user!;
   const protocols = useQuery(protocolsQuery);
-  const protoName = (id: string) => protocols.data?.find((p) => p.id === id)?.displayName ?? id;
+  const protoName = (id: string) => protocols.data?.find((p) => p.id === id)?.displayName ?? protocolName(id);
   const [hi, setHi] = useState(-1);
   const [allNodes, setAllNodes] = useState(false);
   const days = data.dailyTraffic;
@@ -152,7 +157,7 @@ function NowCard({ data, nodeName, onDevices, blocked }: { data: DetailN; nodeNa
           <div key={d.id}>
             <i className="up-dot" aria-hidden />
             <b>{nameOf(d)}</b>
-            <span>{[d.client && d.client.split("/").slice(0, 2).join(" "), d.protocols?.[0]].filter(Boolean).join(" · ")}</span>
+            <span>{[d.client && d.client.split("/").slice(0, 2).join(" "), d.awgVersion === "wg" ? "WireGuard" : d.protocols?.[0]].filter(Boolean).join(" · ")}</span>
             <span className="up-tag font-mono">{d.onlineNodeIds.map(nodeName).join(", ")}</span>
             <em>{t("users.devKeyOnline")}</em>
           </div>
@@ -167,31 +172,52 @@ function NowCard({ data, nodeName, onDevices, blocked }: { data: DetailN; nodeNa
  * The subscription link of a person and the password of their page (computed from the link and a number the panel keeps). Read when the page
  * opens (owner and helpers; an observer is not let), never cached. A new link is made in the send window ("QR and send").
  */
-export function useSubLink(user: User) {
+function useSubLink(user: User) {
   const t = useTx();
   const readonly = useReadonly();
-  const q = useQuery({
-    queryKey: ["users", "link", user.id],
-    queryFn: async ({ signal }) => {
-      const r = await users.getSubscriptionLink({ userId: user.id }, { signal });
-      return { url: r.url, password: r.pagePassword };
-    },
-    enabled: !readonly,
-    gcTime: 0,
-    staleTime: 0,
-  });
-  return { readonly, url: q.data?.url ?? "", password: q.data?.password ?? "", ready: !q.isPending, error: q.isError ? errorText(q.error, t) : "" };
+  const { url, password, removed, ready, unsure, error } = usePersonLink(user.id, { pageOpen: user.pageOpen, enabled: !readonly });
+  return { readonly, url, password, removed, ready, unsure, error: error ? errorText(error, t) : "" };
 }
 
-/** The page password (the board's .us-pw): see PagePasswordBlock. */
-export function PagePassword({ user, link }: { user: User; link: ReturnType<typeof useSubLink> }) {
-  return <PagePasswordBlock userId={user.id} open={user.pageOpen} password={link.password} ready={link.ready} readonly={link.readonly} stacked className="mt-1" />;
+/**
+ * The same subscription through a mirror (the board's .mr-u): a second link for the apps that do not know of mirrors. For the owner, and
+ * only while a mirror runs. A mirror has the subscriptions at its own address, so the link is that and the person's token.
+ */
+function MirrorLink({ url }: { url: string }) {
+  const t = useTx();
+  const owner = useIsOwner();
+  const [picked, setPicked] = useState("");
+  const q = useQuery({ ...mirrorsQuery, enabled: owner });
+  const running = owner ? (q.data?.mirrors ?? []).filter((m) => m.url && mirrorState(t, m).tone === "ok") : [];
+  const mirror = running.find((m) => m.nodeId === picked) ?? running[0];
+  if (!url || !mirror) return null;
+  const link = mirror.url + url.slice(url.lastIndexOf("/") + 1);
+  return (
+    <div className="up-mr">
+      <b>{t("up.mirror.title")}</b>
+      {running.length > 1 && (
+        <FilterChips
+          aria-label={t("up.mirror.title")}
+          className="gap-1.5 *:max-w-full *:data-checked:border-accent-line! *:data-checked:bg-[color-mix(in_srgb,var(--accent-mark)_8%,transparent)]!"
+          value={mirror.nodeId}
+          onValueChange={setPicked}
+          options={running.map((m) => ({ value: m.nodeId, label: <span className="min-w-0 truncate font-mono text-xs" dir="ltr">{m.name}</span> }))}
+        />
+      )}
+      <div className="up-code">
+        <code dir="ltr">{link}</code>
+        <CopyBtn value={link} label={t("common.copy")} ariaLabel={`${t("common.copy")}: ${t("up.mirror.title")}`} />
+      </div>
+      <small>{t("up.mirror.hint")}</small>
+    </div>
+  );
 }
 
 /** The link card (the board's .up-lkc): the subscription link to copy, a way to the QR window, the page's password. */
 export function LinkCard({ user, onQr }: { user: User; onQr: () => void }) {
   const t = useTx();
   const link = useSubLink(user);
+  const pw = usePagePassword(user.id);
   return (
     <section className="up-card up-lkc">
       <CardHead title={t("up.linkTitle")}>
@@ -213,8 +239,9 @@ export function LinkCard({ user, onQr }: { user: User; onQr: () => void }) {
                 <G d={P.qr} size={16} />
               </Button>
             </div>
-            <small>{t("up.linkHint")}</small>
-            <PagePassword user={user} link={link} />
+            {link.error && link.unsure ? <small className="up-crit">{t("users.linkMaybe")}</small> : <small>{t("up.linkHint")}</small>}
+            <MirrorLink url={link.url} />
+            <PagePasswordBlock pw={pw} open={user.pageOpen || link.removed} password={link.password} ready={link.ready} readonly={link.readonly} className="mt-1" />
           </>
         )}
       </div>
@@ -231,7 +258,8 @@ function FactsCard({ data, onEditNodes }: { data: DetailN; onEditNodes: () => vo
   const now = nowSec();
   const left = daysLeft(user.expiresUnix, now);
   const expired = user.expiresUnix > 0 && user.expiresUnix <= now;
-  const apps = [user.apps?.happ && linkApps, user.apps?.amnezia && "AmneziaVPN", user.apps?.telegram && "Telegram", user.apps?.trustTunnel && "TrustTunnel", user.apps?.mistgate !== false && user.apps?.happ && t("users.mistgate")].filter(Boolean).join(", ");
+  const wg = data.profiles.some((p) => shownAs(p) === "wg");
+  const apps = [user.apps?.happ && linkApps, user.apps?.amnezia && !onlyWireGuard(data.profiles) && "AmneziaVPN", user.apps?.amnezia && wg && "WireGuard", user.apps?.telegram && "Telegram", user.apps?.trustTunnel && "TrustTunnel", user.apps?.mistgate !== false && user.apps?.happ && t("users.mistgate")].filter(Boolean).join(", ");
   const all = data.nodeAccess.length;
   const picked = user.nodes?.all ? all : data.nodeAccess.filter((n) => user.nodes?.nodeIds.includes(n.nodeId)).length;
   const facts: { l: string; v: React.ReactNode; c?: string }[] = [

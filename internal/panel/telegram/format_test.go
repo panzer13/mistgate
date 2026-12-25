@@ -133,7 +133,6 @@ func TestTelegramMessageTablesHaveAllLanguageTexts(t *testing.T) {
 		{"checkTitles", checkTitles},
 		{"whyVariants", whyVariants},
 		{"torrentEvidence", torrentEvidence},
-		{"backupReasons", backupReasons},
 		{"toolTitles", toolTitles},
 	}
 	for _, table := range tables {
@@ -226,6 +225,27 @@ func TestDoctorAlertLocalizesWARPWithoutInboundIDs(t *testing.T) {
 			if strings.Contains(got, forbidden) {
 				t.Errorf("%s message contains %q: %q", tc.lang, forbidden, got)
 			}
+		}
+	}
+}
+
+func TestDoctorAlertSaysWhatIsWrongWithTheNodeResolver(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		lang L
+		want string
+	}{
+		{"node_resolver.down", "en", "It does not answer"},
+		{"node_resolver.down", "ru", "Не отвечает. У тех, кто пользуется резолвером этой ноды"},
+		{"node_resolver.down", "zh", "没有回应"},
+		{"node_resolver.tunnels_down", "en", "some of the AmneziaWG tunnels"},
+		{"node_resolver.tunnels_down", "ru", "не во всех туннелях AmneziaWG"},
+		{"node_resolver.tunnels_down", "zh", "部分 AmneziaWG 隧道"},
+	} {
+		got := alertOpened(tc.lang, store.HealthAlert{Kind: "doctor_fail", Severity: 3, Params: map[string]string{
+			"check": "node_resolver", "detail_code": tc.code, "detail": "self, probe_timeout", "mode": "self"}}, "nl", "")
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "probe_timeout") {
+			t.Errorf("%s %s: %q lacks %q or holds the agent's own words", tc.code, tc.lang, got, tc.want)
 		}
 	}
 }
@@ -375,6 +395,15 @@ func TestPathLossyAlertTextsAreLocalized(t *testing.T) {
 			t.Errorf("%s reason is empty", lang)
 		} else if lang == "en" && reason != "UDP from minsk1 (CIS) to nl1 loses 21% on ports 2053, 2083; from de1 (other region) it arrives 299/300. The loss is on the way from minsk1, not on nl1." {
 			t.Errorf("English path-loss reason = %q", reason)
+		}
+	}
+}
+
+func TestUsersImpactedNamesWireGuard(t *testing.T) {
+	for subject, want := range map[string]string{"wg": "People on WireGuard:", "awg": "People on AmneziaWG:"} {
+		got := alertReason("en", store.HealthAlert{Kind: "users_impacted", Subject: subject, WhyKey: "health.alert.users_impacted.why.gone", Params: map[string]string{"now": "0", "usual": "5"}})
+		if !strings.HasPrefix(got, want) {
+			t.Errorf("%s: %q, want %q first", subject, got, want)
 		}
 	}
 }

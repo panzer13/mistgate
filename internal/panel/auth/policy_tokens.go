@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"sort"
+
 	"github.com/mistgate/mistgate/gen/mistgate/admin/v1/adminv1connect"
 	"github.com/mistgate/mistgate/internal/panel/store"
 )
@@ -31,8 +33,13 @@ const (
 // field that looks like one must be listed in TestTokenReachableResponsesCarryNoSecret with the reason it is safe.
 var tokenProcedures = map[string]int{
 	// Reads.
-	ProposalListProcedure:                                              TokenAccessDirect, // policy_proposal.go
-	ProposalGetAutomationProcedure:                                     TokenAccessDirect,
+	ProposalListProcedure:          TokenAccessDirect, // policy_proposal.go
+	ProposalGetAutomationProcedure: TokenAccessDirect,
+	// The subscription mirrors (policy_submirror.go). In this table and not in an init: that would link the tables into every Worker.
+	SubMirrorListProcedure:                                             TokenAccessDirect,
+	SubMirrorCheckProcedure:                                            TokenAccessPlanning,
+	SubMirrorSetProcedure:                                              TokenAccessApproved,
+	SubMirrorRemoveProcedure:                                           TokenAccessApproved,
 	adminv1connect.FleetServiceOverviewProcedure:                       TokenAccessDirect,
 	adminv1connect.FleetServiceListEventsProcedure:                     TokenAccessDirect,
 	adminv1connect.NodeServiceListNodesProcedure:                       TokenAccessDirect,
@@ -59,6 +66,7 @@ var tokenProcedures = map[string]int{
 	adminv1connect.SubscriptionServiceListAnnouncementsProcedure:       TokenAccessDirect, // the owner's texts for the user page (announcements_list)
 	adminv1connect.DnsServiceListDnsPresetsProcedure:                   TokenAccessDirect,
 	adminv1connect.DnsServiceGetUserDnsChoicesProcedure:                TokenAccessDirect, // which preset a person picked for the link apps (subscription_preview); preset ids and names only
+	adminv1connect.DnsServiceGetResolverRulesProcedure:                 TokenAccessDirect, // site names the owner blocks or lets through
 	adminv1connect.BackupServiceGetBackupSettingsProcedure:             TokenAccessDirect, // the status only: the handler leaves the storage out of a token's answer (backup_status)
 	adminv1connect.UpdateServiceGetUpdatesProcedure:                    TokenAccessDirect,
 	adminv1connect.UpdateServiceGetOsUpdatesProcedure:                  TokenAccessDirect,
@@ -88,6 +96,8 @@ var tokenProcedures = map[string]int{
 	adminv1connect.UserServiceGetUserConnectionProcedure:   TokenAccessDirect,
 	adminv1connect.NodeServiceGetFleetConnectionsProcedure: TokenAccessDirect,
 	adminv1connect.NodeServiceGetNetworksProcedure:         TokenAccessDirect,
+	// The node resolver of every node: states, counts, node names and versions, no address and no name anybody asked. GetNode shows the same.
+	adminv1connect.NodeServiceGetResolverFleetProcedure: TokenAccessDirect,
 	// The nodes' saved journal (agent.proto JournalEntry): warnings and errors, addresses cut on the node and in the panel.
 	adminv1connect.NodeServiceGetNodeJournalProcedure: TokenAccessDirect,
 	// What a node runs against what the panel wants, its host load per hour and the lossy UDP paths between nodes: hashes cut to
@@ -181,6 +191,8 @@ var tokenProcedures = map[string]int{
 	adminv1connect.DnsServiceCreateDnsPresetProcedure: TokenAccessApproved,
 	adminv1connect.DnsServiceUpdateDnsPresetProcedure: TokenAccessApproved,
 	adminv1connect.DnsServiceDeleteDnsPresetProcedure: TokenAccessApproved,
+	// The resolver's own rules, through resolver_rules_set only.
+	adminv1connect.DnsServiceSetResolverRulesProcedure: TokenAccessApproved,
 	// The announcements of the user page are owner-only API procedures, used by announcement_upsert / announcement_delete only.
 	adminv1connect.SubscriptionServiceCreateAnnouncementProcedure: TokenAccessApproved,
 	adminv1connect.SubscriptionServiceUpdateAnnouncementProcedure: TokenAccessApproved,
@@ -222,6 +234,8 @@ var stepUpProcedures = map[string]bool{
 	FirewallEnableProcedure:                                             true, // closes the server's incoming connections
 	FirewallDisableProcedure:                                            true,
 	FirewallSetExceptionsProcedure:                                      true, // removing one closes a port at once
+	SubMirrorSetProcedure:                                               true, // the node reads the subscriptions that pass it
+	SubMirrorRemoveProcedure:                                            true,
 	adminv1connect.ProvisioningServiceRevealNodeServerPasswordProcedure: true,
 	adminv1connect.ProvisioningServiceForgetNodeServerAccessProcedure:   true,
 	adminv1connect.ProvisioningServiceAddNodeServerKeyProcedure:         true,
@@ -233,6 +247,7 @@ var stepUpProcedures = map[string]bool{
 	adminv1connect.WarpServiceDeleteWarpProcedure:                       true,
 	adminv1connect.ApiTokenServiceCreateApiTokenProcedure:               true,
 	adminv1connect.ApiTokenServiceSetApiTokenBulkProcedure:              true,
+	adminv1connect.ApiTokenServiceSetApiTokenNodeAddressesProcedure:     true,
 	adminv1connect.ApiTokenServiceRevokeApiTokenProcedure:               true,
 	adminv1connect.ApprovalServiceApproveProcedure:                      true,
 	ProposalSetAutomationProcedure:                                      true, // only to choose AUTO (policy_proposal.go)
@@ -262,12 +277,13 @@ var stepUpProcedures = map[string]bool{
 	adminv1connect.ClientCompatServiceUpdateClientCompatProcedure:       true,
 
 	// the password + authenticator-code login (credentials.go)
-	adminv1connect.AuthServiceChangePasswordProcedure:         true,
-	adminv1connect.AuthServiceBeginTotpEnrollmentProcedure:    true,
-	adminv1connect.AuthServiceUpdateSecuritySettingsProcedure: true, // the login captcha (turnstile.go)
-	adminv1connect.UserServiceDeleteUsersProcedure:            true,
-	adminv1connect.AssistantServiceSetProviderKeyProcedure:    true,
-	adminv1connect.AssistantServiceRemoveProviderKeyProcedure: true,
+	adminv1connect.AuthServiceChangePasswordProcedure:                 true,
+	adminv1connect.AuthServiceBeginTotpEnrollmentProcedure:            true,
+	adminv1connect.AuthServiceUpdateSecuritySettingsProcedure:         true, // the login captcha (turnstile.go)
+	adminv1connect.UserServiceDeleteUsersProcedure:                    true,
+	adminv1connect.AssistantServiceSetProviderKeyProcedure:            true,
+	adminv1connect.AssistantServiceRemoveProviderKeyProcedure:         true,
+	adminv1connect.AssistantServiceSetAssistantNodeAddressesProcedure: true,
 }
 
 // userChangePlanProcedures identifies direct-write procedures whose owner-approved plan may exceed the unattended
@@ -285,6 +301,8 @@ var userChangePlanProcedures = map[string][]string{
 // names without the _plan / _apply suffix, as stored in mcp_plan.tool.
 var grantProcedures = map[string][]string{
 	"warp_reregister":             {adminv1connect.WarpServiceRegisterWarpProcedure},
+	"subscription_mirror_set":     {SubMirrorSetProcedure},
+	"subscription_mirror_remove":  {SubMirrorRemoveProcedure},
 	"node_decoy":                  {adminv1connect.NodeServiceSetNodeDecoyModeProcedure},
 	"node_ipv6":                   {adminv1connect.NodeServiceUpdateIpv6EntryProcedure},
 	"node_awg_backend":            {adminv1connect.NodeServiceUpdateNodeProcedure},
@@ -327,6 +345,7 @@ var grantProcedures = map[string][]string{
 	"dns_preset_create":            {adminv1connect.DnsServiceCreateDnsPresetProcedure},
 	"dns_preset_update":            {adminv1connect.DnsServiceUpdateDnsPresetProcedure},
 	"dns_preset_delete":            {adminv1connect.DnsServiceDeleteDnsPresetProcedure},
+	"resolver_rules_set":           {adminv1connect.DnsServiceSetResolverRulesProcedure},
 	"announcement_upsert":          {adminv1connect.SubscriptionServiceCreateAnnouncementProcedure, adminv1connect.SubscriptionServiceUpdateAnnouncementProcedure},
 	"announcement_delete":          {adminv1connect.SubscriptionServiceDeleteAnnouncementProcedure},
 	"node_update":                  {adminv1connect.NodeServiceUpdateNodeProcedure, adminv1connect.ProfileServiceUpdateInboundProcedure},
@@ -393,6 +412,19 @@ func NeedsStepUp(path string) bool {
 func TokenAccess(path string) (access int, ok bool) {
 	access, ok = tokenProcedures[path]
 	return access, ok
+}
+
+// DirectTokenProcedures is every procedure a token reaches over the plain API (TokenAccessDirect), sorted: the end-to-end test of
+// node addresses calls each of them.
+func DirectTokenProcedures() []string {
+	var out []string
+	for path, access := range tokenProcedures {
+		if access == TokenAccessDirect {
+			out = append(out, path)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // profileRole is the role a token profile acts with. An unknown profile acts as readonly.

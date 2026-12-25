@@ -16,6 +16,7 @@ import (
 
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	agentv1 "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
+	"github.com/mistgate/mistgate/internal/enginever"
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/protocols"
 	"github.com/mistgate/mistgate/internal/panel/protocols/awg"
@@ -86,10 +87,14 @@ func (s *Service) ListProtocols(ctx context.Context, _ *connect.Request[adminv1.
 			return nil, s.internal("mask defaults", err)
 		}
 		_, _, _, _, apps := clientApps(p)
-		resp.Protocols = append(resp.Protocols, &adminv1.ProtocolInfo{
+		info := &adminv1.ProtocolInfo{
 			Id: p.ID(), DisplayName: p.DisplayName(), SettingsSchemaJson: string(p.SettingsSchema()),
 			DefaultSettingsJson: string(masked), Apps: apps, Experimental: protocols.IsExperimental(p),
-		})
+		}
+		if v := enginever.Shipped(p.ID()); v.Version != "" {
+			info.Engine = engineMsg(p.ID(), v)
+		}
+		resp.Protocols = append(resp.Protocols, info)
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -115,7 +120,7 @@ func (s *Service) summaryOf(ctx context.Context, p store.AccessProfile, proto pr
 	out := &adminv1.ProfileSummary{
 		Id: p.ID, Name: p.Name, Protocol: p.Protocol, Summary: proto.Summary(merged),
 		NodeCount: uint32(len(inbounds)), UserCount: uint32(len(users)), Version: p.Version,
-		Formats: s.profileFormats(proto, merged),
+		Formats: s.profileFormats(proto, merged), AwgVersion: protocols.AWGVersion(p.Protocol, merged),
 	}
 	for _, i := range inbounds {
 		if i.State == "failed" {
@@ -125,6 +130,9 @@ func (s *Service) summaryOf(ctx context.Context, p store.AccessProfile, proto pr
 			}
 			out.Warnings = append(out.Warnings, &adminv1.StatusReason{Code: "inbound_failed", Params: params})
 		}
+	}
+	if auth.HidesNodeAddresses(ctx) {
+		auth.CutMessage(ctx, out) // the failed inbound's error text can quote the node's address
 	}
 	return out, nil
 }
@@ -139,6 +147,10 @@ func (s *Service) ListProfiles(ctx context.Context, _ *connect.Request[adminv1.L
 	if err != nil {
 		return nil, s.internal("read profile order", err)
 	}
+	engines, err := s.st.NodeEngines(ctx)
+	if err != nil {
+		return nil, s.internal("node engines", err)
+	}
 	resp := &adminv1.ListProfilesResponse{SavedProfileOrder: order}
 	for _, p := range ps {
 		ins, err := a.InboundsOfProfile(ctx, p.ID)
@@ -149,6 +161,7 @@ func (s *Service) ListProfiles(ctx context.Context, _ *connect.Request[adminv1.L
 		if err != nil {
 			return nil, err
 		}
+		sum.Engines = nodeEngines(engines).ofProfile(p.Protocol, ins)
 		resp.Profiles = append(resp.Profiles, sum)
 	}
 	return connect.NewResponse(resp), nil
@@ -194,14 +207,31 @@ func (s *Service) GetProfile(ctx context.Context, req *connect.Request[adminv1.G
 	if err != nil {
 		return nil, s.internal("mask settings", err)
 	}
+	engines, err := s.st.NodeEngines(ctx)
+	if err != nil {
+		return nil, s.internal("node engines", err)
+	}
+	sum.Engines = nodeEngines(engines).ofProfile(p.Protocol, ins)
 	resp := &adminv1.GetProfileResponse{Profile: sum, SettingsJson: string(masked)}
+	if p.Protocol == awg.ID {
+		use, err := a.AWGProfileUse(ctx, p.ID, s.now())
+		if err != nil {
+			return nil, s.internal("profile keys", err)
+		}
+		resp.AwgAddressesUsed, resp.AwgKeys, resp.AwgKeyOwners = uint32(use.Addresses), uint32(use.Keys), uint32(use.Owners)
+		if last, err := awg.MaxPeerIndex(merged); err == nil {
+			resp.AwgAddressesTotal = uint32(last - 1) // the peers are 2..last
+		}
+	}
 	full, err := a.InboundsFull(ctx, "")
 	if err != nil {
 		return nil, s.internal("inbounds", err)
 	}
 	for _, f := range full {
 		if f.Profile.ID == p.ID {
-			resp.Inbounds = append(resp.Inbounds, s.inboundProto(f, merged))
+			in := s.inboundProto(ctx, f, merged)
+			in.Engine = nodeEngines(engines).ofInbound(in)
+			resp.Inbounds = append(resp.Inbounds, in)
 		}
 	}
 	return connect.NewResponse(resp), nil
@@ -327,17 +357,14 @@ func (s *Service) addAffectedUsers(ctx context.Context, impact *adminv1.ProfileI
 }
 
 // addReissue counts the devices whose issued config an x-critical change breaks and adds their owners to the
-// names the confirmation window shows (at most 50 in all).
+// names the confirmation window shows: every one of them, the admin has to give each a new file.
 func (s *Service) addReissue(ctx context.Context, impact *adminv1.ProfileImpact, profileID string) error {
-	n, users, err := s.st.Access().ProfileLiveAWG(ctx, profileID, 50)
+	n, users, err := s.st.Access().ProfileLiveAWG(ctx, profileID)
 	if err != nil {
 		return s.internal("profile devices", err)
 	}
-	impact.DevicesNeedReissue = uint32(n)
+	impact.DevicesNeedReissue, impact.KeyOwnerNames = uint32(n), users
 	for _, name := range users {
-		if len(impact.AffectedUserNames) >= 50 {
-			break
-		}
 		if !slices.Contains(impact.AffectedUserNames, name) {
 			impact.AffectedUserNames = append(impact.AffectedUserNames, name)
 		}
@@ -374,7 +401,15 @@ func (s *Service) UpdateProfile(ctx context.Context, req *connect.Request[adminv
 		var errs []protocols.FieldError
 		if newMerged, errs, err = s.resolveSettings(proto, *m.SettingsJson, oldMerged, true); err != nil {
 			return nil, err
-		} else if len(errs) > 0 {
+		}
+		// Plain WireGuard and AmneziaWG are never turned into each other: a key a person made for themself would become a
+		// WireGuard key nobody gave them, and WireGuard keys with a neutral block would leave with the link. Before the
+		// other field errors, so that this is what the owner reads.
+		if proto.ID() == awg.ID && wireGuard(string(oldMerged)) != wireGuard(string(newMerged)) {
+			return nil, fieldErrors([]protocols.FieldError{{Pointer: "/version", Code: "wg_convert",
+				Message: "WireGuard and AmneziaWG cannot be turned into each other. Make a new profile"}})
+		}
+		if len(errs) > 0 {
 			return nil, fieldErrors(errs)
 		}
 		if proto.ID() == awg.ID {
@@ -476,7 +511,7 @@ func (s *Service) UpdateProfile(ctx context.Context, req *connect.Request[adminv
 			if err != nil {
 				return nil, err
 			}
-			if err := s.hostRefusalOf(ctx, changed.node.ID, changed.node.Name, changed.spec, true); err != nil {
+			if err := s.hostRefusalOf(ctx, changed.node.ID, changed.spec, true); err != nil {
 				return nil, err
 			}
 			portWarnings = append(portWarnings, warnings...)
@@ -552,6 +587,9 @@ func (s *Service) PreviewProfile(ctx context.Context, req *connect.Request[admin
 		} else if err != nil {
 			return nil, s.internal("get node", err)
 		}
+		if auth.HidesNodeAddresses(ctx) { // the fragment names the node's address (and a host name stands in for the server name)
+			node.Address, resp.AddressHidden = "example.com", true
+		}
 	}
 	in, err := s.trialInbound(proto, merged, node)
 	if err != nil {
@@ -566,6 +604,9 @@ func (s *Service) PreviewProfile(ctx context.Context, req *connect.Request[admin
 	switch {
 	case protocols.IsPerDevice(proto): // an L3 protocol: Happ cannot carry it, the .conf is what Amnezia users import
 		format, resp.ClientLabel = plugin.FormatAWGConf, "AmneziaVPN · .conf"
+		if proto.ID() == awg.ID && wireGuard(string(merged)) {
+			resp.ClientLabel = "WireGuard · .conf"
+		}
 	case isTelegram(proto): // no subscription carries it: the person gets the link from their own page
 		format, resp.ClientLabel = plugin.FormatTelegramLink, "Telegram · tg://proxy link"
 	case s.mistgateConsumes(proto.ID()): // only the Mistgate app takes it: its path settings, the credential masked
@@ -719,13 +760,14 @@ var inboundStates = map[string]adminv1.InboundState{
 
 // inboundProto describes an inbound with its effective port and server name (from the same BuildInbound
 // that feeds the nodes).
-func (s *Service) inboundProto(f store.AccessInboundFull, settings json.RawMessage) *adminv1.Inbound {
+func (s *Service) inboundProto(ctx context.Context, f store.AccessInboundFull, settings json.RawMessage) *adminv1.Inbound {
 	out := &adminv1.Inbound{
 		Id: f.Inbound.ID, ProfileId: f.Profile.ID, ProfileName: f.Profile.Name, Protocol: f.Profile.Protocol,
 		NodeId: f.Node.ID, NodeName: f.Node.Name, State: inboundStates[f.Inbound.State], LastError: f.Inbound.LastError,
 		CertPinSha256: f.Inbound.CertPinSHA256, Port: uint32(f.Inbound.PortOverride), TlsServerName: f.Inbound.TLSServerNameOverride,
 		PortOverride: uint32(f.Inbound.PortOverride), TlsServerNameOverride: f.Inbound.TLSServerNameOverride, Enabled: f.Inbound.Enabled,
 		DirectInSubscriptions: f.Inbound.DirectInSubscriptions, RealityTargetOverride: f.Inbound.RealityTargetOverride,
+		AwgVersion: protocols.AWGVersion(f.Profile.Protocol, settings),
 	}
 	if !f.Inbound.CertNotAfter.IsZero() {
 		out.CertNotAfterUnix = f.Inbound.CertNotAfter.Unix()
@@ -745,6 +787,9 @@ func (s *Service) inboundProto(f store.AccessInboundFull, settings json.RawMessa
 		out.RealityTarget = plugin.RealityTargetShown(spec)
 	}
 	out.Awg = awgStatus(f.Inbound)
+	if auth.HidesInboundAddresses(ctx) {
+		auth.HideInbound(ctx, out, f.Node.Address)
+	}
 	return out
 }
 
@@ -1370,7 +1415,7 @@ func (s *Service) CreateInbound(ctx context.Context, req *connect.Request[adminv
 			return nil, s.internal("read UDP port checks", err)
 		}
 	}
-	if err := s.hostRefusalOf(ctx, f.Node.ID, f.Node.Name, spec, true); err != nil {
+	if err := s.hostRefusalOf(ctx, f.Node.ID, spec, true); err != nil {
 		return nil, err
 	}
 	warnings, lossyOverride, err := s.admitInbound(ctx, inboundAdmission{node: f.Node, profile: f.Profile.Name, spec: spec, publicPort: f.Inbound.PublicPort, others: others,
@@ -1379,7 +1424,7 @@ func (s *Service) CreateInbound(ctx context.Context, req *connect.Request[adminv
 		return nil, err
 	}
 	if m.ValidateOnly {
-		return connect.NewResponse(&adminv1.CreateInboundResponse{Inbound: s.inboundProto(f, merged), Warnings: warnings,
+		return connect.NewResponse(&adminv1.CreateInboundResponse{Inbound: s.inboundProto(ctx, f, merged), Warnings: warnings,
 			FreePort: uint32(freePortFor(spec, others, portChecks[f.Node.ID], s.now()))}), nil
 	}
 	switch err := a.CreateInbound(ctx, f.Inbound); {
@@ -1398,7 +1443,7 @@ func (s *Service) CreateInbound(ctx context.Context, req *connect.Request[adminv
 		s.auditLossyPort(ctx, f.Node.Name, spec.Listen.Port)
 	}
 	s.notify.StateChanged()
-	return connect.NewResponse(&adminv1.CreateInboundResponse{Inbound: s.inboundProto(f, merged), Warnings: warnings}), nil
+	return connect.NewResponse(&adminv1.CreateInboundResponse{Inbound: s.inboundProto(ctx, f, merged), Warnings: warnings}), nil
 }
 
 func (s *Service) UpdateInbound(ctx context.Context, req *connect.Request[adminv1.UpdateInboundRequest]) (*connect.Response[adminv1.UpdateInboundResponse], error) {
@@ -1492,7 +1537,7 @@ func (s *Service) UpdateInbound(ctx context.Context, req *connect.Request[adminv
 			return nil, s.internal("read UDP port checks", err)
 		}
 	}
-	if err := s.hostRefusalOf(ctx, f.Node.ID, f.Node.Name, spec, in.Enabled); err != nil {
+	if err := s.hostRefusalOf(ctx, f.Node.ID, spec, in.Enabled); err != nil {
 		return nil, err
 	}
 	wasSite443 := oldEnabled && oldErr == nil && vlessSite443(oldSpec, was.PublicPort)
@@ -1518,8 +1563,17 @@ func (s *Service) UpdateInbound(ctx context.Context, req *connect.Request[adminv
 			warnings = append(warnings, w)
 		}
 	}
+	if oldEnabled && oldErr == nil && (!in.Enabled || oldSpec.Listen.Port != spec.Listen.Port) {
+		n, err := s.st.Node(ctx, f.Node.ID)
+		if err != nil {
+			return nil, s.internal("get node", err)
+		}
+		if w := shareLeft(f.Node.Name, oldSpec, others, s.nodeRoutes(n)); w != nil {
+			warnings = append(warnings, w)
+		}
+	}
 	if m.ValidateOnly {
-		return connect.NewResponse(&adminv1.UpdateInboundResponse{Inbound: s.inboundProto(f, merged), Warnings: warnings,
+		return connect.NewResponse(&adminv1.UpdateInboundResponse{Inbound: s.inboundProto(ctx, f, merged), Warnings: warnings,
 			FreePort: uint32(freePortFor(spec, others, portChecks[f.Node.ID], s.now()))}), nil
 	}
 	if specChangedByAdmin {
@@ -1557,7 +1611,7 @@ func (s *Service) UpdateInbound(ctx context.Context, req *connect.Request[adminv
 			s.notify.StateChanged()
 		}
 	}
-	return connect.NewResponse(&adminv1.UpdateInboundResponse{Inbound: s.inboundProto(f, merged), Warnings: warnings}), nil
+	return connect.NewResponse(&adminv1.UpdateInboundResponse{Inbound: s.inboundProto(ctx, f, merged), Warnings: warnings}), nil
 }
 
 // inboundNoWayInWarning warns when hiding the node's address would leave no address, CDN, or operational relay through which a

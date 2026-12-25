@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AddNodeProvider } from "@/components/add-node";
 import { ChatButton } from "@/components/assistant/chat";
@@ -12,13 +12,15 @@ import { useLang } from "@/i18n";
 import { setEffectsEnabled } from "@/lib/effects";
 import { applyScene, SceneKeep } from "./dev-kit-scene";
 import { alertsQuery, checksQuery, doctorQuery } from "@/lib/health";
-import { nodeQuery, nodesQuery, overviewQuery } from "@/lib/queries";
+import { mirrorsQuery, nodeQuery, nodesQuery, overviewQuery } from "@/lib/queries";
 import { relaysQuery } from "@/lib/relay";
 import { meQuery } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
 import { seeded } from "./dev-kit-overview";
+import { cardKindOf, cardKinds, cards, installUpdateNode, readiness, type CardKind } from "./dev-kit-resolver-data";
 import { nowKindOf, nowKinds, nowRoundOf, ruChecksOf, ruKindOf, ruKinds, type NowKind, type RuKind } from "./dev-kit-node-ru";
 import { seedWays, waysFrames, waysSceneOf } from "./dev-kit-node-ways";
+import { runningMirrors } from "./dev-kit-mirrors";
 import { Shot } from "./dev-kit-redesign";
 import { ShellLayout } from "./shell";
 import { NodeDetail } from "./node";
@@ -51,9 +53,9 @@ import { osUpdatesQuery } from "@/lib/os-updates";
 // a page of its own: /dev-kit?only=nodepage-frame&tab=<tab>&state=<state>
 //   calm | alerts | many | high | limit | down | new | retired | viewer | edge | via | entry
 // The Channel card (?tab=server&sv=ch) takes `cm=confirm|none|old|offline|soon|busy|running|done|same|partial|capped|failed|canceled|last` for "Measure the channel" (dev-kit-channel.ts).
-// `fx=1` turns the reveal animation on. `long=1` gives the node, its profiles, people and devices the long names of live data. `ru=<kind>` seeds what the checks card says from Russia (dev-kit-node-ru.ts: ok | partial | tcp | bad | listed | unknown | none | probe | points | conflict | old | long). The Exit tab takes `wp=ok|pause|bad|none|revoked` (the WARP card) and `rc=ok|mixed|wait|old|off|stale` (the sites it is
+// `fx=1` turns the reveal animation on. `wg=1` puts a plain WireGuard profile that did not start in place of AmneziaWG. `long=1` gives the node, its profiles, people and devices the long names of live data. `ru=<kind>` seeds what the checks card says from Russia (dev-kit-node-ru.ts: ok | partial | tcp | bad | listed | unknown | none | probe | points | conflict | old | long). The Exit tab takes `wp=ok|pause|bad|none|revoked` (the WARP card) and `rc=ok|mixed|wait|old|off|stale` (the sites it is
 // checked against: all reachable, a mix, waiting for the first answer, an agent without the check, the check off, a result hours old). The decoy site card (?tab=server&sv=site) takes `ds=panel|own|pending|offline|failed|old|none|pick|warn|
-// empty` for the states of its choice and its delivery. Made-up data: nodes de1, nl1, fi1, msk1, people alice, dave, bob, a panel called owner.
+// empty` for the states of its choice and its delivery. The resolver on the Exit tab takes `rsv=<kind>` (dev-kit-resolver-data.ts cards; "ru" is msk1, whose switch asks first); its switch works, and `tab=doctor&rsv=old` has the line of an old agent. Made-up data: nodes de1, nl1, fi1, msk1, people alice, dave, bob, a panel called owner.
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -274,7 +276,13 @@ function warpOf(kind: WarpKind, rc: ReachKind = "ok") {
   };
 }
 
-export function nodePageData(state: NState, extra: { os?: OsKind; dbg?: "rec" | "done"; wp?: WarpKind; rc?: ReachKind; ru?: RuKind; cn?: NowKind; long?: boolean } = {}) {
+/** What the node runs each protocol with. A new node has not run AmneziaWG yet; the silent one is of the time before Mist said its number. */
+const enginesOf = (state: NState) =>
+  [
+    ["hysteria2", "2.14.1"], ["vless", "26.11.9"], ["awg", state === "new" ? "" : "3.1.20261116"], ["trusttunnel"], ["mtproto"], ["dnstunnel", "", "b996849"], ["mist", state === "down" ? "" : "1.0.0-rc.1", state === "down" ? "" : "2026-12-22"], ["resolver", "0.1.7"],
+  ].map(([protocol = "", version = "", build = ""]) => ({ protocol, version, build, kernel: state === "via" && protocol === "awg" }));
+
+export function nodePageData(state: NState, extra: { os?: OsKind; dbg?: "rec" | "done"; wp?: WarpKind; rc?: ReachKind; ru?: RuKind; cn?: NowKind; long?: boolean; wg?: boolean } = {}) {
   const sp = specs[state];
   const lo = sp.load;
   const status = sp.retired ? NodeStatus.RETIRED : sp.down ? NodeStatus.DOWN : sp.fresh ? NodeStatus.ONLINE : NodeStatus.ONLINE;
@@ -344,6 +352,7 @@ export function nodePageData(state: NState, extra: { os?: OsKind; dbg?: "rec" | 
         { ...inbound("inb_2", "vless", "VLESS · Reality", 443, broken ? InboundState.FAILED : InboundState.ACTIVE), lastError: broken ? "listen tcp :443: bind: address already in use" : "", certNotAfterUnix: 0 },
         { ...inbound("inb_3", "amneziawg", "AmneziaWG 3.1", 51820), certNotAfterUnix: 0, tlsServerName: "", egress: "warp", awg: { backend: "kernel", backendVersion: "amneziawg kernel module", ifaceUp: true, peers: 3, peersOnline: 1, peersHandshaken: 2, newestHandshakeUnix: NOW - 70, udpRxPackets: 900 } },
       ];
+  if (extra.wg) Object.assign(inbounds.at(-1) ?? {}, { protocol: "awg", awgVersion: "wg", profileName: "Routers and NAS", port: 51842, egress: "direct", state: InboundState.FAILED, lastError: "awgnl: the amneziawg kernel module is not loaded" });
   if (extra.long) {
     // live names: a node, profiles, devices and people with long names
     node.name = "frankfurt-primary-edge-node-eu-central-1";
@@ -354,7 +363,7 @@ export function nodePageData(state: NState, extra: { os?: OsKind; dbg?: "rec" | 
   const data = {
     node,
     metrics: sp.fresh ? undefined : metrics,
-    facts: { hostname: "de1", os: "Ubuntu 24.04", kernel: "6.8.0-45", arch: "amd64", cpuCount: 2, ramTotalBytes: 4 * 2 ** 30, diskTotalBytes: 40 * 2 ** 30, virt: "kvm", hasIpv6: true, bootUnix: NOW - 31 * D, engines: ["hysteria2: hysteria core v2.6.1"] },
+    facts: { hostname: "de1", os: "Ubuntu 24.04", kernel: "6.8.0-45", arch: "amd64", cpuCount: 2, ramTotalBytes: 4 * 2 ** 30, diskTotalBytes: 40 * 2 ** 30, virt: "kvm", hasIpv6: true, bootUnix: NOW - 31 * D, engines: [], engineVersions: enginesOf(state) },
     inbounds,
     onlineUsers: people ? [{ userId: "usr_alice", userName: extra.long ? "alice-with-a-very-long-account-name" : "alice", protocol: "hysteria2", deviceModel: extra.long ? "Desktop-Alice-Workstation-Living-Room-Model-2024" : "Desktop-Alice", connectedAtUnix: NOW - 3600, downBps: 31e6 }, { userId: "usr_alice", userName: "alice", protocol: "hysteria2", deviceModel: "iPad", connectedAtUnix: NOW - 3000, downBps: 31e6 }, { userId: "usr_dave", userName: "dave", protocol: "amneziawg", deviceModel: "Pixel 9", connectedAtUnix: NOW - 900, downBps: 2e6 }] : [],
     topToday: sp.fresh ? [] : [{ userId: "usr_alice", userName: "alice", bytes: 5.0 * GB }, { userId: "usr_dave", userName: "dave", bytes: 1.2 * GB }, { userId: "usr_bob", userName: "bob", bytes: 322e6 }],
@@ -477,6 +486,11 @@ function decoyScene(ds: string): { node: Record<string, unknown>; demo?: { mode?
   return { node: {} };
 }
 
+/** The page over what the scene's cache holds of the node: a change made in it (the resolver's switch) shows. */
+function SceneNode({ data }: { data: Parameters<typeof NodeDetail>[0]["data"] }) {
+  return <NodeDetail data={useQuery({ ...nodeQuery(data.node!.id), enabled: false }).data ?? data} />;
+}
+
 /** One whole page of the scene, for a frame or a screenshot at the window's own width. */
 export function NodePageFrame() {
   const params = new URLSearchParams(location.search);
@@ -490,9 +504,11 @@ export function NodePageFrame() {
     const kind = wp === "ok" || wp === "pause" || wp === "bad" || wp === "none" || wp === "revoked" ? wp : undefined;
     if (params.get("tab") === "history") fakeHistory(state);
     const rc = reachKindOf(params.get("rc"));
-    const made = nodePageData(state, { long: params.get("long") === "1", os: os === "ok" || os === "upd" || os === "boot" ? os : undefined, dbg: dbg === "rec" || dbg === "done" ? dbg : undefined, wp: kind, rc, ru: ruKindOf(params.get("ru")), cn: nowKindOf(params.get("cn")) });
+    const made = nodePageData(state, { long: params.get("long") === "1", wg: params.get("wg") === "1", os: os === "ok" || os === "upd" || os === "boot" ? os : undefined, dbg: dbg === "rec" || dbg === "done" ? dbg : undefined, wp: kind, rc, ru: ruKindOf(params.get("ru")), cn: nowKindOf(params.get("cn")) });
     // "Check now": the round is scheduled, and the cells do not change (the card keeps looking until the panel gives up waiting)
     (health as unknown as Record<string, unknown>).runChecksNow = async () => ({ scheduled: 3, skipped: 0, countryNow: params.get("cn") === "early" ? nowRoundOf("early", Math.floor(Date.now() / 1000))[0] : nowRoundOf("running", Math.floor(Date.now() / 1000))[0] });
+    // mr=1: the node is a subscription mirror
+    made.qc.setQueryData(mirrorsQuery.queryKey, runningMirrors(params.get("mr") === "1" ? 1 : 0));
     // the Ways in tab: the scene's relays, checks and ports (w=1 and the switches of dev-kit-node-ways.tsx)
     if (params.get("w")) made.data = seedWays(made.qc, made.data as never, waysSceneOf(params), (made.data.node as { status: NodeStatus }).status) as never;
     // no WARP yet: the registration the scene plays takes nine seconds (four steps), then the account is there
@@ -515,6 +531,22 @@ export function NodePageFrame() {
     }
     if (cq === "ru") Object.assign(made.data.node, { id: "nod_msk1", name: "msk1", countryCode: "RU", location: "Moscow", address: "203.0.113.21" });
     if (cq === "noip") Object.assign(made.data.node, { ipv6: { entry: "", entrySupported: false, unavailableReason: "no_ipv6", addresses: [], src: "" } });
+    // the node resolver (tab=exit&rsv=<kind>): the card's states; a switch turned in the scene stays turned
+    const rsv = cardKindOf(params.get("rsv"));
+    if (rsv) {
+      const { on, r } = cards[rsv];
+      const old = rsv === "old" || rsv === "old-on";
+      const ru = rsv === "ru" || rsv === "old";
+      if (ru) Object.assign(made.data.node, { id: "nod_msk1", name: "msk1", countryCode: "RU", location: "Moscow", address: "203.0.113.21" });
+      Object.assign(made.data.node, { nodeResolverEnabled: on, nodeResolverSupported: !old, resolver: r, agentVersion: old ? "0.1.71" : "0.1.86" });
+      const id = (made.data.node as { id: string }).id;
+      made.qc.setQueryData(nodeQuery(id).queryKey, made.data as never);
+      const doctor = made.qc.getQueryData(doctorQuery("nod_de1").queryKey);
+      made.qc.setQueryData(doctorQuery(id).queryKey, doctor && { ...doctor, nodes: doctor.nodes.map((n) => ({ ...n, nodeId: id })) });
+      for (const q of [warpQuery, nodeAlertsQuery]) made.qc.setQueryData<unknown>(q(id).queryKey, made.qc.getQueryData(q("nod_de1").queryKey));
+      made.qc.setQueryData(dnsPresetsQuery.queryKey, (d) => d && { ...d, resolverReadiness: readiness as never, presets: [{ id: "dns_builtin_node", name: "Mistgate resolver", servers: [], split: [], userCount: rsv === "unused" ? 0 : 3 } as never, ...d.presets] });
+      installUpdateNode(params.get("refuse") === "1", () => ru, () => {});
+    }
     // the decoy site card: its library, and the state of the node it opens with
     const decoy = decoyScene(params.get("ds") ?? "");
     const library = installLibrary();
@@ -540,7 +572,7 @@ export function NodePageFrame() {
         <AddNodeProvider>
           <SceneKeep>
             <ShellLayout current="nodes" fab={<ChatButton onClick={() => {}} running={false} unread={0} />}>
-              <NodeDetail data={scene.data as never} />
+              <SceneNode data={scene.data as never} />
             </ShellLayout>
           </SceneKeep>
         </AddNodeProvider>
@@ -562,6 +594,7 @@ const frames: { id: string; state: NState; tab: string; title: string; w: number
   { id: "node-overview-edge", state: "edge", tab: "overview", title: "Overview: the Cloudflare edition, no checks, no load hours", w: 1440, h: 1500 },
   { id: "node-profiles-calm", state: "calm", tab: "profiles", title: "Profiles: three servers running, a day of checks each", w: 1440, h: 1100 },
   { id: "node-profiles-many", state: "many", tab: "profiles", title: "Profiles: one did not start (the port is taken), its fix and the error", w: 1440, h: 1300 },
+  { id: "node-profiles-wg", state: "calm", tab: "profiles", q: "wg=1", title: "Profiles: plain WireGuard under its own name, it did not start", w: 1440, h: 1200 },
   { id: "node-profiles-down", state: "down", tab: "profiles", title: "Profiles: the node is silent, the day of checks is dimmed", w: 1440, h: 1100 },
   { id: "node-profiles-new", state: "new", tab: "profiles", title: "Profiles: none on the node yet", w: 1440, h: 700 },
   { id: "node-profiles-viewer", state: "viewer", tab: "profiles", title: "Profiles: a read-only role, no buttons", w: 1440, h: 1100 },
@@ -586,6 +619,10 @@ const frames: { id: string; state: NState; tab: string; title: string; w: number
   { id: "node-server-ch", state: "calm", tab: "server", q: "sv=ch", title: "Server: bandwidth", w: 1440, h: 700 },
   ...channelStates.map((cm) => ({ id: `node-server-ch-${cm}`, state: "calm" as NState, tab: "server", q: `sv=ch&cm=${cm}`, title: `Server: measure the channel, ${cm}`, w: 1440, h: 900 })),
   { id: "node-server-ag", state: "calm", tab: "server", q: "sv=ag", title: "Server: the agent and the link", w: 1440, h: 900 },
+  { id: "node-server-eng", state: "calm", tab: "server", q: "sv=sys", title: "Server: the system, the host and the engines with their versions", w: 1440, h: 1200 },
+  { id: "node-server-eng-phone", state: "calm", tab: "server", q: "sv=sys", title: "The same on a phone, 390 wide", w: 390, h: 1900 },
+  { id: "node-server-eng-new", state: "new", tab: "server", q: "sv=sys", title: "Engines: AmneziaWG has not run on a new node", w: 1440, h: 1200 },
+  { id: "node-server-eng-old", state: "down", tab: "server", q: "sv=sys", title: "Engines: an old node that has not said the number of its Mist", w: 1440, h: 1200 },
   { id: "node-server-ssh", state: "calm", tab: "server", q: "sv=ssh", title: "Server: SSH access and the keys on the server", w: 1440, h: 1400 },
   { id: "node-server-site", state: "calm", tab: "server", q: "sv=site", title: "Server: the decoy site, the built-in page applied", w: 1440, h: 900 },
   { id: "node-server-site-panel", state: "calm", tab: "server", q: "sv=site&ds=panel", title: "Server: the decoy site, the panel's site applied", w: 1440, h: 900 },
@@ -683,6 +720,30 @@ frames.push(
   { id: "node-overview-ru-down", state: "down", tab: "overview", title: "Overview, from Russia: the node is silent", w: 1440, h: 1800, q: "ru=ok" },
   { id: "node-overview-ru-long-phone", state: "calm", tab: "overview", title: "Overview, from Russia: the long data on a phone, 400 wide", w: 400, h: 3600, q: "ru=long" },
   { id: "node-overview-ru-points-phone", state: "calm", tab: "overview", title: "Overview, from Russia: own probes on a phone, 400 wide", w: 400, h: 3400, q: "ru=points" },
+);
+const resolverTitles: Record<CardKind, string> = {
+  off: "off",
+  standby: "off, but a subscription may carry its address",
+  on: "on, it answers",
+  servers: "on, through the node's own servers",
+  unused: "on, the preset is not chosen for anyone",
+  first: "on, the first check still runs",
+  down: "on, does not answer",
+  "down-off": "off, and the forwarding does not answer",
+  awg: "trouble in AmneziaWG tunnels",
+  fallback: "the fallback path",
+  unknown: "no fresh report",
+  old: "an old agent",
+  "old-on": "an old agent that already runs it",
+  ru: "a node in Russia: the switch asks first",
+  none: "on, a panel that does not send the state",
+  "none-off": "off, a panel that does not send the state",
+};
+frames.push(...cardKinds.map((k) => ({ id: `node-exit-rsv-${k}`, state: "calm" as NState, tab: "exit", title: `Exit, the resolver: ${resolverTitles[k]}`, w: 1440, h: 1300, q: `wp=none&rsv=${k}` })));
+frames.push(
+  { id: "node-exit-rsv-viewer", state: "viewer", tab: "exit", title: "Exit, the resolver: an observer", w: 1440, h: 1300, q: "wp=none&rsv=off" },
+  { id: "node-exit-rsv-phone", state: "calm", tab: "exit", title: "Exit, the resolver on a phone, 390 wide", w: 390, h: 2600, q: "wp=none&rsv=on" },
+  { id: "node-exit-rsv-fa", state: "calm", tab: "exit", title: "Exit, the resolver right to left (fa)", w: 1440, h: 1300, q: "wp=none&rsv=on&lang=fa" },
 );
 const checkTitles: Record<string, string> = {
   now: "Checks as the panel serves them today: the country and the sites are not built, the port is partly cut, losses in Russia (two remarks)",

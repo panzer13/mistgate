@@ -7,16 +7,18 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/mistgate/mistgate/internal/panel/dns"
 	"github.com/mistgate/mistgate/internal/panel/protocols"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/plugin"
 )
 
 func (s *Service) trustTunnelServers(ctx context.Context, u store.AccessUser, gs store.AccessGroups, full []store.AccessInboundFull,
-	relays []store.RelayLink, secret string, opt SubOptions) ([]SubServer, error) {
+	relays []store.RelayLink, secret string, mark dns.Mark, opt SubOptions) ([]SubServer, error) {
 	out := make([]SubServer, 0)
 	relaysByInbound := s.subRelays(relays, full, gs, u, plugin.FormatTTLink)
 	dnsState := s.newNodeDNS(ctx, u.ID)
+	dnsState.mark = mark
 	for _, f := range full {
 		if !s.usableForFormat(f, gs, u, plugin.FormatTTLink) {
 			continue
@@ -38,12 +40,12 @@ func (s *Service) trustTunnelServers(ctx context.Context, u store.AccessUser, gs
 			continue
 		}
 		srv := SubServer{
-			NodeID: f.Node.ID, InboundID: f.Inbound.ID, PathKey: store.PathDirect, Node: f.Node.Name,
+			NodeID: f.Node.ID, InboundID: f.Inbound.ID, PathKey: store.PathDirect, Node: f.Node.Name, Address: f.Node.Address,
 			CountryCode: f.Node.CountryCode, Location: f.Node.Location, PublicLabel: f.Node.PublicLabel,
 			Profile: f.Profile.Name, Protocol: f.Profile.Protocol, ProfileID: f.Profile.ID, Exit: egressOf(merged),
 		}
 		srv.IPv6Egress = ipv6Egress(f.Node, srv.Exit)
-		dnsServers, _ := dnsState.awg(f.Node.ID) // same person-per-node IPv4 DNS pair used by AmneziaWG
+		dnsServers := dnsState.trustTunnel(ctx, f.Node) // same person-per-node IPv4 DNS pair used by AmneziaWG
 		input := protocols.RenderInput{
 			Format: plugin.FormatTTLink, Settings: merged,
 			Inbound: inboundView(nodeView(f.Node), spec, f.Inbound.CertPinSHA256),

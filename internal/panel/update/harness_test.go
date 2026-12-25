@@ -55,6 +55,7 @@ type fakeFleet struct {
 	online          map[string]int
 	updates         []string // node ids UpdateAgent was sent to, in order
 	updateOptions   map[string][]UpdateAgentOptions
+	updateWaits     map[string][]updateWait // the answer wait and download timeout of each UpdateAgent command
 	rollback        []string
 	sendFrames      []sentUpdateFrame
 	rollbackFrames  []sentRollbackFrame
@@ -99,7 +100,7 @@ type sentOsJob struct {
 }
 
 func newFakeFleet() *fakeFleet {
-	return &fakeFleet{live: map[string]bool{}, noSession: map[string]bool{}, caps: map[string][]string{}, drift: map[string]bool{}, online: map[string]int{}, updateOptions: map[string][]UpdateAgentOptions{}}
+	return &fakeFleet{live: map[string]bool{}, noSession: map[string]bool{}, caps: map[string][]string{}, drift: map[string]bool{}, online: map[string]int{}, updateOptions: map[string][]UpdateAgentOptions{}, updateWaits: map[string][]updateWait{}}
 }
 
 func (f *fakeFleet) HasSession(nodeID string) bool {
@@ -205,7 +206,12 @@ func (f *fakeFleet) UpdateAgent(_ context.Context, id string, _, _ []byte, _, _ 
 	return f.updateAgent(id)
 }
 
-func (f *fakeFleet) UpdateAgentWithRequestID(_ context.Context, id, _ string, _, _ []byte, _, _ time.Duration, options UpdateAgentOptions) (*agentv1.CommandResult, error) {
+type updateWait struct{ answer, download time.Duration }
+
+func (f *fakeFleet) UpdateAgentWithRequestID(_ context.Context, id, _ string, _, _ []byte, answer, download time.Duration, options UpdateAgentOptions) (*agentv1.CommandResult, error) {
+	f.mu.Lock()
+	f.updateWaits[id] = append(f.updateWaits[id], updateWait{answer, download})
+	f.mu.Unlock()
 	return f.updateAgentWithOptions(id, options)
 }
 
@@ -679,4 +685,14 @@ func (h *fakeHealth) setRounds(id string, rounds ...store.CheckSample) {
 	}
 	h.rounds[id] = rounds
 	h.mu.Unlock()
+}
+
+// A rollout that cannot be read holds its alert instead of clearing it.
+func TestConditionsHoldWhenTheRolloutCannotBeRead(t *testing.T) {
+	e := newEnv(t)
+	e.st.R.Close()
+	got := e.s.Conditions(e.ctx)
+	if len(got) != 2 || !got[0].Hold || got[0].Kind != "update_failed" || !got[1].Hold || got[1].Kind != "os_update_failed" {
+		t.Fatalf("conditions %+v", got)
+	}
 }

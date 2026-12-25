@@ -549,7 +549,7 @@ func (s *Service) GetUser(ctx context.Context, req *connect.Request[adminv1.GetU
 	}
 	for _, p := range profs {
 		if gs.Holds(p.ID) {
-			ref := &adminv1.ProfileRef{Id: p.ID, Name: p.Name, Protocol: p.Protocol}
+			ref := &adminv1.ProfileRef{Id: p.ID, Name: p.Name, Protocol: p.Protocol, AwgVersion: protocols.AWGVersion(p.Protocol, []byte(p.SettingsJSON))}
 			if proto, ok := s.reg.Get(p.Protocol); ok {
 				if merged, err := s.mergedSettings(p); err == nil { // the formats are a hint: a profile that will not open still shows
 					ref.Formats = s.profileFormats(proto, merged)
@@ -567,6 +567,15 @@ func (s *Service) GetUser(ctx context.Context, req *connect.Request[adminv1.GetU
 	if err != nil {
 		return nil, s.internal("inbounds", err)
 	}
+	// Only plain WireGuard keys: nobody but the owner can tell their person that the file on the device has an old DNS or an old list of Russian services.
+	if wgDevs := slices.DeleteFunc(awgDevs, func(d store.AccessAWGDevice) bool { return !wireGuard(d.ProfileSettingsJSON) }); len(wgDevs) > 0 {
+		s.markDNSStale(u, gs, full, s.newNodeDNS(ctx, u.ID), wgDevs)
+		for _, d := range resp.Devices {
+			if i := slices.IndexFunc(wgDevs, func(w store.AccessAWGDevice) bool { return w.ID == d.Id }); i >= 0 {
+				d.DnsStale, d.RouteStale = len(wgDevs[i].DNSStale) > 0, wgDevs[i].RouteStale
+			}
+		}
+	}
 	for _, n := range nodes {
 		na := &adminv1.NodeAccess{
 			NodeId: n.ID, NodeName: n.Name, CountryCode: n.CountryCode, Location: n.Location, Provider: n.Provider,
@@ -576,11 +585,12 @@ func (s *Service) GetUser(ctx context.Context, req *connect.Request[adminv1.GetU
 			if f.Node.ID != n.ID || !f.Inbound.Enabled {
 				continue
 			}
-			if !slices.Contains(na.NodeProtocols, f.Profile.Protocol) {
-				na.NodeProtocols = append(na.NodeProtocols, f.Profile.Protocol)
+			shown := protocols.ShownAs(f.Profile.Protocol, []byte(f.Profile.SettingsJSON))
+			if !slices.Contains(na.NodeProtocols, shown) {
+				na.NodeProtocols = append(na.NodeProtocols, shown)
 			}
-			if gs.Gives(f.Profile.ID, n.ID) && (s.allowed(f.Profile.Protocol, u.AppHapp, u.AppAmnezia, u.AppTelegram, u.AppTrustTunnel) || !u.AppMistgateOff && s.mistgateConsumes(f.Profile.Protocol)) && !slices.Contains(na.Protocols, f.Profile.Protocol) {
-				na.Protocols = append(na.Protocols, f.Profile.Protocol)
+			if gs.Gives(f.Profile.ID, n.ID) && (s.allowed(f.Profile.Protocol, u.AppHapp, u.AppAmnezia, u.AppTelegram, u.AppTrustTunnel) || !u.AppMistgateOff && s.mistgateConsumes(f.Profile.Protocol)) && !slices.Contains(na.Protocols, shown) {
+				na.Protocols = append(na.Protocols, shown)
 			}
 		}
 		resp.NodeAccess = append(resp.NodeAccess, na)
@@ -753,7 +763,9 @@ func (s *Service) UpdateUser(ctx context.Context, req *connect.Request[adminv1.U
 			return nil, err
 		}
 	}
-	if u.AppTrustTunnel && u.Status == StatusActive && (!old.AppTrustTunnel || old.Status != StatusActive) {
+	// With the switch whatever the person's status: nothing makes the key when an ended term is extended later, and the nodes take the
+	// keys of active people only.
+	if u.AppTrustTunnel && (!old.AppTrustTunnel || u.Status == StatusActive && old.Status != StatusActive) {
 		if trustTunnelKeyMade, err = s.issueTrustTunnelKey(ctx, actor(ctx), u); err != nil {
 			takeBackKeys()
 			return nil, err
@@ -1000,7 +1012,8 @@ func (s *Service) SetUsersEnabled(ctx context.Context, req *connect.Request[admi
 }
 
 // ExtendUsers moves the term end to max(now, current) + days. Users without a term end are left alone:
-// extending "forever" would silently put an end date on them.
+// extending "forever" would silently put an end date on them. All of them are extended or none, so a caller that got an error
+// may repeat the call.
 func (s *Service) ExtendUsers(ctx context.Context, req *connect.Request[adminv1.ExtendUsersRequest]) (*connect.Response[adminv1.ExtendUsersResponse], error) {
 	m := req.Msg
 	if err := checkIDs(m.UserIds); err != nil {
@@ -1014,28 +1027,28 @@ func (s *Service) ExtendUsers(ctx context.Context, req *connect.Request[adminv1.
 	if err != nil {
 		return nil, s.internal("load users", err)
 	}
-	now := s.now()
 	// Extending is not counted against a token's hourly limit of user changes: it only gives people more time.
-	for _, u := range us {
-		if u.ExpiresAt.IsZero() {
-			continue
-		}
-		if err := extendUser(ctx, a, u, now, int(m.Days)); errors.Is(err, store.ErrAccessVersion) {
-			return nil, coded(connect.CodeAborted, "stale_user")
-		} else if err != nil {
-			return nil, s.internal("extend", err)
-		}
+	n, err := a.ExtendUsers(ctx, m.UserIds, s.now(), int(m.Days))
+	if err != nil {
+		return nil, s.internal("extend", err)
 	}
-	if err := s.Recompute(ctx, m.UserIds); err != nil {
-		return nil, s.internal("recompute", err)
+	// The new terms are written: nothing below fails the call, or a repeat would add the days again.
+	ctx = context.WithoutCancel(ctx)
+	if n > 0 {
+		s.notify.StateChanged()
+	}
+	names := make([]string, len(us))
+	for i, u := range us {
+		names[i] = u.Name
+	}
+	s.audit(ctx, actor(ctx), "users_extend", map[string]any{"count": len(us), "names": nameList(names), "days": m.Days})
+	if err := s.Recompute(ctx, m.UserIds); err != nil { // a quota period that is due; the sweep does it within a minute anyway
+		s.log.Error("access: recompute after an extension", "code", "extend_recompute_failed", "err", err)
 	}
 	users, err := s.loadUsers(ctx, m.UserIds...)
 	if err != nil {
-		return nil, err
+		s.log.Error("access: read the people after an extension", "code", "extend_read_failed", "err", err)
 	}
-	p := usersParams(users)
-	p["days"] = m.Days
-	s.audit(ctx, actor(ctx), "users_extend", p)
 	return connect.NewResponse(&adminv1.ExtendUsersResponse{Users: users}), nil
 }
 
@@ -1140,27 +1153,6 @@ func (s *Service) SetUsersNodes(ctx context.Context, req *connect.Request[adminv
 	}
 	s.audit(ctx, actor(ctx), "users_nodes_set", p)
 	return connect.NewResponse(&adminv1.SetUsersNodesResponse{Users: users, Skipped: skipped}), nil
-}
-
-// extendUser moves u's term end days further. A term end that changed since u was read (an edit, another extension) is read
-// again and the new end worked out from it: two extensions at once both count, and an edit is not written over. A person who
-// is gone or has no term end is left alone; store.ErrAccessVersion when the term end keeps changing.
-func extendUser(ctx context.Context, a store.Access, u store.AccessUser, now time.Time, days int) error {
-	for range 5 {
-		if u.ExpiresAt.IsZero() {
-			return nil
-		}
-		err := a.SetUserExpiry(ctx, u.ID, u.ExpiresAt, maxTime(now, u.ExpiresAt).AddDate(0, 0, days))
-		if !errors.Is(err, store.ErrAccessVersion) {
-			return err
-		}
-		if u, err = a.User(ctx, u.ID); errors.Is(err, store.ErrNotFound) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-	}
-	return store.ErrAccessVersion
 }
 
 // ResetUserTraffic zeroes used_bytes of the current period. The period start (so the next reset) and the traffic
@@ -1292,13 +1284,6 @@ func userUpdateChanges(old, next store.AccessUser) bool {
 		old.SpeedLimitBps != next.SpeedLimitBps || old.DeviceSpeedLimitBps != next.DeviceSpeedLimitBps || old.DNSPresetID != next.DNSPresetID
 }
 
-func maxTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
-
 // RevokeDevice removes a device of any kind. With block the HWID of an app's device is also refused from now on (the app gets
 // "device_blocked" instead of servers) until UnblockDevice; the shared device and a key have no HWID to block
 // (FailedPrecondition cannot_block). Both write the audit entry device_revoke.
@@ -1335,7 +1320,7 @@ func (s *Service) RevokeDevice(ctx context.Context, req *connect.Request[adminv1
 // UnblockDevice lets the HWID of a blocked device register again (a new device with new keys, on the next fetch of the app).
 // It writes the audit entry device_unblock. Nothing changes on the nodes.
 func (s *Service) UnblockDevice(ctx context.Context, req *connect.Request[adminv1.UnblockDeviceRequest]) (*connect.Response[adminv1.UnblockDeviceResponse], error) {
-	userID, err := s.st.Access().UnblockDevice(ctx, req.Msg.DeviceId)
+	userID, err := s.st.Access().UnblockDevice(ctx, req.Msg.DeviceId, s.now())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound("blocked device")
 	} else if err != nil {

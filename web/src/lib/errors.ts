@@ -24,11 +24,23 @@ export const errorCodes = [
   "stale_inbound",
   // a person (UpdateUser) who was changed by someone else (switched off, extended, edited) between its read and its write: nothing is written
   "stale_user",
+  // the owner's own rules of the node resolver (SetResolverRules): "resolver_rule_invalid: domain=<sent>&list=<block|allow>",
+  // "resolver_rules_too_many: list=<block|allow>", and rules changed since they were read. The sentences name no field: the
+  // screen shows each at the field "list" names
+  "resolver_rule_invalid",
+  "resolver_rules_too_many",
+  "resolver_rules_stale",
+  // the ad block lists (RetryAdblockLists, CheckAdblockDomain)
+  "adblock_retry_too_soon",
+  "adblock_domain_invalid",
+  "adblock_list_not_ready",
+  "adblock_check_busy",
   "node_offline",
   "agent_too_old",
   "node_retired",
   // a group's own form that would switch on a node the owner holds back from it (UpdateGroup, "node=<id>"): the node is given from its page
   "node_held",
+  "node_resolver_country_unconfirmed",
   "sub_address_missing",
   "preset_is_default",
   "preset_builtin",
@@ -143,6 +155,16 @@ export const errorCodes = [
   "sub_host_in_use",
   "sub_host_inbound_unfit",
   "sub_host_relay_conflict",
+  // the same for a node that is a subscription mirror, and an address that would take its name
+  "sub_mirror_inbound_unfit",
+  "sub_mirror_relay_conflict",
+  "sub_mirror_name_taken",
+  // choosing the node of a mirror (submirror.proto)
+  "sub_mirror_name_invalid",
+  "sub_mirror_node_unfit",
+  "sub_mirror_dns_mismatch",
+  "sub_mirror_limit",
+  "sub_mirror_no_public_address",
   // finishing a move before the next node can carry the subdomain: "sub_host_next_not_ready: not_ready=<steps, comma-separated>"
   "sub_host_next_not_ready",
   "sub_host_recovery_failed",
@@ -270,7 +292,7 @@ const recoveryReasons = {
 } as const;
 
 /** The words of a subscription host refusal: why a node cannot serve it (a key of "subhost.unfit.*"), and its lists spaced out. */
-function subHostVars(t: T, vars: Record<string, string>): Record<string, string> {
+export function subHostVars(t: T, vars: Record<string, string>): Record<string, string> {
   const reason = vars.reason ?? "";
   const list = (v: string | undefined) => (v ?? "").split(",").filter(Boolean).join(", ");
   return {
@@ -286,6 +308,25 @@ function subHostVars(t: T, vars: Record<string, string>): Record<string, string>
     expected: list(vars.expected) || "—",
   };
 }
+
+const mirrorWhy = ["retired", "agent_too_old", "reality_foreign_target", "hysteria2_site_443", "port_443_unshareable", "name_taken", "relay_tcp_443", "relay_bridge_tcp_443", "front_down"] as const;
+
+/** Why a node cannot be a mirror, or (`on`) why the mirror it already is has stopped. A code without words reads as "see the node's log", never as the code. */
+export function mirrorUnfit(t: T, code: string, on = false): string {
+  const why = mirrorWhy.find((c) => c === code);
+  if (!why) return t("err.sub_mirror_node_unfit");
+  return t(on && why === "reality_foreign_target" ? "set.domains.mirror.why.reality_foreign_target.on" : `set.domains.mirror.why.${why}`);
+}
+
+/** Where the name of a mirror leads instead of its node: the words and their addresses (the window draws the addresses itself). */
+export function mirrorDns(found: readonly string[], expected: readonly string[]) {
+  const list = { found: found.join(", "), expected: expected.join(", "), address: expected.join(", ") };
+  if (!expected.length) return { key: "set.domains.mirror.dnsNoAddress", vars: list } as const;
+  return { key: found.length ? "err.sub_mirror_dns_mismatch" : "set.domains.mirror.dnsNone", vars: list } as const;
+}
+
+/** A comma-separated list of a coded message. */
+export const listVar = (v: string | undefined) => (v ?? "").split(",").filter(Boolean);
 
 /** Our sentence for a message whose code is listed, else undefined. */
 function known(c: ConnectError, t: T): string | undefined {
@@ -305,6 +346,11 @@ function known(c: ConnectError, t: T): string | undefined {
   // a relay holds the port: the panel names it "relay" or "relay to <exit>", not a profile
   if (code === "port_taken" && /^relay($| )/.test(vars.profile ?? "")) return t("err.port_taken_relay", vars);
   if (code === "sni_taken" || code === "share_unsupported") return shareRefusalText(t, code, vars);
+  if (code === "sub_mirror_node_unfit") return mirrorUnfit(t, vars.reason ?? "");
+  if (code === "sub_mirror_dns_mismatch") {
+    const dns = mirrorDns(listVar(vars.found), listVar(vars.expected));
+    return t(dns.key, dns.vars);
+  }
   if (code === "device_limit") return t("err.device_limit", deviceLimitVars(vars));
   // where a site stands is the node ids the panel sent (a screen that knows the names words it itself: lib/decoysites.ts decoyErrorText)
   if (code === "decoy_site_in_use") return t("err.decoy_site_in_use", { where: inUseWhere(t, (vars.nodes ?? "").split(",").filter(Boolean), vars.panel === "1") });
@@ -322,7 +368,7 @@ function known(c: ConnectError, t: T): string | undefined {
             ? relayVars(t, vars)
             : code === "os_blocked"
               ? osVars(t, vars)
-              : code.startsWith("sub_host_")
+              : code.startsWith("sub_host_") || code === "sub_mirror_inbound_unfit"
                 ? subHostVars(t, vars)
                 : vars;
   return t(`err.${code}`, filled);
@@ -362,6 +408,13 @@ function permissionDenied(c: ConnectError, t: T): string {
   }
 }
 
+/** The panel did not answer (the network, a timeout), so what it did is not known. A listed code is an answer, whatever its status. */
+export function noAnswer(e: unknown): boolean {
+  if (e instanceof ConnectError && e.code === Code.Unknown && e.cause instanceof TypeError) return true; // fetch itself failed: Connect gives it no code
+  const c = ConnectError.from(e);
+  return (c.code === Code.Unavailable || c.code === Code.DeadlineExceeded) && !(errorCodes as readonly string[]).includes(errorCode(c.rawMessage));
+}
+
 /**
  * A sentence for a failed admin RPC. A listed code reads as our sentence. Otherwise the server's own short message is kept
  * for the codes that mean "you sent something the rules refuse" (it names the rule); everything else gets a localized
@@ -372,10 +425,13 @@ export function errorText(e: unknown, t: T): string {
     return e.name === "NotAllowedError" || e.name === "AbortError" ? t("err.cancelled") : t("err.generic");
   }
   const c = ConnectError.from(e);
+  if (noAnswer(e)) return t("err.network");
   switch (c.code) {
     case Code.Unavailable:
     case Code.DeadlineExceeded:
-      return known(c, t) ?? t("err.network");
+      return known(c, t) ?? generic(c, t);
+    case Code.Unauthenticated:
+      return c.rawMessage === "not signed in" ? t("sess.ended") : generic(c, t);
     case Code.PermissionDenied:
       return permissionDenied(c, t);
     case Code.NotFound:

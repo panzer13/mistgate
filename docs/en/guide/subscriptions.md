@@ -27,6 +27,8 @@ A fresh panel, before you change any rule:
 | AmneziaVPN | Nothing | It does not read the subscription at all: it takes a `vpn://` key from the person's page |
 | A browser | **Web page** | The person's page: instructions, a QR code, their traffic |
 
+The panel compresses its answer when the app accepts gzip. If an answer is still larger than about 12 KB, the panel notes it in the event feed on the Overview, at most once a day per person (event `subscription_large`): some mobile networks cut a connection to a foreign server after 16 KB, and setting up the secure connection takes a part of those. Such a person may be unable to refresh the subscription on mobile data.
+
 *Menu section*
 
 ## Tabs of the section
@@ -45,7 +47,6 @@ Every person has one subscription link. The same link gives a subscription app i
 | **Mihomo templates** | [Templates and headers](subscriptions/templates.md) |
 | **Routing** | [Templates and headers](subscriptions/templates.md) |
 | **User page** | [Below on this page](#the-user-page) |
-| **DNS** | [DNS](dns.md) |
 
 *Where to go*
 
@@ -90,6 +91,7 @@ A fresh panel recommends kl!ck on Windows and macOS (Happ second) and Happ on iO
 | **Password on the page** | on | Every person's page asks for a password, once per device. Apps fetch the subscription without one. |
 | **Devices on the page** | on | People add, re-key and remove their own AmneziaWG devices on their page, within their device limit. |
 | **DNS choice on the page** | off | People pick on their page one DNS for the apps on the link, from the presets listed under the switch (**DNS for the apps on the link**), and the DNS of the AmneziaWG keys of each server, from the presets the owner offers on each node. See [DNS](dns.md) and [User page](user-page.md). |
+| **Show node name and address** | off | Each server on the person's page shows the node's short name and the address the keys and links connect to. See [User page](user-page.md). |
 
 Rules are saved as soon as you add, move or remove one. On **Names & texts**, **Response headers** and **User page**, changes wait for **Save** in the bar at the bottom (**Discard** drops them). Either way they apply at the next fetch, without a restart.
 
@@ -97,7 +99,7 @@ Rules are saved as soon as you add, move or remove one. On **Names & texts**, **
 
 ## Who can do what
 
-Every admin can read these settings, including the Mihomo templates, and try a User-Agent or a template preview. The owner and helpers change them, except the Mihomo templates and the routing profiles, which only the owner changes. The DNS tab is described in [DNS](dns.md).
+Every admin can read these settings, including the Mihomo templates, and try a User-Agent or a template preview. The owner and helpers change them, except the Mihomo templates and the routing profiles, which only the owner changes. DNS presets have a menu section of their own: see [DNS](dns.md).
 
 *Next*
 
@@ -105,4 +107,4 @@ Every admin can read these settings, including the Mihomo templates, and try a U
 
 - [User page](user-page.md): what a person sees at their link
 - [Client apps](client-apps.md): which app on which platform
-- [DNS](dns.md): the last tab of the section
+- [DNS](dns.md): the presets the apps get with the subscription

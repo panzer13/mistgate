@@ -266,6 +266,26 @@ func TestOnlyInboundOfItsProtocolMakesCheckFailedCritical(t *testing.T) {
 	want(t, e.active(), "no_traffic/de1/")
 }
 
+// The two alerts about a key say which app it is for: a plain WireGuard key gets words of its own.
+func TestKeyAlertsNamePlainWireGuard(t *testing.T) {
+	e := newEnv(t)
+	now := e.clock.Now()
+	never := addHealthUser(e, "never-user", "active", time.Time{}, time.Time{}, time.Time{})
+	stale := addHealthUser(e, "stale-user", "active", time.Time{}, time.Time{}, time.Time{})
+	for _, c := range []struct{ version, suffix string }{{"3.1", ""}, {"2.0", ""}, {"wg", "_wg"}} {
+		profile := e.awgProfile("keys "+c.version, `{"version":"`+c.version+`"}`)
+		addHealthAWGDevice(e, never, profile, "dev_never"+c.version, now.Add(-3*time.Hour), time.Time{})
+		addHealthAWGDevice(e, stale, profile, "dev_stale"+c.version, now.Add(-3*24*time.Hour), now.Add(-2*time.Hour))
+		e.exec(`UPDATE profile SET critical_epoch = 1 WHERE id = ?`, profile)
+		e.evaluate()
+		for dev, why := range map[string]string{"dev_never": "never_connected", "dev_stale": "stale_key"} {
+			if got := e.active()["user_connection//"+dev+c.version].WhyKey; got != "health.alert.user_connection.why."+why+c.suffix {
+				t.Errorf("%s of a %s profile: %q", why, c.version, got)
+			}
+		}
+	}
+}
+
 func TestUserAlertsOpenHoldRefreshAndResolve(t *testing.T) {
 	e := newEnv(t)
 	now := e.clock.Now().UTC().Truncate(time.Hour).Add(20 * time.Minute)
@@ -777,6 +797,69 @@ func addHealthAWGDevice(e *env, userID, profileID, deviceID string, createdAt, h
 	}
 }
 
+// Plain WireGuard has an alert of its own: the hours of its people are "wg", its servers are of the "awg" plugin like the ones of
+// AmneziaWG beside it on the node.
+func TestUsersImpactedOfWireGuard(t *testing.T) {
+	const alert = "users_impacted/de1/wg"
+	start := func(t *testing.T) (e *env, wg, awg string) {
+		t.Helper()
+		e = newEnv(t)
+		e.node("de1", "provider", true)
+		e.exec(`UPDATE node SET agent_caps = 'awg/1' WHERE id = 'de1'`)
+		wg = e.awgInbound(e.awgProfile("router", `{"version":"wg"}`), "de1")
+		awg = e.awgInbound(e.awgProfile("amnezia", `{"port":51821,"subnet4":"10.99.0.0/16"}`), "de1")
+		hour := e.clock.Now().UTC().Truncate(time.Hour)
+		setNodeConnectedAt(e, "de1", hour.Add(-time.Hour))
+		seedImpactHours(e, "de1", "wg", hour, 1, 5)
+		seedImpactHours(e, "de1", "awg", hour, 5, 5)
+		e.clock.Advance(hour.Add(20 * time.Minute).Sub(e.clock.Now()))
+		e.evaluate()
+		e.evaluate()
+		active := e.active()
+		if _, ok := active[alert]; !ok {
+			t.Fatalf("no alert for WireGuard: %+v", active)
+		}
+		if _, ok := active["users_impacted/de1/awg"]; ok {
+			t.Fatal("an alert for AmneziaWG, whose people are all there")
+		}
+		return e, wg, awg
+	}
+	t.Run("switched off", func(t *testing.T) {
+		e, wg, awg := start(t)
+		e.exec(`UPDATE inbound SET enabled = 0 WHERE id = ?`, awg)
+		e.evaluate()
+		if _, ok := e.active()[alert]; !ok {
+			t.Fatal("closed with the AmneziaWG server")
+		}
+		e.exec(`UPDATE inbound SET enabled = 1 - enabled WHERE id IN (?, ?)`, awg, wg)
+		e.evaluate()
+		if _, ok := e.active()[alert]; ok {
+			t.Fatal("open with no WireGuard server left on the node")
+		}
+	})
+	t.Run("explained by the check", func(t *testing.T) {
+		e, wg, awg := start(t)
+		failing := func(bad, good string) {
+			t.Helper()
+			for range 4 {
+				e.pass(good)
+				e.fail(bad, "timeout")
+			}
+			if _, ok := e.active()["check_failed/de1/"+bad]; !ok {
+				t.Fatalf("no check_failed: %+v", e.active())
+			}
+		}
+		failing(awg, wg)
+		if _, ok := e.active()[alert]; !ok {
+			t.Fatal("closed by the check of the AmneziaWG server")
+		}
+		failing(wg, awg)
+		if _, ok := e.active()[alert]; ok {
+			t.Fatal("open beside the failed check of its own server")
+		}
+	})
+}
+
 func seedImpactHours(e *env, nodeID, protocol string, hour time.Time, current, usual int) {
 	e.t.Helper()
 	seedImpactHistory(e, nodeID, protocol, hour, usual)
@@ -986,6 +1069,20 @@ func TestRealityTargetFromDoctor(t *testing.T) {
 
 	e.report("de1", false, res("disk_space", dOK, "")) // the full report of an agent without the check replaces the rows
 	want(t, e.active())
+}
+
+// While the backup servers answer there is nothing for the owner to do; a resolver that does not answer is a different matter.
+func TestNodeResolverOnTheBackupServersIsInfo(t *testing.T) {
+	e := newEnv(t)
+	e.node("de1", "hetzner", true)
+	e.report("de1", false, withCode(res("node_resolver", dWarn, ""), "node_resolver.fallback"))
+	if al := e.active()["doctor_warn/de1/node_resolver"]; al.Severity != sevInfo {
+		t.Fatalf("fallback: %+v", al)
+	}
+	e.report("de1", false, withCode(res("node_resolver", dFail, ""), "node_resolver.down"))
+	if al := e.active()["doctor_fail/de1/node_resolver"]; al.Severity <= sevInfo {
+		t.Fatalf("down: %+v", al)
+	}
 }
 
 func TestKernelHeadersIsInfoWithoutAmneziaWG(t *testing.T) {
@@ -2063,10 +2160,12 @@ func TestDoctorSkipThatCannotJudgeYetKeepsTheAlert(t *testing.T) {
 		{"cpu_softirq.collecting", true},
 		{"cpu_steal.collecting", true},
 		{"dstate_tasks.interrupted", true},
+		{"node_resolver.pending", true},
 		{"skip.timeout", true},
 		{"skip.internal", true},
 		{"cpu_softirq.not_applicable", false},
 		{"ipv6.disabled", false},
+		{"node_resolver.off", false},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			check, _, _ := strings.Cut(tc.code, ".")

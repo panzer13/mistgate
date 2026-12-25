@@ -2,17 +2,28 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"reflect"
+	"time"
+
 	"errors"
+	"github.com/miekg/dns"
 	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	pb "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
+	"github.com/mistgate/mistgate/internal/dnsdefaults"
+	"github.com/mistgate/mistgate/internal/node/agent"
 	"github.com/mistgate/mistgate/internal/node/awg"
 	"github.com/mistgate/mistgate/internal/node/egress"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/hostctl"
+	"github.com/mistgate/mistgate/internal/node/resolver"
 	"github.com/mistgate/mistgate/internal/node/warp"
 )
 
@@ -182,5 +193,268 @@ func TestWireDirectEgressFollowsTheClientIPv6Switch(t *testing.T) {
 	off.Store(false)
 	if _, err := direct.TCP("[::1]:443"); !errors.Is(err, egress.ErrBlocked) {
 		t.Fatalf("IPv6 back on: %v", err)
+	}
+}
+
+func TestWireAnswersNodeResolver(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{resolverOn: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := cfg.Egress("direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ANY is answered locally by the DNS core, without an upstream or network.
+	q := new(dns.Msg)
+	q.SetQuestion("example.com.", dns.TypeANY)
+	q.Id = 42
+	b, _ := q.Pack()
+	u, err := e.UDP("192.0.2.53:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	if _, err = u.WriteTo(b, "192.0.2.53:53"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 2048)
+		n, from, err := u.ReadFrom(buf)
+		if err == nil {
+			var m dns.Msg
+			err = m.Unpack(buf[:n])
+			if err == nil && (from != "192.0.2.53:53" || m.Id != 42) {
+				err = fmt.Errorf("unexpected answer")
+			}
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resolver timed out")
+	}
+	c, err := e.TCP("192.0.2.53:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	frame := binary.BigEndian.AppendUint16(nil, uint16(len(b)))
+	frame = append(frame, b...)
+	go c.Write(frame)
+	var hdr [2]byte
+	if _, err = io.ReadFull(c, hdr[:]); err != nil {
+		t.Fatal(err)
+	}
+	response := make([]byte, binary.BigEndian.Uint16(hdr[:]))
+	if _, err = io.ReadFull(c, response); err != nil {
+		t.Fatal(err)
+	}
+	var msg dns.Msg
+	if err = msg.Unpack(response); err != nil || msg.Id != 42 {
+		t.Fatalf("answer: %v, %v", msg.Id, err)
+	}
+}
+
+func TestWireReportsTheResolverVersion(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolverVersion == "" || cfg.ResolverVersion != resolver.Version() {
+		t.Fatalf("ResolverVersion = %q, the module is %q", cfg.ResolverVersion, resolver.Version())
+	}
+}
+
+// The resolver's address is served in the process (a pipe), never dialled; only the wrapper does that.
+func TestWireDirectEgressServesTheNodeResolverInProcess(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{resolverOn: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct, err := cfg.Egress("direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := direct.TCP("192.0.2.53:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if n := c.RemoteAddr().Network(); n != "pipe" {
+		t.Fatalf("the node resolver is reached over %q, want the in-process pipe", n)
+	}
+}
+
+// The resolver follows the node's DNS list from the agent's settings.
+func TestWireResolverForwardsToTheNodeDNS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &dns.Server{Listener: ln, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(203, 0, 113, 7)}}
+		w.WriteMsg(m)
+	})}
+	go srv.ActivateAndServe()
+	defer srv.Shutdown()
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{dns: func() []string { return []string{ln.Addr().String()} }, resolverOn: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := cfg.Egress("direct")
+	q := new(dns.Msg)
+	q.SetQuestion("wire.example.test.", dns.TypeA)
+	b, _ := q.Pack()
+	u, err := e.UDP("192.0.2.53:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	if _, err = u.WriteTo(b, "192.0.2.53:53"); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan *dns.Msg, 1)
+	go func() {
+		buf := make([]byte, 2048)
+		n, _, err := u.ReadFrom(buf)
+		var m dns.Msg
+		if err == nil && m.Unpack(buf[:n]) == nil {
+			got <- &m
+		}
+	}()
+	select {
+	case m := <-got:
+		if len(m.Answer) != 1 || m.Answer[0].(*dns.A).A.String() != "203.0.113.7" {
+			t.Fatalf("answer: %v", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no answer from the node's DNS server")
+	}
+}
+
+func TestWireListensTheResolver(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolverListen == nil {
+		t.Fatal("resolver listener not wired")
+	}
+	if cfg.SetBlocklist == nil {
+		t.Fatal("block list not wired to the resolver")
+	}
+	if cfg.ResolverCheck == nil || cfg.ResolverTake == nil || cfg.ResolverRestart == nil {
+		t.Fatal("the self check, the counters and the restart are not wired to the resolver")
+	}
+}
+
+// Without the owner's switch (no hook, or one that says no) a session to the resolver's address is the plain egress' own.
+func TestWireResolverIsOffByDefault(t *testing.T) {
+	for name, hooks := range map[string]*agentHooks{"no hook": {}, "off": {resolverOn: func() bool { return false }}} {
+		cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), hooks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := cfg.Egress("direct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := e.UDP("192.0.2.53:53")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Close()
+		if kind := fmt.Sprintf("%T", u); strings.Contains(kind, "resolver.") {
+			t.Errorf("%s: a session of the resolver: %s", name, kind)
+		}
+	}
+}
+
+// A wrapper put around the resolver's would hide ForUser, and every session would have limits of its own again.
+func TestWireEgressTellsPeopleApart(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{resolverOn: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := cfg.Egress("direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.(interface{ ForUser(string) engine.Egress }); !ok {
+		t.Fatalf("%T hides ForUser", e)
+	}
+}
+
+// The UDP sessions of one person are counted: the one past the limit ends the session quiet the longest. The node
+// resolver's address opens no socket, so this costs nothing.
+func TestWireEgressLimitsAPersonsUDPSessions(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{resolverOn: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := cfg.Egress("direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person := engine.ForUser(e, "usr_a")
+	var sessions []engine.EgressUDP
+	for range egress.UDPPerPerson + 1 {
+		u, err := person.UDP(dnsdefaults.NodeResolver + ":53")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { u.Close() })
+		sessions = append(sessions, u)
+	}
+	done := make(chan error, 1)
+	go func() { _, _, err := sessions[0].ReadFrom(make([]byte, 512)); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the oldest session still reads")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the oldest session is still open")
+	}
+}
+
+// Switched off on a marked node: the session is still the resolver's.
+func TestWireResolverOnStandby(t *testing.T) {
+	cfg, _, err := wire(t.TempDir(), slog.New(slog.DiscardHandler), &agentHooks{resolverStandby: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := cfg.Egress("direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := e.UDP(dnsdefaults.NodeResolver + ":53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	if kind := fmt.Sprintf("%T", u); !strings.Contains(kind, "resolver.") {
+		t.Errorf("not a session of the resolver: %s", kind)
+	}
+}
+
+// A hook left empty is a switch the engines never see.
+func TestHooksAreAllFilled(t *testing.T) {
+	hooks := &agentHooks{}
+	hooks.fill(&agent.Agent{})
+	v := reflect.ValueOf(hooks).Elem()
+	for i := range v.NumField() {
+		if v.Field(i).IsNil() {
+			t.Errorf("hook %s is not filled", v.Type().Field(i).Name)
+		}
 	}
 }

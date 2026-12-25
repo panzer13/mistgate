@@ -133,10 +133,9 @@ export function StateBanner({ data, tab, onTab, onRestart }: { data: Plain<GetNo
         </Banner>
       );
     case NodeStatus.ONLINE: {
-      // no profile that runs: users get nothing from this node (the panel says no_profiles; an older one says nothing). The
-      // Profiles tab says it itself, with the same button.
+      // No usable profile and no working relay through this node. The Profiles tab says this itself.
       const enabled = data.inbounds.filter((i) => i.state !== InboundState.DISABLED).length;
-      if ((!reason && enabled === 0) || reason?.code === "no_profiles")
+      if (reason?.code === "no_profiles")
         return tab === "profiles" ? null : (
           <Banner
             kind="warn"
@@ -167,7 +166,7 @@ export function StateBanner({ data, tab, onTab, onRestart }: { data: Plain<GetNo
               </Button>
             }
           >
-            {inboundErrorText(t, error, { port: first?.port, protocol: first?.protocol, process: first ? holders[first.id] : undefined })}
+            {inboundErrorText(t, error, { port: first?.port, protocol: first?.protocol, awgVersion: first?.awgVersion, process: first ? holders[first.id] : undefined })}
           </Banner>
         );
       }

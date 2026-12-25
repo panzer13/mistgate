@@ -203,7 +203,7 @@ describe("step way: how the device connects", () => {
   it("the owner issues the keys, no profile, the preview: the key way says why; without support there is no 'Write'", () => {
     const off = (name: string, support?: string) => dialog(data(name), { support }).box.querySelector(".a-way.off")!;
     expect(text(off("amnezia-off").querySelector(".d"))).toBe("Ключи AmneziaVPN выдаёт владелец — напишите, для какого устройства нужен.");
-    expect(text(off("amnezia-none").querySelector(".d"))).toBe("Сервер ещё настраивается — напишите администратору.");
+    expect(text(off("amnezia-none").querySelector(".d"))).toBe("Сервер ещё настраивается — напишите в поддержку.");
     const preview = off("preview");
     expect(text(preview.querySelector(".d"))).toBe("В предпросмотре ключи не создаются.");
     expect(preview.querySelector("a")).toBeNull();
@@ -377,11 +377,11 @@ describe("step key: the form of a new device", () => {
     expect(text(box.querySelector(".a-f"))).toBe("Создать ключ");
   });
 
-  it("the window of the key step is the frame that scrolls inside (.key), no other step is", () => {
+  it("the window of the key step is the frame that scrolls inside (.key), no other step is; the window of a made key is the wide one (.got)", () => {
     const frame = (amz: object) => dialog(data("many"), { amz }).box.querySelector("section.a-dlg")!.className;
     expect(frame(at("key"))).toBe("a-dlg key");
     expect(frame(at("pick"))).toBe("a-dlg");
-    expect(frame({ created: "d3", configs: { d3: [cfg()] } })).toBe("a-dlg");
+    expect(frame({ created: "d3", configs: { d3: [cfg()] } })).toBe("a-dlg got");
   });
 
   it("the versions say what they are; inside a version the keys are told apart by name, by the servers and countries they hold", () => {

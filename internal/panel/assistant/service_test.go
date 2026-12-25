@@ -288,11 +288,22 @@ func (assistantTestMCPAuth) WithPlanning(ctx context.Context) context.Context {
 	return auth.WithPlanning(ctx)
 }
 
+func (a assistantTestMCPAuth) TextCutter(ctx context.Context) (context.Context, func(string) string) {
+	return a.auth.TextCutter(ctx)
+}
+
+func (assistantTestMCPAuth) WithNodeAddresses(ctx context.Context) context.Context {
+	return auth.WithNodeAddresses(ctx)
+}
+
 func (a assistantTestMCPAuth) WithApprovedStepUp(ctx context.Context, planID string) context.Context {
 	return a.auth.WithApprovedStepUp(ctx, planID)
 }
 
 func (assistantTestMCPAuth) WithAssistant(ctx context.Context, identity mcp.AssistantIdentity) context.Context {
+	if identity.Scheduled {
+		return auth.WithScheduledTask(ctx, identity.TokenID, identity.AdminID, identity.AdminName)
+	}
 	if identity.FollowUp {
 		return auth.WithAssistantFollowUp(ctx, identity.TokenID, identity.Profile, identity.AdminID, identity.AdminName)
 	}
@@ -667,7 +678,10 @@ func TestAssistantDeleteDuringToolCallCancelsAndPreventsOrphans(t *testing.T) {
 	if _, err = f.service.saveMessageID(context.Background(), "msg_after_delete", conversationID, f.admin.ID, "assistant", 0, messageBody{Text: "late"}, time.Now()); !errors.Is(err, store.ErrAssistantConversationGone) {
 		t.Fatalf("late message write was not guarded: %v", err)
 	}
-	latePlan := mcp.PlanOut{PlanID: "plan_after_delete", Summary: "late", ExpiresInS: 60, ConfirmToken: "cf_late-confirm-token-123456789"}
+	// its fact is the longest a card holds (a pinned host name, a value of 900 characters): that is not what refuses the plan
+	long := strings.Repeat("long value ", 80)
+	latePlan := mcp.PlanOut{PlanID: "plan_after_delete", Summary: "late", ExpiresInS: 60, ConfirmToken: "cf_late-confirm-token-123456789",
+		Facts: []mcp.Fact{{Key: "setting:/DnsHosts/" + strings.Repeat("sub.", 60) + "example.com", Value: long, Code: "change", Params: map[string]string{"from": "", "to": long}}}}
 	encoded, _ := json.Marshal(latePlan)
 	if _, _, err = f.service.persistPlan(context.Background(), f.admin.ID, conversationID, "ast_missing", "remove_user_plan", string(encoded)); !errors.Is(err, store.ErrAssistantConversationGone) {
 		t.Fatalf("late plan write was not guarded: %v", err)
@@ -1473,5 +1487,76 @@ func TestAssistantCompactionStartsNewAppendOnlySegment(t *testing.T) {
 	var summaryCount int
 	if err = f.st.R.QueryRowContext(ctx, `SELECT count(*) FROM assistant_message WHERE conversation_id=? AND role='summary' AND segment=1`, conversationID).Scan(&summaryCount); err != nil || summaryCount != 1 {
 		t.Fatalf("new compacted segment is missing its summary: count=%d err=%v", summaryCount, err)
+	}
+}
+
+type assistantAddressNodes struct {
+	adminv1connect.UnimplementedNodeServiceHandler
+	node *adminv1.Node
+}
+
+func (s assistantAddressNodes) ListNodes(context.Context, *connect.Request[adminv1.ListNodesRequest]) (*connect.Response[adminv1.ListNodesResponse], error) {
+	return connect.NewResponse(&adminv1.ListNodesResponse{Nodes: []*adminv1.Node{s.node}}), nil
+}
+func (s assistantAddressNodes) GetNode(context.Context, *connect.Request[adminv1.GetNodeRequest]) (*connect.Response[adminv1.GetNodeResponse], error) {
+	return connect.NewResponse(&adminv1.GetNodeResponse{Node: s.node}), nil
+}
+
+type assistantAddressGroups struct {
+	adminv1connect.UnimplementedGroupServiceHandler
+}
+
+func (assistantAddressGroups) ListGroups(context.Context, *connect.Request[adminv1.ListGroupsRequest]) (*connect.Response[adminv1.ListGroupsResponse], error) {
+	return connect.NewResponse(&adminv1.ListGroupsResponse{}), nil
+}
+
+func TestAssistantMCPNodeAddressCutter(t *testing.T) {
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	const address = "203.0.113.42"
+	if _, err := f.st.W.ExecContext(ctx, `INSERT INTO node (id, name, address, state, created_at) VALUES ('nod_address', ?, ?, 'active', 1)`, address, address); err != nil {
+		t.Fatal(err)
+	}
+	authService, err := auth.New(f.st, auth.Config{RPID: "example.com", Origins: []string{"https://example.com"}, Vault: f.vault}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := http.NewServeMux()
+	nodePath, nodeHandler := adminv1connect.NewNodeServiceHandler(assistantAddressNodes{node: &adminv1.Node{Id: "nod_address", Name: address}})
+	api.Handle(nodePath, nodeHandler)
+	groupPath, groupHandler := adminv1connect.NewGroupServiceHandler(assistantAddressGroups{})
+	api.Handle(groupPath, groupHandler)
+	runtime, err := mcp.NewAssistant(mcp.Config{Plans: assistantMCPPlanStore{st: f.st}, Auth: assistantTestMCPAuth{auth: authService}, API: api})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		value := "0"
+		if enabled {
+			value = "1"
+		}
+		if err := f.st.SetSettingIfChanged(ctx, store.SettingAssistantNodeAddresses, value); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"turn", "follow-up", "scheduled"} {
+			t.Run(fmt.Sprintf("enabled=%t/%s", enabled, kind), func(t *testing.T) {
+				id := mcp.AssistantIdentity{TokenID: "test-token", Profile: string(mcp.ProfileOperator), AdminID: f.admin.ID, AdminName: "Owner", Scheduled: kind == "scheduled", FollowUp: kind == "follow-up"}
+				session, err := runtime.OpenAssistant(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer session.Close()
+				result, err := session.CallTool(ctx, "nodes_get", json.RawMessage(`{}`))
+				if err != nil || result.IsError {
+					t.Fatalf("nodes_get: %+v, %v", result, err)
+				}
+				if strings.Contains(result.Text, address) != (enabled && kind != "scheduled") {
+					t.Fatalf("unexpected address visibility: %s", result.Text)
+				}
+				if !strings.Contains(result.Text, "nod_address") {
+					t.Fatalf("node missing from result: %s", result.Text)
+				}
+			})
+		}
 	}
 }

@@ -182,7 +182,7 @@ func (r rpc) GetUpdates(ctx context.Context, _ *connect.Request[adminv1.GetUpdat
 	}
 	sortNodeViews(views)
 	for _, v := range views {
-		m := v.proto()
+		m := v.protoFor(ctx)
 		if schedule, ok := schedules[v.row.ID]; ok {
 			m.ScheduledUnix = schedule.ScheduledAt
 			m.ScheduledVersion = schedule.ToVersion
@@ -445,7 +445,7 @@ func (r rpc) RollbackNode(ctx context.Context, req *connect.Request[adminv1.Roll
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&adminv1.RollbackNodeResponse{Node: v.proto()}), nil
+	return connect.NewResponse(&adminv1.RollbackNodeResponse{Node: v.protoFor(ctx)}), nil
 }
 
 func (r rpc) RescanBundle(ctx context.Context, _ *connect.Request[adminv1.RescanBundleRequest]) (*connect.Response[adminv1.RescanBundleResponse], error) {
@@ -591,6 +591,9 @@ func (s *Service) Conditions(ctx context.Context) []health.ExtCond {
 
 func (s *Service) agentConditions(ctx context.Context) []health.ExtCond {
 	ro, err := s.st.ActiveRollout(ctx)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return []health.ExtCond{{Kind: "update_failed", Hold: true}}
+	}
 	if err != nil || ro.Status != store.RolloutPaused {
 		return nil
 	}

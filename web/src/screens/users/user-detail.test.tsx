@@ -23,6 +23,7 @@ const renameDevice = vi.fn();
 const getUserConnection = vi.fn();
 const deleteUsers = vi.fn();
 const getSubscriptionLink = vi.fn();
+const listSubscriptionMirrors = vi.fn();
 const extendUsers = vi.fn();
 const resetUserTraffic = vi.fn();
 const createGroup = vi.fn();
@@ -33,6 +34,9 @@ const panelApp = { enabled: true }; // the owner's switch of the Mistgate app, a
 const stepUp = { cancel: false };
 // the tab of the page, as the address says it (the Overview has none)
 const route = { search: {} as Record<string, string> };
+// the person of the address, and the page's own client (to read them again, as a poll does)
+const at = { id: "usr_1" };
+let client: QueryClient;
 const tab = (name: string) => void (route.search = { tab: name });
 vi.mock("@/components/step-up", async (orig) => {
   const m = await orig<typeof import("@/components/step-up")>();
@@ -47,6 +51,7 @@ vi.mock("@/components/step-up", async (orig) => {
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   health: { listAlerts: (...a: unknown[]) => listAlerts(...a) },
+  subMirror: { listSubscriptionMirrors: () => Promise.resolve(listSubscriptionMirrors() ?? { mirrors: [], max: 8 }) },
   users: {
     getUser: (...a: unknown[]) => getUser(...a),
     updateUser: (...a: unknown[]) => updateUser(...a),
@@ -96,7 +101,7 @@ vi.mock("@/components/ui/select", () => ({
   ),
 }));
 vi.mock("@tanstack/react-router", () => ({
-  useParams: () => ({ id: "usr_1" }),
+  useParams: () => ({ id: at.id }),
   useSearch: () => route.search,
   useNavigate: () => navigate,
   Link: ({ children, to, params, search, hash, className, ...rest }: { children?: ReactNode; to: string; params?: object; search?: object; hash?: string; className?: string }) => (
@@ -116,11 +121,12 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   root = host = null;
-  for (const m of [getUser, updateUser, setUsersEnabled, getUserDnsChoices, resetUserDnsChoices, me, listAlerts, revokeDevice, unblockDevice, renameDevice, getUserConnection, deleteUsers, getSubscriptionLink, extendUsers, resetUserTraffic, createGroup, navigate]) m.mockReset();
+  for (const m of [getUser, updateUser, setUsersEnabled, getUserDnsChoices, resetUserDnsChoices, me, listAlerts, revokeDevice, unblockDevice, renameDevice, getUserConnection, deleteUsers, getSubscriptionLink, listSubscriptionMirrors, extendUsers, resetUserTraffic, createGroup, navigate]) m.mockReset();
   subsMode.v = LinkDeviceLimit.ENFORCE;
   stepUp.cancel = false;
   panelApp.enabled = true;
   route.search = {};
+  at.id = "usr_1";
 });
 
 const user = {
@@ -193,7 +199,7 @@ async function mount(role = 1, choices: object[] | { choices: object[]; link?: o
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   await act(async () =>
     root!.render(
       <QueryClientProvider client={qc}>
@@ -653,8 +659,23 @@ describe("the Mistgate app among the apps of a person", () => {
     updateUser.mockResolvedValue({ user });
     tab("access");
     await mount(1, [], [], withApps({ happ: true, amnezia: true, mistgate: false }));
-    await click(document.querySelector("[role=switch][aria-label=AmneziaVPN]"));
+    await click(document.querySelector("[role=switch][aria-label='AmneziaVPN and WireGuard keys']"));
     expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", apps: { happ: true, amnezia: false, telegram: false, mistgate: false } });
+  });
+
+  it("names WireGuard and AmneziaWG apart on each node", async () => {
+    tab("access");
+    const node = (nodeId: string, nodeName: string, protocols: string[]) => ({ nodeId, nodeName, countryCode: "", location: "", provider: "", protocols, nodeProtocols: protocols, selected: true });
+    await mount(1, [], [], { ...detail, nodeAccess: [node("nod_1", "de1", ["awg", "wg"]), node("nod_2", "nl1", ["wg"])] });
+    const tags = [...document.querySelectorAll(".up-nd")].map((n) => [...n.querySelector(".up-tags")!.children].map((x) => x.textContent));
+    expect(tags).toEqual([[expect.stringContaining("AmneziaWG"), "WireGuard"], ["WireGuard"]]);
+  });
+
+  it("does not count plain WireGuard among what the app gets, and the keys do", async () => {
+    tab("access");
+    await mount(1, [], [], { ...detail, profiles: [...detail.profiles, { id: "p_wg", name: "WG home", protocol: "awg", awgVersion: "wg", formats: [] }] });
+    expect(row().textContent).not.toMatch(/WireGuard|WG home/);
+    expect(document.querySelector("[data-app=amnezia]")!.textContent).toMatch(/AWG 3.1.*WG home/);
   });
 
   it("is locked while the subscription link is off, and says why; nothing is sent", async () => {
@@ -979,6 +1000,20 @@ describe("the tabs and the head of the page", () => {
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { tab: "logs" }, hash: "client-logs" }));
   });
 
+  it("calls the keys WireGuard on the Overview when that is all the group has", async () => {
+    const wgOnly = { ...detail, devices: [], profiles: [detail.profiles[0], { id: "p_wg", name: "WG home", protocol: "awg", awgVersion: "wg", formats: [] }], nodeTraffic: [{ nodeId: "nod_1", nodeName: "de1", countryCode: "DE", protocol: "wg", bytes: 5_000_000n, deviceCount: 1 }] };
+    await mount(1, [], [], wgOnly);
+    const page = document.querySelector("[role=tabpanel]")!.textContent!;
+    expect(page).toContain("WireGuard");
+    expect(page).not.toMatch(/Amnezia|AWG/);
+  });
+
+  it("opens the Devices tab for ?tab=devices", async () => {
+    tab("devices");
+    await mount();
+    expect(document.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Devices2");
+  });
+
   it("opens Add device on the Devices tab for ?add=device", async () => {
     route.search = { add: "device" };
     await mount();
@@ -1040,6 +1075,106 @@ describe("the tabs and the head of the page", () => {
     expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", expiresUnix: 0n });
   });
 
+  describe("the link through a mirror", () => {
+    const runs = { reportedUnix: 5, error: "", certPublic: true, certError: "", lastSyncUnix: 5, synced: true };
+    const mirror = (n: number, status: object = {}, more: object = {}) => ({
+      nodeId: `nod_m${n}`, nodeName: `m${n}`, name: `m${n}.example.net`, url: `https://m${n}.example.net/k7q2/`, nodeOnline: true, agentSupported: true, status: { ...runs, ...status }, ...more,
+    });
+    const token = "alice-7f3k9q";
+    const open = async (mirrors: object[], role = 1, url = `https://sub.example.com/k7q2/${token}`) => { // the path is the panel's, the same at a mirror
+      getSubscriptionLink.mockResolvedValue({ url, pagePassword: "" });
+      listSubscriptionMirrors.mockReturnValue({ mirrors, max: 8 });
+      await mount(role);
+    };
+    const codes = () => [...document.querySelectorAll(".up-code code")].map((c) => c.textContent);
+
+    it("is the mirror's address and the person's token, and is copied whole", async () => {
+      const write = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+      await open([mirror(1)]);
+      expect(codes()).toEqual([`https://sub.example.com/k7q2/${token}`, `https://m1.example.net/k7q2/${token}`]);
+      expect(text()).toContain("Link through the mirror");
+      expect(document.querySelector(".up-mr [role=radio]")).toBeNull(); // one mirror: nothing to choose
+      await click(document.querySelector(".up-mr .up-code button"));
+      expect(write).toHaveBeenCalledWith(`https://m1.example.net/k7q2/${token}`);
+    });
+
+    it("offers a choice of the mirrors that run and leaves out the others", async () => {
+      await open([mirror(1, { error: "front_down" }), mirror(2), mirror(3, { certPublic: false }), mirror(4), mirror(5, {}, { nodeOnline: false }), mirror(6, {}, { url: "" })]);
+      const chips = [...document.querySelectorAll(".up-mr [role=radio]")];
+      expect(chips.map((c) => c.textContent)).toEqual(["m2.example.net", "m4.example.net"]);
+      expect(codes()[1]).toBe(`https://m2.example.net/k7q2/${token}`);
+      await click(chips[1]);
+      expect(codes()[1]).toBe(`https://m4.example.net/k7q2/${token}`);
+    });
+
+    it("keeps the choice when the list is read again, and falls on one that runs when the chosen one is gone", async () => {
+      const poll = async (mirrors: object[]) => {
+        listSubscriptionMirrors.mockReturnValue({ mirrors, max: 8 });
+        await act(async () => void (await client.invalidateQueries({ queryKey: ["submirrors"] })));
+        await settle();
+      };
+      await open([mirror(1), mirror(2)]);
+      await click(document.querySelectorAll(".up-mr [role=radio]")[1]);
+      await poll([mirror(3), mirror(1), mirror(2)]);
+      expect(codes()[1]).toBe(`https://m2.example.net/k7q2/${token}`);
+      await poll([mirror(3), mirror(1), mirror(2, { error: "front_down" })]);
+      expect(codes()[1]).toBe(`https://m3.example.net/k7q2/${token}`);
+      await poll([mirror(1), mirror(2)]);
+      expect(codes()[1]).toBe(`https://m2.example.net/k7q2/${token}`); // it runs again
+      await poll([]);
+      expect(document.querySelector(".up-mr")).toBeNull();
+    });
+
+    it("has the new token as soon as the link is replaced in the send window", async () => {
+      await open([mirror(1)]);
+      await click(document.querySelector("[aria-label='Subscription link']"));
+      await settle();
+      let late: (v: object) => void = () => {};
+      getSubscriptionLink.mockReturnValueOnce(new Promise((r) => (late = r))); // read again before the change, answered after it
+      act(() => void client.invalidateQueries({ queryKey: ["users", "link"] }));
+      getSubscriptionLink.mockResolvedValue({ url: "https://sub.example.com/k7q2/new-1", pagePassword: "fern-4409" });
+      await click(button("New link"));
+      await click(button("Replace"));
+      await settle();
+      late({ url: `https://sub.example.com/k7q2/${token}`, pagePassword: "old-1" });
+      await settle();
+      expect(codes().slice(0, 2)).toEqual(["https://sub.example.com/k7q2/new-1", "https://m1.example.net/k7q2/new-1"]);
+      expect(client.getQueryData(["users", "link", "usr_1"])).toMatchObject({ password: "fern-4409" });
+    });
+
+    it("waits for the person's link: no address without a token", async () => {
+      getSubscriptionLink.mockReturnValue(new Promise(() => {}));
+      listSubscriptionMirrors.mockReturnValue({ mirrors: [mirror(1)], max: 8 });
+      await mount();
+      expect(document.querySelector(".up-mr")).toBeNull();
+    });
+
+    it.each(["https://sub.example.com", "https://host.example.com/deep/path", "https://panel.example.com/k7q2vx9m"])("takes the token of a link under %s", async (base) => {
+      await open([mirror(1)], 1, `${base}/${token}`);
+      expect(codes()[1]).toBe(`https://m1.example.net/k7q2/${token}`);
+    });
+
+    it("is not there when no mirror runs, and nobody but the owner asks for the mirrors", async () => {
+      await open([mirror(1, { synced: false })]);
+      expect(document.querySelector(".up-mr")).toBeNull();
+      act(() => root?.unmount());
+      host?.remove();
+      listSubscriptionMirrors.mockClear();
+      await open([mirror(1)], 2);
+      expect(codes()).toEqual([`https://sub.example.com/k7q2/${token}`]); // a helper sees the usual link
+      expect(document.querySelector(".up-mr")).toBeNull();
+      expect(listSubscriptionMirrors).not.toHaveBeenCalled();
+    });
+  });
+
+  /** The menu of the password block (of the card, or of the window with `host`), and its item: only the question comes of it. */
+  const pwMenu = async (label: string, host = "") => {
+    await click(document.querySelector(`${host}[data-pw] [aria-label='Password actions']`));
+    await click([...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent === label));
+    await settle();
+  };
+
   it("shows the link and its password on the Overview, copies the link, and changes the password only after the question in the block", async () => {
     getSubscriptionLink.mockResolvedValue(link);
     updateUser.mockResolvedValue({ user });
@@ -1047,18 +1182,18 @@ describe("the tabs and the head of the page", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     await mount();
     expect(document.querySelector(".up-code code")?.textContent).toBe(link.url);
-    expect(text()).toContain("••••••••••••");
+    expect(document.querySelector("[data-pw] [aria-label='Password hidden']")).not.toBeNull();
     expect(text()).not.toContain(link.pagePassword);
-    await click(button("Show"));
+    await click(document.querySelector("[data-pw] [aria-label='Show']"));
     expect(text()).toContain(link.pagePassword);
     await click(document.querySelector(".up-code button"));
     expect(write).toHaveBeenCalledWith(link.url);
 
     getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "fern-4409-dune" });
-    await click(button("Change"));
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("Change the page password?");
+    await pwMenu("Change password");
+    expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Change the page password?");
     expect(updateUser).not.toHaveBeenCalled(); // nothing before the question
-    await click([...document.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Change"));
+    await click([...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Change"));
     await settle();
     expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", pagePasswordAction: PagePasswordAction.CHANGE });
     expect(getSubscriptionLink).not.toHaveBeenCalledWith({ userId: "usr_1", rotate: true }); // the link stays
@@ -1067,18 +1202,29 @@ describe("the tabs and the head of the page", () => {
     expect(text()).toContain("A new password. The old one no longer works");
   });
 
+  it("without the link says why, copies nothing and does not say that the passwords are off", async () => {
+    getSubscriptionLink.mockRejectedValue(new Error("boom"));
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    await mount();
+    await settle();
+    expect(document.querySelector("[data-pw]")?.getAttribute("data-pw")).toBe("loading");
+    await click(document.querySelector(".up-code button"));
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("removes the password after the question, and brings it back as a new one", async () => {
     getSubscriptionLink.mockResolvedValue(link);
     updateUser.mockResolvedValue({ user: { ...user, pageOpen: true } });
     await mount();
-    await click(button("Remove"));
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("Remove the page password?");
+    await pwMenu("Remove password");
+    expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Remove the page password?");
     getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
-    await click([...document.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Remove"));
+    await click([...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Remove"));
     await settle();
     expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", pagePasswordAction: PagePasswordAction.REMOVE });
     expect(text()).toContain("not set, anyone with the link can open the page");
-    expect(button("Show")).toBeUndefined();
+    expect(document.querySelector("[data-pw] [aria-label='Show'], [data-pw] [aria-label='Password actions']")).toBeNull();
 
     updateUser.mockResolvedValue({ user: { ...user, pageOpen: false } });
     getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "back-7788-oak" });
@@ -1089,6 +1235,153 @@ describe("the tabs and the head of the page", () => {
     expect(text()).toContain("The password is back, and it is a new one. The old one no longer works");
   });
 
+  // the card behind and the send window over it change the same link
+  const inWindow = (label: string) => [...document.querySelectorAll("[data-shot=link-modal] button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const yes = (host: string, label: string) => [...document.querySelectorAll(`${host} [role=alertdialog] button`)].find((b) => b.textContent?.trim() === label);
+  const card = () => [...document.querySelectorAll("[data-pw]")].find((b) => !b.closest("[data-shot=link-modal]"))!;
+
+  it("a question left open on the card and answered while the window replaces the link waits for the new link", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    updateUser.mockResolvedValue({ user });
+    await mount();
+    await pwMenu("Change password"); // asked, not answered
+    await click(document.querySelector(".up-code button:last-of-type"));
+    await settle();
+    let answer: (v: unknown) => void = () => {};
+    getSubscriptionLink.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    await click(inWindow("New link"));
+    await click(yes("[data-shot=link-modal]", "Replace"));
+    await click(inWindow("Close"));
+    await settle();
+    await click([...card().querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent?.trim() === "Change"));
+    await settle();
+    expect(updateUser).not.toHaveBeenCalled();
+    getSubscriptionLink.mockResolvedValue({ url: `${link.url}2`, pagePassword: "last-0009" });
+    await act(async () => answer({ url: `${link.url}2`, pagePassword: "mid-0008" }));
+    await settle();
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".up-code code")?.textContent).toBe(`${link.url}2`);
+    expect(card().textContent).toContain("last-0009");
+  });
+
+  it("a window opened while the password is being removed does not take that for the setting switched off", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    await mount();
+    let answer: (v: unknown) => void = () => {};
+    updateUser.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    await pwMenu("Remove password");
+    await click(yes("", "Remove"));
+    await click(document.querySelector(".up-code button:last-of-type"));
+    await settle();
+    getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
+    await act(async () => answer({ user: { ...user, pageOpen: true } }));
+    await settle();
+    expect(document.querySelector("[data-shot=link-modal] [data-pw]")?.getAttribute("data-pw")).toBe("removed");
+  });
+
+  it("a password removed by someone else does not stay on the card", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    await mount();
+    expect(card().getAttribute("data-pw")).toBe("set");
+    getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
+    getUser.mockResolvedValue({ ...detail, user: { ...user, pageOpen: true } });
+    await act(async () => void (await client.invalidateQueries({ predicate: (q) => q.queryKey[1] !== "link" })));
+    await settle();
+    expect(card().getAttribute("data-pw")).toBe("removed");
+  });
+
+  it("says on the card that the link may have changed when a replacement failed and it cannot be read", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    await mount();
+    await click(document.querySelector(".up-code button:last-of-type"));
+    await settle();
+    getSubscriptionLink.mockRejectedValue(new Error("boom"));
+    await click(inWindow("New link"));
+    await click(yes("[data-shot=link-modal]", "Replace"));
+    await settle();
+    expect(document.querySelector("small.up-crit")?.textContent).toBe("The link may have changed. Do not send the old one for now");
+  });
+
+  it("a password someone else removed is off the card also when the link cannot be read again", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    await mount();
+    expect(card().getAttribute("data-pw")).toBe("set");
+    getSubscriptionLink.mockRejectedValue(new Error("boom"));
+    getUser.mockResolvedValue({ ...detail, user: { ...user, pageOpen: true } });
+    await act(async () => void (await client.invalidateQueries({ predicate: (q) => q.queryKey[1] !== "link" })));
+    await settle();
+    expect(card().getAttribute("data-pw")).toBe("loading");
+    expect(document.querySelector(".up-code code")?.textContent).not.toContain(link.url);
+  });
+
+  it("a link that could not be read is read again when the person's password turns", async () => {
+    getSubscriptionLink.mockRejectedValue(new Error("boom"));
+    await mount(1, undefined, undefined, { ...detail, user: { ...user, pageOpen: false } });
+    expect(card().getAttribute("data-pw")).toBe("loading");
+    getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
+    getUser.mockResolvedValue({ ...detail, user: { ...user, pageOpen: true } });
+    await act(async () => void (await client.invalidateQueries({ predicate: (q) => q.queryKey[1] !== "link" })));
+    await settle();
+    expect(card().getAttribute("data-pw")).toBe("removed");
+  });
+
+  it("a password brought back by someone else is on the card, also after it was removed here", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    await mount(1, undefined, undefined, { ...detail, user: { ...user, pageOpen: false } });
+    const openIs = async (pageOpen: boolean) => {
+      getUser.mockResolvedValue({ ...detail, user: { ...user, pageOpen } });
+      await act(async () => void (await client.invalidateQueries({ predicate: (q) => q.queryKey[1] !== "link" })));
+      await settle();
+    };
+    updateUser.mockResolvedValue({ user: { ...user, pageOpen: true } });
+    getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
+    await pwMenu("Remove password");
+    await click(yes("", "Remove"));
+    await settle();
+    const own = getSubscriptionLink.mock.calls.length;
+    await openIs(true); // the row says what was done here: nothing to take off or read
+    expect(getSubscriptionLink.mock.calls.length).toBe(own);
+    expect(card().getAttribute("data-pw")).toBe("removed");
+    getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "back-7788-oak" });
+    await openIs(false);
+    expect(card().getAttribute("data-pw")).toBe("set");
+    const read = getSubscriptionLink.mock.calls.length;
+    await openIs(false); // the next readings of the person leave the link alone
+    expect(getSubscriptionLink.mock.calls.length).toBe(read);
+  });
+
+  it("reads the person again when the change of the password failed: it may have been made", async () => {
+    getSubscriptionLink.mockResolvedValue(link);
+    updateUser.mockRejectedValue(new Error("boom"));
+    await mount();
+    const read = getUser.mock.calls.length;
+    await pwMenu("Change password");
+    await click(yes("", "Change"));
+    await settle();
+    expect(getUser.mock.calls.length).toBeGreaterThan(read);
+  });
+
+  it("the card follows a password removed in the window after it was brought back on the card", async () => {
+    const off = { url: link.url, pagePassword: "" };
+    getSubscriptionLink.mockResolvedValue(off);
+    updateUser.mockResolvedValue({ user });
+    await mount(1, undefined, undefined, { ...detail, user: { ...user, pageOpen: true } });
+    getSubscriptionLink.mockResolvedValue({ ...off, pagePassword: "back-7788-oak" });
+    await click(button("Bring the password back"));
+    await settle();
+    expect(card().textContent).toContain("back-7788-oak");
+    await click(document.querySelector(".up-code button:last-of-type"));
+    await settle();
+    getSubscriptionLink.mockResolvedValue(off);
+    await pwMenu("Remove password", "[data-shot=link-modal] ");
+    await click(yes("[data-shot=link-modal]", "Remove"));
+    await settle();
+    await click(inWindow("Close"));
+    await settle();
+    expect(card().getAttribute("data-pw")).toBe("removed");
+    expect(text()).not.toContain("back-7788-oak");
+  });
+
   it("a person whose password was removed starts as such, and an instance that asks for none says so", async () => {
     getSubscriptionLink.mockResolvedValue({ url: link.url, pagePassword: "" });
     await mount(1, undefined, undefined, { ...detail, user: { ...user, pageOpen: true } });
@@ -1097,7 +1390,7 @@ describe("the tabs and the head of the page", () => {
     act(() => root?.unmount());
     host?.remove();
     await mount();
-    expect(text()).toContain("Page passwords are switched off for everyone.");
+    expect(text()).toContain("Page passwords are switched off for everyone");
     expect(button("Bring the password back")).toBeUndefined();
   });
 
@@ -1147,5 +1440,103 @@ describe("the tabs and the head of the page", () => {
     await click(document.querySelector("[aria-label=de1][role=checkbox]"));
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
     expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", nodes: { all: false, nodeIds: [] } });
+  });
+});
+
+describe("a page open for a while, and a second press", () => {
+  const person = (over: object) => ({ ...detail, user: { ...user, ...over } });
+  const readAgain = async () => {
+    await act(async () => void (await client.invalidateQueries({ queryKey: ["users"] })));
+    await settle();
+  };
+  const limits = () => document.querySelector('[data-testid="limits"]')!;
+
+  it("saving one limit does not send back another that was changed elsewhere", async () => {
+    updateUser.mockResolvedValue({ user });
+    tab("access");
+    await mount(1, [], [], person({ quotaBytes: 100_000_000_000n, deviceLimit: 5 }));
+    await click(limits().querySelector(".up-step button:last-child"));
+    getUser.mockResolvedValue(person({ quotaBytes: 300_000_000_000n, deviceLimit: 5 }));
+    await readAgain();
+    await click(button("Save"));
+    expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", deviceLimit: 6 });
+  });
+
+  it("the app switches wait while one of them is being saved", async () => {
+    let done: (v: unknown) => void = () => {};
+    updateUser.mockImplementation(() => new Promise((r) => (done = r)));
+    tab("access");
+    await mount();
+    const sw = (label: string) => document.querySelector(`[role=switch][aria-label="${label}"]`);
+    await click(sw("AmneziaVPN and WireGuard keys"));
+    await click(sw("Telegram Proxy"));
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    await act(async () => done({ user }));
+    await settle();
+    await click(sw("Telegram Proxy"));
+    expect(updateUser).toHaveBeenCalledTimes(2);
+  });
+
+  it("a double press of +30 days extends once", async () => {
+    let done: (v: unknown) => void = () => {};
+    extendUsers.mockImplementation(() => new Promise((r) => (done = r)));
+    await mount(1, [], [], person({ expiresUnix: BigInt(NOW + 86_400) }));
+    const b = document.querySelector(".up-ha button");
+    await click(b);
+    await click(b);
+    expect(extendUsers).toHaveBeenCalledTimes(1);
+    await act(async () => done({ users: [] }));
+    await settle();
+    await click(b);
+    expect(extendUsers).toHaveBeenCalledTimes(2);
+  });
+
+  it("a speed limit below 1 Mbit/s does not read as no limit", async () => {
+    tab("access");
+    await mount(1, [], [], person({ speedLimitBps: 300_000n }));
+    expect(limits().querySelector<HTMLInputElement>("input[type=number]")?.value).toBe("0.3");
+  });
+
+  it("a half-typed or emptied speed field does not lift the limit", async () => {
+    updateUser.mockResolvedValue({ user });
+    tab("access");
+    await mount(1, [], [], person({ speedLimitBps: 300_000n }));
+    const field = () => limits().querySelector<HTMLInputElement>("input[type=number]")!;
+    const type = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), value);
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("");
+    await type("0.0001");
+    expect(button("Save")!.disabled).toBe(true);
+    // "0.5" key by key: the browser reports "0." as an empty value
+    await type("0");
+    await type("");
+    await type("0.5");
+    expect(field().value).toBe("0.5");
+    await click(button("Save"));
+    expect(updateUser).toHaveBeenCalledWith({ userId: "usr_1", speedLimitBps: 500_000n });
+  });
+
+  it("after a person is deleted, another one opens in the same page", async () => {
+    deleteUsers.mockResolvedValue({});
+    tab("settings");
+    await mount();
+    await click(document.querySelector("button.up-del"));
+    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "alice");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click([...document.querySelectorAll('[role="dialog"] button')].at(-1));
+    await settle();
+    expect(document.querySelector(".up-gone")).toBeTruthy();
+    at.id = "usr_2";
+    getUser.mockResolvedValue(person({ id: "usr_2", name: "bob" }));
+    await act(async () => root!.render(<QueryClientProvider client={client}><ToastProvider><UserScreen /></ToastProvider></QueryClientProvider>));
+    await settle();
+    expect(document.querySelector(".up-gone")).toBeNull();
+    expect(document.querySelector("h1")?.textContent).toBe("bob");
   });
 });

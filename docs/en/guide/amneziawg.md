@@ -53,7 +53,7 @@ The settings of an AmneziaWG profile are three cards: **Basics** (the name, the 
 
 **Protocol version** is two cards, 3.1 and 2.0. Picking the other one builds the whole block again for it.
 
-**Fill from .conf** (at the foot of the fold of the block): paste a config from AmneziaVPN or another AmneziaWG client, and the form takes its version, MTU and obfuscation values. This happens in the browser; the keys of the pasted config are neither used nor stored. A 1.5 or 1.0 config switches the form to 2.0; a plain WireGuard config has nothing to take.
+**Fill from .conf** (at the foot of the fold of the block): paste a config from AmneziaVPN or another AmneziaWG client, and the form takes its version, MTU and obfuscation values. This happens in the browser; the keys of the pasted config are neither used nor stored. A 1.5 or 1.0 config switches the form to 2.0; a plain WireGuard config fills nothing, and the form offers to make a [WireGuard](wireguard.md) profile instead.
 
 **Look of the first packets** decides what a handshake looks like to an observer:
 
@@ -127,6 +127,8 @@ While you edit, the editor warns about legal but risky values: too many junk pac
 Each AmneziaWG profile has its own client networks, and the networks of two AmneziaWG profiles must not overlap. The panel's slots are `10.66.4.0/22` with `fd66:66:0:1::/64`, then `10.66.8.0/22` with `fd66:66:0:2::/64`, and so on: `10.66.0.0/16` holds 63 of them. A profile created without naming its networks (in the editor, through the API, or as a twin) takes the first free slot. In the editor the network fields of a new profile start empty ("Leave blank to assign a free client network automatically."): left empty, the new profile gets the first free slot, which its page then shows. A network you type is kept; if another profile already has it, the field says "overlaps the network of profile …".
 
 The node takes `.1`; every device gets the next free address of the profile. When the network is full, a new device is refused ("The profile's client network is full"); remove unused devices or use another profile. Once the profile is on a node or has a device, its networks are fixed: every issued config holds an address from them.
+
+Through the tunnel a device reaches public internet addresses only: private, CGNAT, loopback, link-local (cloud metadata included) and multicast addresses, and the other devices, are closed to it, on either backend.
 
 *A node's Server tab*
 
@@ -239,7 +241,7 @@ On a computer, import the file, not the key: with the key the MTU can be wrong a
 
 Both keep the node address they were issued with, and only that: the node's [IPv6 entry](nodes/entries.md#ipv6-entry) never changes them, because a key does not update itself and a new address would break it silently.
 
-The config carries `AllowedIPs = 0.0.0.0/0, ::/0` (everything through the tunnel) and two DNS servers. They are the first two plain IPv4 servers of the DNS that applies to the person on that node (their per-server choice when the owner allows it, else the DNS preset); when it has none, the built-in 1.1.1.1 and 8.8.8.8 are written and the window says so. AmneziaWG cannot split DNS: the main servers are used for every domain. The DNS is written into the key: after the person picks another DNS for a server on their page, the key itself stays the same, but they have to press **Get a new key** to get the new DNS (until then the device says "new key needed"). See [DNS](dns.md).
+The config carries `AllowedIPs = 0.0.0.0/0, ::/0` (everything through the tunnel) and two DNS servers. They are the first two plain IPv4 servers of the DNS that applies to the person on that node (their per-server choice when the owner allows it, else the DNS preset); when it has none, the built-in 1.1.1.1 and 8.8.8.8 are written and the window says so. With the **Mistgate resolver** preset the key holds the node's address instead of the preset's servers, if the node is ready and the resolver is on there: see [DNS](dns.md#mistgate-resolver). AmneziaWG cannot split DNS: the main servers are used for every domain. The DNS is written into the key: after the person picks another DNS for a server on their page, the key itself stays the same, but they have to press **Get a new key** to get the new DNS (until then the device says "new key needed"). See [DNS](dns.md).
 
 *A second kind of key*
 

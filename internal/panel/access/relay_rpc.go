@@ -97,7 +97,9 @@ func (s *Service) relayMsgOf(l store.RelayLink, load func() (store.AccessInbound
 	var port uint16
 	var other store.RelayOtherLeg
 	var hasOther, targeted bool
+	var version string
 	if f, merged, err := load(); err == nil {
+		version = protocols.AWGVersion(f.Profile.Protocol, merged)
 		if spec, err := s.buildSpec(f, merged); err == nil {
 			port = f.RelayInbound().RelayExit(f.Node.Address, spec.Listen.Port).Port
 			other, hasOther = l.OtherLegFor(f.RelayInbound(), f.Node.Addrs(), spec.Listen.Port)
@@ -109,7 +111,7 @@ func (s *Service) relayMsgOf(l store.RelayLink, load func() (store.AccessInbound
 	}
 	out := &adminv1.Relay{
 		Id: l.ID, InboundId: l.InboundID, ExitNodeId: l.ExitNodeID, ExitNodeName: l.ExitNodeName,
-		ProfileId: l.ProfileID, ProfileName: l.ProfileName, Protocol: l.Protocol,
+		ProfileId: l.ProfileID, ProfileName: l.ProfileName, Protocol: l.Protocol, AwgVersion: version,
 		ViaNodeId: l.ViaNodeID, ViaNodeName: l.ViaNodeName, Network: l.Network, Port: uint32(l.Port),
 		Enabled: l.Enabled, State: inboundStates[l.State], LastError: l.LastError, ToIp: l.ToIP, ExitLive: l.Live(),
 		AgentSupported: slices.Contains(l.ViaNodeCaps, agentcap.RelayForward), CreatedUnix: l.CreatedAt.Unix(),
@@ -260,15 +262,18 @@ func (s *Service) CreateRelay(ctx context.Context, req *connect.Request[adminv1.
 		return nil, err
 	}
 	port := uint16(m.Port)
-	hostPortReserved := s.hostReservesRelayPort(entry.ID, network, plugin.SubHostPort)
-	if hostPortReserved && port == plugin.SubHostPort {
-		return nil, hostRelayRefusal(entry.Name)
+	reserved443, err := s.reservedRelayPort(ctx, entry.ID, network, plugin.SubHostPort)
+	if err != nil {
+		return nil, err
+	}
+	if reserved443 != "" && port == plugin.SubHostPort {
+		return nil, coded(connect.CodeFailedPrecondition, reserved443, "node", entry.Name)
 	}
 	if port == 0 {
 		others = reservePublicPorts(others)
 	}
 	portFree := func(p uint16) bool {
-		return store.RelayPortOK(uint32(p)) && (!hostPortReserved || p != plugin.SubHostPort) &&
+		return store.RelayPortOK(uint32(p)) && (reserved443 == "" || p != plugin.SubHostPort) &&
 			clashOf(plugin.Listen{Network: network, Port: p}, others) == nil
 	}
 	var naturalPort uint16
@@ -431,8 +436,10 @@ func (s *Service) UpdateRelay(ctx context.Context, req *connect.Request[adminv1.
 		enabled = *m.Enabled
 	}
 	claimsPort := patch.Port != nil || enabled && (!link.Enabled || patch.Mode != nil || patch.Leg != nil)
-	if claimsPort && s.hostReservesRelayPort(link.ViaNodeID, link.Network, port) {
-		return nil, hostRelayRefusal(link.ViaNodeName)
+	if claimsPort {
+		if err := s.relayPortRefusal(ctx, link, port); err != nil {
+			return nil, err
+		}
 	}
 	legMoved := false
 	if patch.Mode != nil || patch.Leg != nil {
@@ -495,9 +502,11 @@ func (s *Service) UpdateRelay(ctx context.Context, req *connect.Request[adminv1.
 				return err
 			}
 		}
-		// The node may have become a subscription host while the relay's proof was running.
-		if claimsPort && s.hostReservesRelayPort(link.ViaNodeID, link.Network, port) {
-			return hostRelayRefusal(link.ViaNodeName)
+		// The node may have become a subscription host or a mirror while the relay's proof was running.
+		if claimsPort {
+			if err := s.relayPortRefusal(ctx, link, port); err != nil {
+				return err
+			}
 		}
 		next := link
 		if patch.Mode != nil {

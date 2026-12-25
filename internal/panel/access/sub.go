@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,9 @@ type SubView struct {
 	DNSLink      dns.LinkDNS
 	DNSPresets   []SubDNSPreset
 	EffectiveDNS *dns.Preset // the preset of the link apps (Mihomo, Xray JSON, sing-box), already read with the node choices
+	// OnNodes puts the node's resolver into the DNS preset of the link apps where that preset hands it out, for the nodes of
+	// this view's servers (dns.Preset.ForNodes); it takes and returns a copy. nil = no server: the preset stays as it is.
+	OnNodes func(context.Context, dns.Preset) dns.Preset `json:"-"` // a view is compared and dumped as JSON by tests; a function cannot be
 	// Format is what Lines hold (FormatURIList unless the view was asked for another).
 	Format plugin.ClientFormat
 	// LinkMode is the mode of the device limit for the apps on the link (store.LinkModeTrack, LinkModeEnforce or LinkModeStrict):
@@ -89,6 +93,11 @@ type SubView struct {
 	// RefusalNoDeviceID or RefusalClientAPIEnrolled. "" for everyone served, for a person without access (Status says why) and for the page, which never
 	// registers a device. Lines and Servers are empty with it; the subscription handler answers with one entry that says why.
 	Refusal string
+	// SharedPlace: the app reported a HWID but was given the shared device (TRACK has no more places), so the credentials in Lines
+	// are that device's.
+	SharedPlace bool
+	// Mirrored: the panel has subscription mirrors, so the answer to an app is kept for them.
+	Mirrored bool
 	// Page is the state of the person's page password (the generation it is computed with, whether it was removed): the public
 	// handler decides the lock of the page and the cookie by it. It comes with the user's row, so it costs no read of its own.
 	Page PageState
@@ -114,8 +123,9 @@ const (
 // SubNode is one node as the page's server list shows it.
 type SubNode struct {
 	ID          string
-	Name        string // the panel's node name: never emitted as user-facing text
-	Address     string // the node's own address, as its direct link and keys give it (store.AccessNode.Address; not a relay's entry)
+	Name        string // the panel's node name, shown on the page only when the owner permits it
+	Address     string // the node's own address (not necessarily visible to the person)
+	PageHost    string // a direct endpoint actually offered to the person; empty when none is known
 	CountryCode string
 	Location    string
 	// Online: the node's agent is connected (a live session, or a network sample not older than 90 seconds).
@@ -126,11 +136,20 @@ type SubNode struct {
 	DNS         *SubNodeDNS // nil: the owner offers no choice on this node
 }
 
+// offerHost records an endpoint the person's direct keys or links connect to. The page has room for one: the node's own address
+// wins over another host of a link (a CDN), whatever the order of the inbounds; otherwise the first one stays.
+func (n *SubNode) offerHost(host string) {
+	if n.PageHost == "" || host == n.Address {
+		n.PageHost = host
+	}
+}
+
 // SubConn is one way to use a node: by the link or by a key.
 type SubConn struct {
 	Way       string // "link" | "key"
 	Exit      string // "direct" | "warp"
 	ProfileID string // the AmneziaWG profile of a key
+	Host      string // a key: the address it connects to, "" when only a relay or the IPv6 entry leads there
 	Server    int    // a link: the index into SubView.Servers (unused when MihomoOnly)
 	// MihomoOnly: a link that only the Mihomo apps can use (Gecko). The URI list has no server for it, so Server means nothing.
 	MihomoOnly bool
@@ -152,6 +171,7 @@ type SubServer struct {
 	InboundID   string // internal stable path input; never emitted as user-facing text
 	PathKey     string // direct, ipv6 or relay:<node id>; internal path identity only
 	Node        string // node name
+	Address     string // the node's own address: where a link without a Mark connects to (not a twin's). For the page of links only
 	CountryCode string // node country, ISO 3166-1 alpha-2 or ""
 	Location    string
 	// PublicLabel is the node's public label, the owner's short text for people ("" = none). The client API shows it; the node name never.
@@ -237,7 +257,7 @@ type SubOptions struct {
 	// Name is the server name a Mihomo proxy carries; nil = "<node> · <profile>".
 	Name func(SubServer) string
 	// NoTouch: the view is for the page, not for an app, so it writes nothing: no device, no credentials, no mark that the
-	// subscription was fetched. A server the person has no credentials for yet is shown with a throwaway secret.
+	// subscription was fetched (but see ttLinks). A server the person has no credentials for yet is shown with a throwaway secret.
 	NoTouch bool
 	// NoPageData: the view is for an app, so it leaves out what only the user page shows (the DNS of each node, the
 	// presets they name, the keys that hold an older DNS) and does not read it.
@@ -251,6 +271,11 @@ type SubOptions struct {
 	EnrolledDevice *store.AccessDevice
 	// Capabilities are the parsed X-Mistgate-Caps values used only by the Mistgate settings renderer.
 	Capabilities []string
+
+	// ttLinks: the view shows TrustTunnel links to be taken (the person's page, the admin's card), and no app fetches them later:
+	// so the mark of their nodes is stored here, as for an app's fetch. It is written once in the life of a node.
+	// preview: an admin's preview of a profile, which shows what the person would get and writes nothing.
+	ttLinks, preview bool
 }
 
 // Subscription resolves a token. The lookup is by sha256(token), so the comparison never sees the token
@@ -288,6 +313,7 @@ func (s *Service) SubscriptionWith(ctx context.Context, token string, opt SubOpt
 		return SubView{}, err
 	}
 	s.tokens.add(k)
+	opt.ttLinks = opt.IncludeTrustTunnel
 	return s.subView(ctx, u, !opt.NoTouch, opt)
 }
 
@@ -323,7 +349,7 @@ func (s *Service) PreviewSubscriptionWith(ctx context.Context, userID string, op
 	} else if err != nil {
 		return SubView{}, err
 	}
-	opt.NoTouch, opt.NoPageData = true, true
+	opt.NoTouch, opt.NoPageData, opt.preview = true, true, true
 	return s.subView(ctx, u, false, opt)
 }
 
@@ -420,7 +446,7 @@ func sortSubscriptionInbounds(inbounds []store.AccessInboundFull, nodeOrder, pro
 }
 
 // subView builds the view of one user; touch is an app's fetch: it makes the request's device and its credentials and
-// records the fetch on the device. The page and the preview (touch false) write nothing.
+// records the fetch on the device. The page and the preview (touch false) write nothing, except the mark of SubOptions.ttLinks.
 func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, opt SubOptions) (SubView, error) {
 	a := s.st.Access()
 	now := s.now()
@@ -442,6 +468,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 	if err != nil {
 		return SubView{}, err
 	}
+	v.Mirrored = data.Mirrored
 	if hook := s.snapshotHookForTest; hook != nil {
 		hook()
 	}
@@ -483,6 +510,9 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 			}
 		}
 		if ad, ok := awgByID[d.ID]; ok {
+			if wireGuard(ad.ProfileSettingsJSON) {
+				continue // a key from the panel: it counts in the limit and is not on the person's page
+			}
 			sd.LastSeen = ad.LastSeenAt
 			sd.AWG = &SubAWG{
 				ProfileID: ad.ProfileID, ProfileName: ad.ProfileName, Version: awgVersion([]byte(ad.ProfileSettingsJSON)),
@@ -492,6 +522,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		}
 		v.Devices = append(v.Devices, sd)
 	}
+	awgDevs = slices.DeleteFunc(slices.Clone(awgDevs), func(d store.AccessAWGDevice) bool { return wireGuard(d.ProfileSettingsJSON) })
 	v.DevicesUsed, v.DevicesIdle, v.LinkMode = data.LimitCount(), data.IdleCount(), data.LinkMode // TrustTunnel keys count; the Telegram key does not
 	if v.Status != StatusActive {
 		// The app keeps fetching after access ended: the touch is what lets health notice that the person is trying.
@@ -524,7 +555,8 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 	}
 
 	rd := requestDevice{dev: data.Device, creds: data.DeviceCreds, hash: hash}
-	gs, full := data.Groups, data.Inbounds
+	// WireGuard keys are given in the panel only: no format of the link, the page or the client API lists or issues them.
+	gs, full := data.Groups, slices.DeleteFunc(data.Inbounds, func(f store.AccessInboundFull) bool { return wireGuardProfile(f.Profile) })
 	format := opt.Format
 	if format == "" {
 		format = plugin.FormatURIList
@@ -589,9 +621,10 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		if changed {
 			s.notify.StateChanged()
 		}
+		v.SharedPlace = rd.hash == nil && opt.Device.HWID != ""
 		if rd.dev.ID != "" && now.Sub(rd.dev.LastSeenAt) >= deviceTouchEvery {
 			m := opt.Device.meta()
-			if rd.hash == nil && opt.Device.HWID != "" {
+			if v.SharedPlace {
 				m.OSVersion = "" // the app took the shared place: its OS is not the place's
 			}
 			s.touchDevice(rd.dev.ID, now, m, deviceTouchEvery)
@@ -655,6 +688,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 	dnsOf := func() *nodeDNS {
 		if nd == nil {
 			nd = s.newNodeDNS(ctx, u.ID)
+			nd.mark = s.viewMark(touch, opt)
 		}
 		return nd
 	}
@@ -697,7 +731,12 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 				v.AWGProfiles[i].Countries = append(v.AWGProfiles[i].Countries, cc)
 			}
 			n := nodeOf(f)
-			n.Conns = append(n.Conns, SubConn{Way: "key", Exit: egressOf(merged), ProfileID: f.Profile.ID})
+			c := SubConn{Way: "key", Exit: egressOf(merged), ProfileID: f.Profile.ID}
+			if f.Inbound.DirectInSubscriptions {
+				c.Host = f.Node.Address // NodeAddr used by the AWG key renderer.
+				n.offerHost(c.Host)
+			}
+			n.Conns = append(n.Conns, c)
 		}
 		key := f.Profile.Protocol
 		if protocols.IsPerDevice(proto) {
@@ -721,7 +760,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		if _, pinOK := protocols.NormalizePin(f.Inbound.CertPinSHA256); spec.TLS.Mode == plugin.TLSSelfSigned && !pinOK {
 			continue // the node has not reported its certificate yet: a client could not verify it
 		}
-		srv := SubServer{NodeID: f.Node.ID, InboundID: f.Inbound.ID, PathKey: store.PathDirect, Node: f.Node.Name, CountryCode: f.Node.CountryCode, Location: f.Node.Location, PublicLabel: f.Node.PublicLabel,
+		srv := SubServer{NodeID: f.Node.ID, InboundID: f.Inbound.ID, PathKey: store.PathDirect, Node: f.Node.Name, Address: f.Node.Address, CountryCode: f.Node.CountryCode, Location: f.Node.Location, PublicLabel: f.Node.PublicLabel,
 			Profile: f.Profile.Name, Protocol: f.Profile.Protocol, ProfileID: f.Profile.ID, Exit: egressOf(merged), Made: made[f.Inbound.ID]}
 		srv.IPv6Egress = ipv6Egress(f.Node, srv.Exit)
 		if usage, ok := networkUsage[f.Node.ID]; ok {
@@ -738,7 +777,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 			// An AmneziaWG proxy carries a resolver of its own: the DNS of its node. (Hysteria2 has none; the URI list has no AWG.)
 			var dnsServers []string
 			if format == plugin.FormatMihomo || format == plugin.FormatMistgate {
-				dnsServers, _ = dnsOf().awg(f.Node.ID)
+				dnsServers, _ = dnsOf().awg(ctx, f.Node)
 			}
 			in.Peer, in.DNS, in.NodeAddr = json.RawMessage(secret), dnsServers, f.Node.Address
 		}
@@ -777,6 +816,11 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 				if p.Kind == pathDirect {
 					if f.Inbound.DirectInSubscriptions {
 						srv.URI = string(frag.Data)
+						if !telegram && !protocols.IsPerDevice(proto) {
+							if endpoint, err := url.Parse(srv.URI); err == nil && (endpoint.Scheme == "vless" || endpoint.Scheme == "hysteria2") && endpoint.Hostname() != "" {
+								nodeOf(f).offerHost(endpoint.Hostname())
+							}
+						}
 						var conn *SubConn
 						if !protocols.IsPerDevice(proto) { // the page lists a link by its Hysteria2 servers; the keys are counted above
 							c := p.conn(srv.Exit)
@@ -823,6 +867,9 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 						c := p.conn(srv.Exit)
 						c.MihomoOnly = true
 						n.Conns = append(n.Conns, c)
+						if p.Kind == pathDirect && f.Profile.Protocol == "hysteria2" { // Gecko: always at the node's own address
+							n.offerHost(f.Node.Address)
+						}
 					}
 				}
 			}
@@ -833,7 +880,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		if err != nil {
 			return SubView{}, err
 		}
-		v.TrustTunnel, err = s.trustTunnelServers(ctx, u, gs, full, data.Relays, string(pt), opt)
+		v.TrustTunnel, err = s.trustTunnelServers(ctx, u, gs, full, data.Relays, string(pt), s.viewMark(touch || opt.ttLinks, opt), opt)
 		if err != nil {
 			return SubView{}, err
 		}
@@ -841,6 +888,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 	for i := range v.Nodes {
 		v.Nodes[i].Online = liveByNode[v.Nodes[i].ID].Connected
 	}
+	v.OnNodes = s.linkResolver(full, v.Servers, s.viewMark(touch, opt))
 	if opt.NoPageData {
 		if format != plugin.FormatURIList && opt.IncludeEffectiveDNS && nd != nil {
 			if preset, ok := nd.linkApps(); ok {
@@ -1362,12 +1410,13 @@ func liveInbound(f store.AccessInboundFull) bool {
 }
 
 // accessOf is what the user's page offers by app (User.access_happ / access_amnezia): SubView's AccessHapp and
-// AccessAmnezia, without the status.
+// AccessAmnezia, without the status. A plain WireGuard profile is not on the page, so it gives no access here, whatever
+// keys the panel has given out for it.
 func (s *Service) accessOf(u store.AccessUser, gs store.AccessGroups, full []store.AccessInboundFull) (happ, amnezia, telegram, trustTunnel bool) {
 	for _, f := range full {
 		linkUsable := s.usable(f, gs, u)
 		ttUsable := s.usableForFormat(f, gs, u, plugin.FormatTTLink)
-		if !linkUsable && !ttUsable {
+		if !linkUsable && !ttUsable || wireGuardProfile(f.Profile) {
 			continue
 		}
 		if p, ok := s.reg.Get(f.Profile.Protocol); ok {

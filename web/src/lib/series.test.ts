@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldDays, niceCeil, protocolName, protocolShort, sortProtocols, tail, toSeries } from "./series";
+import { foldDays, niceCeil, onlyWireGuard, protocolName, protocolShort, runsAwg, shownAs, sortProtocols, tail, toSeries } from "./series";
 
 describe("protocolShort", () => {
   it("writes the tags the owner uses, never a cut word", () => {
@@ -8,6 +8,23 @@ describe("protocolShort", () => {
     expect(protocolShort("amneziawg")).toBe("AWG");
     expect(protocolShort("vless")).toBe("VLESS");
   });
+});
+
+describe("shownAs", () => {
+  it("shows plain WireGuard as a protocol of its own, and every other profile as what it is", () => {
+    expect(shownAs({ protocol: "awg", awgVersion: "wg" })).toBe("wg");
+    expect(protocolName("wg")).toBe("WireGuard");
+    for (const awgVersion of ["3.1", "2.0", "", undefined]) expect(shownAs({ protocol: "awg", awgVersion })).toBe("awg");
+    expect(shownAs({ protocol: "vless", awgVersion: "" })).toBe("vless");
+    expect(sortProtocols(["mtproto", "wg", "awg", "hysteria2"])).toEqual(["hysteria2", "awg", "wg", "mtproto"]);
+  });
+});
+
+it("onlyWireGuard: an \"awg\" of the panel can only be plain WireGuard", () => {
+  const wg = { protocol: "awg", awgVersion: "wg" };
+  expect(onlyWireGuard([wg, { protocol: "vless" }])).toBe(true);
+  expect(onlyWireGuard([wg, { protocol: "awg", awgVersion: "3.1" }])).toBe(false);
+  expect(onlyWireGuard([{ protocol: "vless" }])).toBe(false);
 });
 
 const hour = (unix: number, ...values: [string, number][]) => ({ startUnix: unix, values: values.map(([protocol, value]) => ({ protocol, value })) });
@@ -71,4 +88,10 @@ describe("sortProtocols", () => {
   it("names VLESS like its plugin does", () => {
     expect(protocolName("vless")).toBe("VLESS");
   });
+});
+
+it("runsAwg: plain WireGuard has started the same engine", () => {
+  expect(runsAwg(["vless", "wg"])).toBe(true);
+  expect(runsAwg(["awg"])).toBe(true);
+  expect(runsAwg(["vless"])).toBe(false);
 });

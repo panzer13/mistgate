@@ -2,7 +2,7 @@
 // its settings go in the request) says about each node, in the board's words. The answer is either the inbound as it would be, with
 // its warnings, or a coded refusal; nothing is written and no UDP check is run.
 
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { profiles } from "@/lib/api";
 import { errorCode } from "@/lib/errors";
 import { plain } from "@/lib/plain";
@@ -18,6 +18,9 @@ export type Fix = { sni?: string; port?: string; anyway?: boolean; backend?: "au
 
 export type Asked = { state: "pending" } | { state: "ok"; inbound?: Plain<Inbound>; warnings: Plain<StatusReason>[]; freePort: number } | { state: "refused"; error: unknown } | { state: "error" };
 
+// the codes of a refusal; anything else (the network, the rate limit of a big fleet, a server error) says nothing about the node
+const verdicts = [Code.InvalidArgument, Code.FailedPrecondition, Code.AlreadyExists, Code.Aborted, Code.NotFound];
+
 /** Asks the server about one node. A network failure is not a verdict: the real call reports it. */
 export async function askNode(req: { protocol: string; settingsJson: string; nodeId: string; port: string; sni: string; anyway: boolean }, signal?: AbortSignal): Promise<Asked> {
   try {
@@ -29,8 +32,7 @@ export async function askNode(req: { protocol: string; settingsJson: string; nod
     );
     return { state: "ok", inbound: r.inbound, warnings: r.warnings ?? [], freePort: r.freePort ?? 0 };
   } catch (e) {
-    const code = errorCode(ConnectError.from(e).rawMessage);
-    return code ? { state: "refused", error: e } : { state: "error" };
+    return verdicts.includes(ConnectError.from(e).code) ? { state: "refused", error: e } : { state: "error" };
   }
 }
 
@@ -60,7 +62,7 @@ export type NodeRow = {
 const warn = (a: Asked, code: string) => (a.state === "ok" ? a.warnings.find((w) => w.code === code) : undefined);
 
 /** One node's row: the check's answer and the node's own facts put into the board's words. */
-export function rowOf(a: Asked, n: NodeIn, o: { t: Tx; protocol: string; fix: Fix; alt: "" | "self" | "selfTt" | "site" }): NodeRow {
+export function rowOf(a: Asked, n: NodeIn, o: { t: Tx; protocol: string; fix: Fix; alt: "" | "self" | "selfTt" | "site"; /** Plain WireGuard: the same program on the node, its own name in the words. */ wg?: boolean }): NodeRow {
   const { t, protocol, fix } = o;
   const base: NodeRow = { verdict: "ok", text: "", need: false, on: !n.entry, dom: false, upd: false, backend: false };
   const awg = protocol === "awg";
@@ -68,7 +70,7 @@ export function rowOf(a: Asked, n: NodeIn, o: { t: Tx; protocol: string; fix: Fi
   if (a.state === "error") return { ...base, verdict: "none", text: n.linked ? t("wiz.res.unchecked") : t("wiz.res.offline") };
   if (a.state === "refused") {
     const msg = ConnectError.from(a.error).rawMessage;
-    const ref: Refusal = refusalOf(a.error, t, n, protocol);
+    const ref: Refusal = refusalOf(a.error, t, n, o.wg ? "wg" : protocol);
     // the DNS tunnel answers on port 53 alone: a taken port is a reason, not a field to fill (the panel refuses another port)
     if (ref.kind === "port" && !isDnsTunnel(protocol)) {
       const free = ref.free && Number(ref.free) > 0 ? ref.free : "";
@@ -85,7 +87,7 @@ export function rowOf(a: Asked, n: NodeIn, o: { t: Tx; protocol: string; fix: Fi
     : !n.linked
       ? t("wiz.res.offline")
       : n.firstAwg && awg
-        ? t("wiz.res.awgFirst", { mode: t(`awg.backend.${(fix.backend ?? n.awgMode) as "auto" | "kernel" | "userspace"}`) })
+        ? t(o.wg ? "wiz.res.wgFirst" : "wiz.res.awgFirst", { mode: t(`awg.backend.${(fix.backend ?? n.awgMode) as "auto" | "kernel" | "userspace"}`) })
         : warn(a, "tcp_port_shared")
           ? sharedHead(t, warn(a, "tcp_port_shared")!)
           : warn(a, "hy2_site_taken") || warn(a, "hy2_decoy_paused")

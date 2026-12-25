@@ -42,6 +42,9 @@ const written: [string, Record<string, unknown>, string?][] = [
   ["subscription_settings_update", {}],
   // the desktop client API (internal/panel/clientapi/service.go, internal/panel/access/client_api.go)
   ["client_api_update", { enabled: true }],
+  // the owner's own rules of the node resolver (internal/panel/dns/rules.go)
+  ["resolver_rules", { block_added: 1, block_removed: 0, allow_added: 2, allow_removed: 1 }],
+  ["adblock_retry", {}],
   ["client_api_update", { enabled: false }],
   ["client_device_enrolled", { user: "usr_1", device: "dev_1" }],
   ["client_device_reenrolled", { user: "usr_1", device: "dev_1" }],
@@ -135,6 +138,10 @@ const written: [string, Record<string, unknown>, string?][] = [
   ["export_data", { since: "2026-11-06T00:00:00Z", until: "2026-11-07T00:00:00Z", rows: "12" }],
   ["token_create", { token_id: "tok_1", name: "ci", profile: "operator", ttl_days: 30 }],
   ["token_revoke", { token_id: "tok_1" }],
+  ["api_token_node_addresses", { id: "tok_1", name: "claude-ops", allow: true }],
+  ["api_token_node_addresses", { id: "tok_1", name: "claude-ops", allow: false }],
+  ["assistant_node_addresses", { allow: true }],
+  ["assistant_node_addresses", { allow: false }],
   ["approval_approve", { plan_id: "pln_1", tool: "node_fix", token_id: "tok_1" }],
   ["approval_reject", { plan_id: "pln_1", tool: "node_fix", token_id: "tok_1" }],
   ["mcp_plan", { plan_id: "pln_1", tool: "user_enable", needs_approval: false }],
@@ -147,6 +154,8 @@ const written: [string, Record<string, unknown>, string?][] = [
   ["relay.update", { relay: "rly_1", via: "msk1", exit: "de1", enabled: false }],
   ["relay.update", { relay: "rly_1", via: "msk1", exit: "de1", port: 9443 }],
   ["relay.update", { relay: "rly_1", via: "msk1", exit: "de1", enabled: false, reason: "check_failed", stage: "path", code: "timeout" }],
+  ["mirror.set", { node_id: "nod_1", name: "m1.example.net" }],
+  ["mirror.remove", { node_id: "nod_1", name: "m1.example.net" }],
   ["relay.delete", { relay: "rly_1", via: "msk1", exit: "de1", reason: "admin" }],
   ["relay.delete", { relay: "rly_1", via: "msk1", exit: "de1", reason: "node_retired" }],
   ["relay.delete", { relay: "rly_1", via: "msk1", exit: "de1", reason: "inbound_removed" }],
@@ -167,6 +176,18 @@ describe("audit dictionary", () => {
         if (lang === "ru") expect(s, `ru ${action} ${result ?? ""}`).not.toMatch(/\b(fail|locked|rejected|denied|limited|error)\b/);
       }
     }
+  });
+  it("tells a mirror that was turned on from one that got another name", () => {
+    expect(describe2(tRu, "mirror.set", { name: "m1.example.net" })).toBe("включил(а) зеркало подписок m1.example.net");
+    expect(describe2(tRu, "mirror.set", { name: "m2.example.net", was: "m1.example.net" })).toBe("сменил(а) имя зеркала подписок: было m1.example.net, стало m2.example.net");
+    expect(describe2(tEn, "mirror.remove", { name: "m2.example.net" })).toBe("turned off the subscription mirror m2.example.net");
+  });
+  it("says whether a token or the assistant was given node addresses or had them taken away", () => {
+    expect(describe2(tRu, "api_token_node_addresses", { id: "tok_1", name: "claude-ops", allow: false })).toBe("разрешение на адреса нод: выключено для токена «claude-ops»");
+    expect(describe2(tRu, "api_token_node_addresses", { id: "tok_2", name: "inventory-sync", allow: true })).toBe("разрешение на адреса нод: включено для токена «inventory-sync»");
+    expect(describe2(tEn, "api_token_node_addresses", { id: "tok_2", name: "inventory-sync", allow: true })).toBe("node address permission: on for the token “inventory-sync”");
+    expect(describe2(tRu, "assistant_node_addresses", { allow: true })).toBe("разрешение на адреса нод: включено для ассистента");
+    expect(describe2(tEn, "assistant_node_addresses", { allow: false })).toBe("node address permission: off for the assistant");
   });
   it("tells an OS update of a node from its reboot, and names the node", () => {
     expect(describe2(tEn, "os_rollout_start", { node: "de1", mode: "security", reboot: "never" })).toBe("started an OS update of de1");

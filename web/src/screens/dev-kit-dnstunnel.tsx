@@ -29,7 +29,6 @@ import { profileSnapshotQuery } from "@/screens/profiles/profiles-data";
 import { setAt, type Settings } from "@/screens/profiles/schema";
 import { dnstunnel as dnsSchema } from "@/screens/profiles/schema.fixtures";
 import { ProfileNewScreen, type WizardDemo } from "@/screens/profiles/wizard";
-import { emptyRun } from "@/screens/profiles/wizard-run";
 import { groupsQuery, profileListQuery, protocolsQuery } from "@/screens/users/rpc";
 import { ShellLayout } from "./shell";
 
@@ -60,12 +59,13 @@ const summary = {
   nodeCount: 2,
   userCount: 4,
   warnings: [],
+  engines: [],
   version: 1,
   formats: [SubFormat.BASE64_URIS, SubFormat.MIHOMO_YAML, SubFormat.XRAY_JSON, SubFormat.SINGBOX_JSON].map((format) => ({ format, ok: false, note: "unsupported" })),
 };
 const inbound = (node: string) => ({
   id: iid(node), profileId: PID, profileName: summary.name, protocol: "dnstunnel", nodeId: nid(node), nodeName: node, port: 53, tlsServerName: "", state: InboundState.ACTIVE, lastError: "", certPinSha256: "", certNotAfterUnix: 0,
-  egress: "direct", portOverride: 0, tlsServerNameOverride: "", enabled: true, directInSubscriptions: true, cdn: false, dnsZone: `${LABEL[node] ?? "k3x9ab"}.${DOMAIN}`,
+  egress: "direct", portOverride: 0, tlsServerNameOverride: "", enabled: true, directInSubscriptions: true, cdn: false, engine: { protocol: "dnstunnel", version: "", build: "b996849", kernel: false }, dnsZone: `${LABEL[node] ?? "k3x9ab"}.${DOMAIN}`,
 });
 
 // ---- the records of a server, as GetDnsTunnelRecords answers
@@ -166,7 +166,7 @@ function fakeCalls(rec: RecordState | "") {
 const typed = (domain: string) => (s: Settings) => setAt(s, ["base_domain"], domain);
 const run = () => {
   const nodes = ["de1", "fi1"].map((n) => ({ id: nid(n), name: n }));
-  return { ...emptyRun(nodes, ["friends"]), profile: { phase: "ok" as const, text: "", id: "prf_new" }, groups: { phase: "ok" as const, names: ["friends"], text: "" }, nodes: nodes.map((n) => ({ ...n, phase: "ok" as const, text: "", fix: {}, mend: "" as const, since: 0 })) };
+  return { profile: { phase: "ok" as const, text: "", id: "prf_new" }, groups: { phase: "ok" as const, list: [{ id: "grp_friends", name: "friends", color: "sky" }], text: "" }, nodes: nodes.map((n) => ({ ...n, phase: "ok" as const, text: "", fix: {}, mend: "" as const, since: 0 })) };
 };
 /** What a wizard scene starts the wizard with (exported for its smoke test). */
 export const wizardDemo: Record<string, WizardDemo> = {

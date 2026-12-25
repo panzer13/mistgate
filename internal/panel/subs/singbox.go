@@ -14,9 +14,10 @@ import (
 )
 
 // The sing-box subscription: one profile for the official sing-box apps (SFA, SFI, SFM): a TUN inbound (without one the VPN
-// carries nothing), a selector over every server and `direct`, the dns section of the user's effective preset, and the route rules
-// that go with it. Typed structs and encoding/json only, like the Xray array: the names are hostile input. The schema is the one
-// of sing-box 1.12 and later (typed DNS servers, rule actions, default_domain_resolver); nothing the later versions removed.
+// carries nothing), a selector over every server and `direct` (not with the node's resolver, see dns.SingboxDNS.TunnelOnly), the
+// dns section of the user's effective preset, and the route rules that go with it. Typed structs and encoding/json only, like the
+// Xray array: the names are hostile input. The schema is the one of sing-box 1.12 and later (typed DNS servers, rule actions,
+// default_domain_resolver); nothing the later versions removed.
 // No `mixed` inbound and no clash_api: a listening local proxy is what the VPN checks of other apps look for.
 
 const (
@@ -160,8 +161,6 @@ func (p singboxProfile) build() ([]byte, error) {
 			return nil, err
 		}
 	}
-	sel, _ := json.Marshal(singboxSelector{Type: "selector", Tag: group, Outbounds: append(selectOutbounds, singboxDirectTag), Default: selectDefault})
-
 	cfg := singboxConfig{
 		Log:      singboxLog{Level: "warn"},
 		Inbounds: []singboxTun{singboxTunInbound()},
@@ -174,7 +173,7 @@ func (p singboxProfile) build() ([]byte, error) {
 	}
 	cfg.Experimental.CacheFile.Enabled = true
 	// The resolvers: the preset's, else (no preset or one a sing-box profile cannot carry) the system resolver alone, which is also
-	// what default_domain_resolver names, so that the servers' own host names resolve.
+	// used when no preset resolver can be rendered.
 	var d *dns.SingboxDNS
 	if p.preset != nil {
 		x, err := p.preset.SingboxDNS(group)
@@ -186,8 +185,13 @@ func (p singboxProfile) build() ([]byte, error) {
 			d = &x
 		}
 	}
+	if d == nil || !d.TunnelOnly {
+		selectOutbounds = append(selectOutbounds, singboxDirectTag)
+	}
+	sel, _ := json.Marshal(singboxSelector{Type: "selector", Tag: group, Outbounds: selectOutbounds, Default: selectDefault})
 	if d != nil {
 		cfg.DNS = &d.Section
+		cfg.Route.DefaultDomainResolver = d.Section.Servers[len(d.Section.Servers)-1].Tag
 		if len(d.BlockDomains) > 0 { // Max: the first of the drops
 			cfg.Route.Rules = append(cfg.Route.Rules, singboxRule{DomainSuffix: d.BlockDomains, Action: "reject"})
 		}

@@ -348,24 +348,18 @@ func (s *Service) fitNode(ctx context.Context, id, domain, siteName string, viaS
 
 // unfitReason checks the listeners and relays that would use the host's port.
 func (s *Service) unfitReason(ctx context.Context, node store.NodeRow, domain, siteName string) (string, error) {
-	links, err := s.cfg.Store.RelayLinks(ctx, store.RelayFilter{ViaNodeID: node.ID})
-	if err != nil {
-		return "", err
-	}
-	for _, l := range links {
-		if l.Enabled && l.Network == "tcp" && l.Port == plugin.SubHostPort {
-			return plugin.SubHostRelayConflict, nil
-		}
-		if node.BridgePort == plugin.SubHostPort && node.BridgePath != "" && l.BridgeServed() &&
-			slices.Contains(l.ViaNodeCaps, agentcap.RelayReverse) && slices.Contains(l.ExitNodeCaps, agentcap.RelayReverse) {
-			return plugin.SubHostRelayBridgeConflict, nil
-		}
+	why, err := s.cfg.Store.RelayOn443(ctx, node)
+	if err != nil || why != "" {
+		return why, err
 	}
 	specs, err := s.cfg.Fleet.InboundSpecs(ctx, node.ID)
 	if err != nil {
 		return "", err
 	}
-	_, reason := plugin.SubHostRoutes(plugin.SubHostRole{Names: []string{domain}, Path: "/x", SiteName: siteName}, specs)
+	routes, reason := plugin.SubHostRoutes(plugin.SubHostRole{Names: []string{domain}, Path: "/x", SiteName: siteName}, specs)
+	if reason == "" && slices.ContainsFunc(routes, func(r plugin.TCPExtraRoute) bool { return slices.Contains(r.Route.Names, node.SubMirrorName) }) {
+		reason = plugin.SubHostNameTaken // the node serves its subscription mirror under this name
+	}
 	return reason, nil
 }
 

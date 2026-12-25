@@ -115,11 +115,12 @@ func (a Access) BlockDevice(ctx context.Context, id string, now time.Time) (stri
 }
 
 // UnblockDevice lets the hash of a blocked device register again and returns its user; ErrNotFound when the device is not
-// blocked. The device itself stays revoked: its app gets a device and keys of its own on the next fetch.
-func (a Access) UnblockDevice(ctx context.Context, id string) (string, error) {
+// blocked. The device itself stays revoked: its app gets a device and keys of its own on the next fetch. revoked_at becomes now,
+// so that PruneRevokedDevices keeps the row for its whole term: until the app comes back, its old key has to answer "removed".
+func (a Access) UnblockDevice(ctx context.Context, id string, now time.Time) (string, error) {
 	results, err := a.s.batch(ctx,
 		guard(`EXISTS (SELECT 1 FROM device WHERE id = ? AND blocked_at IS NOT NULL)`, id),
-		Stmt{Query: `UPDATE device SET blocked_at = NULL WHERE id = ?`, Args: []any{id}},
+		Stmt{Query: `UPDATE device SET blocked_at = NULL, revoked_at = ? WHERE id = ?`, Args: []any{unix(now), id}},
 		Stmt{Query: `SELECT user_id FROM device WHERE id = ?`, Args: []any{id}, Returning: true})
 	if errors.Is(err, errGuard) {
 		return "", ErrNotFound
@@ -242,13 +243,13 @@ func (s *Store) HasUsers(ctx context.Context) (bool, error) {
 func (s *Store) PruneRevokedDevices(ctx context.Context, cutoff time.Time, batch int) (int64, error) {
 	var total int64
 	for {
-		res, err := s.W.ExecContext(ctx, `DELETE FROM device WHERE id IN (
+		n, err := s.deleteCounted(ctx, `DELETE FROM device WHERE id IN (
 			SELECT d.id FROM device d WHERE d.revoked_at IS NOT NULL AND d.revoked_at < ? AND d.blocked_at IS NULL
-			AND NOT EXISTS (SELECT 1 FROM device_credential c WHERE c.device_id = d.id AND c.revoked_at IS NULL) LIMIT ?)`, unix(cutoff), batch)
+			AND NOT EXISTS (SELECT 1 FROM device_credential c WHERE c.device_id = d.id AND c.revoked_at IS NULL) LIMIT ?) RETURNING id`,
+			unix(cutoff), batch)
 		if err != nil {
 			return total, err
 		}
-		n, _ := res.RowsAffected()
 		total += n
 		if n < int64(batch) {
 			return total, nil

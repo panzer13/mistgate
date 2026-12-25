@@ -3,7 +3,7 @@ title: 客户端应用
 description: 各个平台适合推荐哪些应用、每个应用从订阅中获取什么内容、一键添加链接及其备用方式，以及如何在管理后台和通过 MCP 配置应用。Mistgate 推荐的桌面应用是 kl!ck。
 ---
 
-Mistgate 没有自有客户端。用户使用现有应用连接，面板会向每个应用提供其支持的内容。本页介绍各个平台适用的应用、每个应用会获取什么内容、[用户页面](user-page.md)中的一键**添加**按钮如何工作，以及如何配置应用。
+Mistgate 自己的应用目前只有 Windows 版，macOS 版正在开发中。在其他平台上，用户使用现有应用连接，面板会向每个应用提供其支持的内容。本页介绍各个平台适用的应用、每个应用会获取什么内容、[用户页面](user-page.md)中的一键**添加**按钮如何工作，以及如何配置应用。
 
 ## 各个平台适用的应用
 
@@ -28,15 +28,18 @@ Mistgate 没有自有客户端。用户使用现有应用连接，面板会向�
 | v2rayNG、v2rayN 和其他基于 Xray 内核的应用 | 链接列表（base64），或按你设置的规则提供 Xray JSON | Hysteria2 和 VLESS 服务器。在链接列表中，应用能否读取 `hysteria2://` 和 `vless://`（REALITY、XHTTP）链接取决于其版本。在 Xray JSON 中，每台服务器一份配置；不含 AmneziaWG，也不含使用 Gecko 的 Hysteria2。 |
 | sing-box 应用（SFA、SFI、SFM） | sing-box JSON：它们的 User-Agent 以 `SFA (sing-box …`、`SFI (sing-box …` 或 `SFM (sing-box …` 开头，由默认规则 `sing-box` 匹配 | 一个选择器，包含 Hysteria2（Let's Encrypt，不含 Gecko）和 VLESS（TCP 或 WebSocket）服务器，并带有用户的 DNS。参见 [sing-box](#sing-box)。 |
 | AmneziaVPN、AmneziaWG 应用 | 不使用订阅：每台设备从用户页面获取一个密钥（`vpn://`、`.conf` 文件或二维码） | 仅 AmneziaWG。 |
+| WireGuard、路由器、NAS | 不使用订阅：每台设备一个 `.conf` 文件或二维码，在管理后台的用户卡片中发放 | 仅 [WireGuard](wireguard.md)。 |
 | Telegram | 不使用订阅：从用户页面或管理后台获取 `tg://proxy` 链接 | 仅 MTProto 服务器，每位用户一个密钥。参见 [Telegram](#telegram)。 |
 
 只有在用户开启 AmneziaVPN 连接方式（在用户卡片或分组中的**订阅中的应用**设置），且用户所在分组有部署到节点的 AmneziaWG 协议配置时，基于 mihomo 内核的应用才会收到 AmneziaWG 服务器。此类应用首次获取订阅时，会为它的设备发放 AmneziaWG 密钥。内核版本需要足够新：面板会在每个密钥旁标出 AmneziaWG 3.1 所需的 Mihomo 1.19.30 或更新版本，以及 2.0 所需的 1.19.14 或更新版本（参见[AmneziaWG](amneziawg.md)）。
 
-**TrustTunnel。** [TrustTunnel 协议配置](trusttunnel.md)由**官方 TrustTunnel 应用**（iOS、Android、Windows、macOS、Linux 和路由器；列表见 <https://github.com/TrustTunnel/TrustTunnel> 的 Clients 一节）和 Mistgate 应用读取。官方应用不读取订阅：用户每个服务器得到一条 `tt://` 链接或一个二维码，在应用中打开即可。链接来自用户页面的 **TrustTunnel** 区块和管理后台中该用户的卡片，不会来自订阅。`tt://` 链接始终是 HTTP/2，并且要求服务器带有公共证书。
+**TrustTunnel。** [TrustTunnel 协议配置](trusttunnel.md)由**官方 TrustTunnel 应用**（iOS、Android、Windows、macOS、Linux 和路由器；列表见 <https://github.com/TrustTunnel/TrustTunnel> 的 Clients 一节）和 Mistgate 应用读取。官方应用不读取订阅：用户每个服务器得到一条 `tt://` 链接或一个二维码，在应用中打开即可。链接来自用户页面的 **TrustTunnel 密钥**窗口（**设备**标签页，参见[用户页面](user-page.md#telegram-代理和-trusttunnel)）和管理后台中该用户的卡片，不会来自订阅。`tt://` 链接始终是 HTTP/2，并且要求服务器带有公共证书。
 
 这些应用不在**订阅 → 用户页面**的应用列表中。用户只需开启 **TrustTunnel** 开关（[用户与分组](users-and-groups.md#trusttunnel)）。该协议是实验性的。
 
-**DNS 隧道。** [DNS 隧道协议配置](dns-tunnel.md)只有 Mistgate 应用能读取，目前还没有任何已发布的版本使用它。链接、订阅格式和页面都不携带它；应用直接从面板获得服务器以及发送查询所用的解析器。该协议为实验性。
+**DNS 隧道。** [DNS 隧道协议配置](dns-tunnel.md)只有 Windows 版 Mistgate 应用能读取（自 0.1.12 起），还没有在真实服务器上试过。链接、订阅格式和页面都不携带它；应用直接从面板获得服务器以及发送查询所用的解析器。该协议为实验性。
+
+**Mist。** [Mist 协议配置](profiles.md)只有 Windows 版 Mistgate 应用能读取（应用自 0.1.11 起，面板需 v0.2.3 或更新版本）。链接、订阅格式和页面都不携带它；应用直接从面板获得服务器。该协议为实验性。
 
 ## 哪些应用会发送设备 ID
 

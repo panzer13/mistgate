@@ -29,7 +29,7 @@ import { cellLook, checksQuery, doctorQuery } from "@/lib/health";
 import { inboundErrorKind, inboundErrorText, nameFixes } from "@/lib/inbound-error";
 import { portNotes, withNotes } from "@/lib/port-check";
 import { agentLinked } from "@/lib/node-status";
-import { protocolName } from "@/lib/series";
+import { protocolName, shownAs } from "@/lib/series";
 import { useNow } from "@/lib/time";
 import { meQuery } from "@/lib/session";
 import { useIsOwner } from "@/lib/updates";
@@ -127,11 +127,11 @@ export function usePortHolders(nodeId: string, enabled = true): Record<string, s
 }
 
 /** Why a profile did not start, in words, with the agent's own text under it. Also on the profile page ("Where it runs"). */
-export function InboundErrorNote({ inbound, process }: { inbound: Pick<Plain<Inbound>, "lastError" | "port" | "protocol">; process?: string }) {
+export function InboundErrorNote({ inbound, process }: { inbound: Pick<Plain<Inbound>, "lastError" | "port" | "protocol" | "awgVersion">; process?: string }) {
   const t = useT();
   return (
     <div className="flex flex-col gap-0.5 rounded-field border border-[color-mix(in_oklch,var(--danger)_45%,var(--border))] bg-danger-soft px-3 py-2">
-      <p className="text-[13px] leading-snug font-semibold text-danger-text">{inboundErrorText(t, inbound.lastError, { port: inbound.port, protocol: inbound.protocol, process })}</p>
+      <p className="text-[13px] leading-snug font-semibold text-danger-text">{inboundErrorText(t, inbound.lastError, { port: inbound.port, protocol: inbound.protocol, awgVersion: inbound.awgVersion, process })}</p>
       <p className="font-mono text-[11px] leading-snug break-words text-muted">{inbound.lastError}</p>
     </div>
   );
@@ -176,8 +176,15 @@ export function ProfilesTab({ data, addProfile, onAddClosed }: { data: Plain<Get
   // "Sites near the node": the node scans its own subnet (ProbeService, the VPS panel only) for the target of a REALITY server, the owner's call
   const sniCard = owner && !edition.off("sni_scan") && node.status !== NodeStatus.RETIRED && data.inbounds.some((i) => i.protocol === "vless");
 
+  // No profile here, but people come through: with nothing wrong the panel would say no_profiles if no relay led anywhere. With
+  // another reason, or while the node is away, the owner's list of relays tells.
+  const bare = data.inbounds.length === 0;
+  const quiet = node.status === NodeStatus.ONLINE && !node.reason;
+  const relays = useRelaysOf(node.id, owner && bare && !quiet && node.reason?.code !== "no_profiles");
+  const entry = bare && (quiet || relays.some((r) => r.viaNodeId === node.id && r.enabled && r.exitLive && r.state !== InboundState.FAILED));
+
   const add = owner ? (
-    <Button variant="primary" size="lg" onClick={() => setAdding(true)}>
+    <Button variant={entry ? "secondary" : "primary"} size="lg" onClick={() => setAdding(true)}>
       <Icon name="plus" size={16} />
       {t("node.profiles.add")}
     </Button>
@@ -185,13 +192,17 @@ export function ProfilesTab({ data, addProfile, onAddClosed }: { data: Plain<Get
 
   return (
     <div className="flex flex-col gap-4">
-      {data.inbounds.length === 0 ? (
+      {bare ? (
         <section className="flex flex-col items-center gap-2 rounded-card border border-line bg-surface px-6 py-12 text-center">
           <span aria-hidden className="mb-1 grid size-12 place-items-center rounded-[14px] bg-step text-sec">
             <Icon name="sliders" size={24} />
           </span>
-          <b className="text-base font-medium">{t("node.profiles.none", { name: node.name })}</b>
-          <span className="max-w-[420px] text-[13px] text-sec">{t(owner ? "node.profiles.noneBody" : "node.profiles.ownerOnly")}</span>
+          <b className="text-base font-medium">{t(entry ? "node.profiles.entry" : "node.profiles.none", { name: node.name })}</b>
+          <span className="max-w-[420px] text-[13px] text-sec">
+            {entry
+              ? [t("node.profiles.entryBody"), owner && t("node.profiles.entryOwn", { name: node.name })].filter(Boolean).join(" ")
+              : t(owner ? "node.profiles.noneBody" : "node.profiles.ownerOnly")}
+          </span>
           {add && <div className="mt-3">{add}</div>}
         </section>
       ) : (
@@ -256,7 +267,7 @@ export function ProfilesTab({ data, addProfile, onAddClosed }: { data: Plain<Get
           return (
             <Fresh key={i.id} kind="inbound" id={i.id} className="flex min-w-0 flex-col rounded-card border border-line bg-surface transition-colors duration-200 ease-out hover:border-[color-mix(in_srgb,var(--text)_18%,transparent)]">
               <div className="grid grid-cols-[28px_minmax(160px,220px)_minmax(120px,170px)_minmax(0,1fr)_88px_auto] items-center gap-4 py-4 ps-6 pe-4 max-[1200px]:grid-cols-[28px_minmax(0,1fr)_auto_auto] max-[1200px]:gap-y-3 max-[720px]:gap-3 max-[720px]:px-4 max-[720px]:py-3.5">
-                <ProtocolTag protocol={i.protocol} compact className="w-7 justify-center px-0" />
+                <ProtocolTag protocol={shownAs(i)} compact className="w-7 justify-center px-0" />
                 <div className="flex min-w-0 flex-col">
                   <span className="flex min-w-0 items-center gap-2">
                     <Link to="/profiles/$id" params={{ id: i.profileId }} className="truncate font-medium hover:text-accent-text hover:underline">
@@ -264,7 +275,7 @@ export function ProfilesTab({ data, addProfile, onAddClosed }: { data: Plain<Get
                     </Link>
                     {dns && <DnsTunnelTags short />}
                   </span>
-                  <span dir="ltr" className="font-mono text-[11px] font-normal text-muted">{inboundPortLabel(i) || protocolName(i.protocol)}</span>
+                  <span dir="ltr" className="font-mono text-[11px] font-normal text-muted">{inboundPortLabel(i) || protocolName(shownAs(i))}</span>
                 </div>
                 <span className={cx("inline-flex items-center gap-2 text-[13px] whitespace-nowrap", kindTextClass[s.kind])}>
                   <StatusDot kind={s.kind} />
@@ -360,9 +371,10 @@ function EditInbound({ inbound, focus, nodeId, nodeAddress, onClose }: { inbound
   // VLESS has a name of its own to set only where it has a certificate: the node's own site behind REALITY, or TLS (the
   // server resolved one, or the admin set one, or it could not for want of a domain); REALITY with another site has none
   const named = (inbound.protocol !== "vless" || !!inbound.tlsServerName || !!inbound.tlsServerNameOverride || (!!inbound.lastError && nameFixes(inboundErrorKind(inbound.lastError)))) && !target.own;
-  const was = { port: inbound.port ? String(inbound.port) : "", sni: inbound.tlsServerName, enabled: inbound.state !== InboundState.DISABLED };
+  // as the window opened: a field not touched here is not sent, whatever changed elsewhere meanwhile
+  const [was] = useState(() => ({ port: inbound.port ? String(inbound.port) : "", sni: inbound.tlsServerName, enabled: inbound.state !== InboundState.DISABLED, publicPort: inbound.publicPort ? String(inbound.publicPort) : "" }));
   const [port, setPort] = useState(was.port);
-  const savedPublicPort = inbound.publicPort ? String(inbound.publicPort) : "";
+  const savedPublicPort = was.publicPort;
   const [publicPort, setPublicPort] = useState(savedPublicPort);
   const changePublicPort = publicPort !== savedPublicPort ? Number(publicPort) : undefined;
   const publicPortError = !portOk(publicPort) ? t("node.profiles.portError") : Number(publicPort) === 80 ? t("field.port.reserved") : undefined;
@@ -376,7 +388,7 @@ function EditInbound({ inbound, focus, nodeId, nodeAddress, onClose }: { inbound
   const touched = { port: port !== was.port, sni: sni !== was.sni, enabled: enabled !== was.enabled };
   const check = useInboundCheck(
     portsValid
-      ? { kind: "update", inboundId: inbound.id, publicPort: changePublicPort, port: touched.port ? port : undefined, sni: touched.sni ? sni.trim() : undefined, enabled: touched.enabled ? enabled : undefined }
+      ? { kind: "update", inboundId: inbound.id, publicPort: changePublicPort, port: touched.port ? port : undefined, sni: touched.sni ? sni.trim() : undefined, enabled: touched.enabled ? enabled : undefined, target: target.save }
       : null,
   );
   // "Change port": the field opens on a port that is free on this node (the server's picker), once
@@ -413,7 +425,8 @@ function EditInbound({ inbound, focus, nodeId, nodeAddress, onClose }: { inbound
   const lossy = refused?.code === "port_lossy" ? refused.vars : lossyRefusal(save.error);
   const fieldError = (codes: string[]) => (refused && codes.includes(refused.code) ? t(`err.${refused.code}`, refused.vars) : undefined);
   const portError = !portOk(port) ? t("node.profiles.portError") : fieldError(["port_taken", "port_in_hop", "hop_taken"]);
-  const sniError = fieldError(["sni_needs_domain", "sni_invalid", "acme_needs_domain", "reality_needs_domain", "mtproto_needs_domain"]);
+  // the field is not there for every server: without it the refusal is worded at the foot
+  const sniError = !named || isAwg || isDns ? undefined : fieldError(["sni_needs_domain", "sni_invalid", "acme_needs_domain", "reality_needs_domain", "mtproto_needs_domain"]);
   const effective = check.state === "ok" ? check.inbound : undefined;
   const dirty = changePublicPort !== undefined || touched.port || touched.sni || touched.enabled || target.touched;
   // a refusal no field above words (the Save button is off for it): a notice at the foot says why, so the button is never off in silence
@@ -522,7 +535,7 @@ function EditInbound({ inbound, focus, nodeId, nodeAddress, onClose }: { inbound
         </label>
         <WarpWarnings check={check} nodeId={nodeId} onLeave={onClose} />
         <DecoyNotice check={check} />
-        {!target.touched && <ShareNotes check={check} node={{ name: inbound.nodeName, address: nodeAddress }} />}
+        <ShareNotes check={check} node={{ name: inbound.nodeName, address: nodeAddress }} foreign={!!effective?.realityTarget && effective.realityTarget !== "self"} />
         {unexplained && (
           <Notice tone="danger" className="items-start">
             {t(`err.${unexplained.code}`, unexplained.vars)}
@@ -568,7 +581,7 @@ function RemoveInbound({ inbound, nodeId, nodeName, owner, onClose }: { inbound:
   const impact =
     inbound.protocol === "awg"
       ? devices > 0
-        ? t.n("node.profiles.removeDevices", devices, { node: nodeName })
+        ? t.n(shownAs(inbound) === "wg" ? "node.profiles.removeWg" : "node.profiles.removeDevices", devices, { node: nodeName })
         : t("node.profiles.removeNobody", { node: nodeName })
       : users > 0
         ? t.n("node.profiles.removeUsers", users, { node: nodeName })

@@ -21,7 +21,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +34,7 @@ import (
 
 	agentpb "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
 	"github.com/mistgate/mistgate/internal/decoy"
+	"github.com/mistgate/mistgate/internal/enginever"
 	"github.com/mistgate/mistgate/internal/node/egress"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/ratelimit"
@@ -113,17 +113,7 @@ func New(env engine.Env) (engine.Engine, error) {
 
 func (e *eng) Protocol() string { return Protocol }
 
-func (e *eng) Version() string {
-	v := "v2.14.0"
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		for _, d := range bi.Deps {
-			if d.Path == "github.com/apernet/hysteria/core/v2" && d.Version != "" {
-				v = d.Version
-			}
-		}
-	}
-	return "hysteria core " + v
-}
+func (e *eng) Version() string { return "hysteria core " + enginever.Hysteria }
 
 func (e *eng) Capabilities() engine.Capabilities {
 	return engine.Capabilities{RateLimitPerCred: true, RateLimitPerUser: true, HardExpiry: true}
@@ -710,12 +700,24 @@ type outbound struct {
 	in *inbound
 }
 
-func (o outbound) TCP(_ *server.RequestInfo, addr string) (net.Conn, error) {
+// forPerson is the egress for the person behind the connection: the node resolver counts its limits per person.
+func (o outbound) forPerson(info *server.RequestInfo) engine.Egress {
+	if info != nil && o.in != nil {
+		if cs := o.in.idx.Load().byID[info.AuthID]; cs != nil {
+			if owner := cs.owner.Load(); owner != nil {
+				return engine.ForUser(o.e, owner.userID)
+			}
+		}
+	}
+	return o.e
+}
+
+func (o outbound) TCP(info *server.RequestInfo, addr string) (net.Conn, error) {
 	var userID string
 	if o.in != nil && o.in.e.torrentEnabled.Load() {
 		userID = o.in.takeRequestUserID(addr)
 	}
-	c, err := o.e.TCP(addr)
+	c, err := o.forPerson(info).TCP(addr)
 	if err != nil || o.in == nil || !o.in.e.torrentEnabled.Load() {
 		return c, err
 	}
@@ -724,13 +726,15 @@ func (o outbound) TCP(_ *server.RequestInfo, addr string) (net.Conn, error) {
 		o.in.reportTorrent(torrentguard.ProtocolBitTorrentTCP, torrentguard.EvidenceTCPHandshake, "tcp", userID, port)
 	}), nil
 }
-func (o outbound) CheckUDP(_ *server.RequestInfo, addr string) error { return o.e.CheckUDP(addr) }
-func (o outbound) UDP(_ *server.RequestInfo, addr string) (server.UDPConn, error) {
+func (o outbound) CheckUDP(info *server.RequestInfo, addr string) error {
+	return o.forPerson(info).CheckUDP(addr)
+}
+func (o outbound) UDP(info *server.RequestInfo, addr string) (server.UDPConn, error) {
 	var userID string
 	if o.in != nil && o.in.e.torrentEnabled.Load() {
 		userID = o.in.takeRequestUserID(addr)
 	}
-	c, err := o.e.UDP(addr)
+	c, err := o.forPerson(info).UDP(addr)
 	if err != nil {
 		return nil, err
 	}

@@ -24,6 +24,7 @@ const restartInbounds = vi.fn();
 const getDoctor = vi.fn();
 const listGroups = vi.fn();
 const updateGroup = vi.fn();
+const listRelays = vi.fn();
 vi.mock("@/lib/api", () => ({
   profiles: {
     listProfiles: (...a: unknown[]) => listProfiles(...a),
@@ -40,6 +41,7 @@ vi.mock("@/lib/api", () => ({
     getNodeConnections: (...a: unknown[]) => getNodeConnections(...a),
   },
   groups: { listGroups: (...a: unknown[]) => listGroups(...a), updateGroup: (...a: unknown[]) => updateGroup(...a) },
+  relays: { listRelays: (...a: unknown[]) => listRelays(...a) },
   health: { getDoctor: (...a: unknown[]) => getDoctor(...a) },
   auth: { me: () => Promise.resolve({ admin: { id: "adm_1", role } }) },
   fleet: {},
@@ -77,7 +79,7 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   root = host = null;
-  for (const m of [listProfiles, createInbound, updateInbound, deleteInbound, createProfile, updateProfile, updateNode, prepareAwgKernel, restartInbounds, getDoctor, listGroups, updateGroup, getNodeConnections]) m.mockReset();
+  for (const m of [listProfiles, createInbound, updateInbound, deleteInbound, createProfile, updateProfile, updateNode, prepareAwgKernel, restartInbounds, getDoctor, listGroups, updateGroup, getNodeConnections, listRelays]) m.mockReset();
 });
 
 const node = (over: Record<string, unknown> = {}) => ({
@@ -420,6 +422,19 @@ describe("the check before the click", () => {
     expect(document.querySelector('a[href="/nodes/$id#warp"]')?.textContent).toBe("Open WARP on de1");
   });
 
+  it("says before the click that the profile would stop the node's subscription mirror", async () => {
+    listProfiles.mockResolvedValue({ profiles: [hy()] });
+    createInbound.mockRejectedValue(refuse("sub_mirror_inbound_unfit: node=de1&reason=hysteria2_site_443", Code.FailedPrecondition));
+    await mount(data());
+    await openAdd();
+    await settle();
+    const said = document.querySelector("[role=dialog] [role=alert]")?.textContent ?? "";
+    expect(said).toContain("de1 is a subscription mirror, and this change would stop it");
+    expect(said).not.toContain("hysteria2_site_443");
+    await submit();
+    expect(adds()).toHaveLength(0);
+  });
+
   it("keeps the dialog open with the reason when the add itself fails", async () => {
     listProfiles.mockResolvedValue({ profiles: [hy()] });
     createInbound.mockImplementation((r: { validateOnly?: boolean }) => (r.validateOnly ? Promise.resolve({ inbound: { port: 443 }, warnings: [] }) : Promise.reject(refuse("node_retired", Code.FailedPrecondition))));
@@ -436,9 +451,40 @@ describe("the check before the click", () => {
 describe("a node with no profile and a panel with none", () => {
   it("says what the empty node means and puts the main button there", async () => {
     listProfiles.mockResolvedValue({ profiles: [{ id: "prf_x", name: "x", protocol: "hysteria2" }] });
-    await mount(data());
+    await mount(data({ node: node({ reason: { code: "no_profiles", params: {} } }) }));
     expect(text()).toContain("No profiles on de1 yet — users will not get it");
     expect(button("Add profile")?.className).toContain("bg-accent"); // the main action
+    expect(listRelays).not.toHaveBeenCalled();
+  });
+
+  it("says that a node which only carries relays is an entry, and does not press for a profile", async () => {
+    await mount(data()); // online and the panel names no reason: a relay through it works
+    expect(text()).toContain("No profiles on de1: it works as an entry");
+    expect(text()).toContain("People connect through it to other nodes. It needs a profile only if they should also go online from de1 itself.");
+    expect(text()).not.toContain("users will not get it");
+    expect(button("Add profile")).toBeTruthy();
+    expect(button("Add profile")?.className).not.toContain("bg-accent");
+  });
+
+  it("tells a reader only what the entry is for", async () => {
+    role = 3; // Role.READONLY
+    await mount(data());
+    expect(text()).toContain("People connect through it to other nodes.");
+    expect(text()).not.toContain("It needs a profile only if");
+    expect(button("Add profile")).toBeFalsy();
+  });
+
+  it("asks the relays when the node has another trouble: only a working one through it makes it an entry", async () => {
+    const relay = { id: "rly_1", viaNodeId: "nod_1", exitNodeId: "nod_2", enabled: true, exitLive: true, state: InboundState.ACTIVE };
+    const away = () => data({ node: node({ status: NodeStatus.DOWN, reason: { code: "agent_silent", params: {} } }) });
+    for (const [over, entry] of [[{}, true], [{ enabled: false }, false], [{ exitLive: false }, false], [{ state: InboundState.FAILED }, false], [{ viaNodeId: "nod_2", exitNodeId: "nod_1" }, false]] as const) {
+      listRelays.mockResolvedValue({ relays: [{ ...relay, ...over }] });
+      await mount(away());
+      await settle();
+      expect(text().includes("it works as an entry"), JSON.stringify(over)).toBe(entry);
+      act(() => root?.unmount());
+      host?.remove();
+    }
   });
 
   it("makes a Hysteria2 profile and puts it on the node in one go, into «Все» while it has no Hysteria2", async () => {
@@ -461,7 +507,7 @@ describe("a node with no profile and a panel with none", () => {
     await settle();
     expect(createProfile).toHaveBeenCalledWith({ protocol: "hysteria2", name: "Hysteria2 · 443 · self-signed", settingsJson: JSON.stringify({ tls_mode: "self_signed" }) });
     expect(adds()[0]?.[0]).toMatchObject({ profileId: "prf_new", nodeId: "nod_1" });
-    expect(updateGroup).toHaveBeenCalledWith({ groupId: "grp_all", profileIds: { values: ["prf_new"] } });
+    expect(updateGroup).toHaveBeenCalledWith({ groupId: "grp_all", addProfileIds: ["prf_new"] });
   });
 });
 
@@ -629,6 +675,15 @@ describe("removing a profile from the node", () => {
     await click(button("Remove"));
     await settle();
     expect(text()).toContain("3 AmneziaVPN devices on de1 stop working; if you put the profile back on de1, their keys work again.");
+  });
+
+  it("says it of WireGuard keys for a plain WireGuard profile", async () => {
+    listProfiles.mockResolvedValue({ profiles: [] });
+    await mount(data({ inbounds: [{ id: "inb_3", profileId: "prf_3", profileName: "wg", protocol: "awg", awgVersion: "wg", state: InboundState.ACTIVE, port: 51842, lastError: "", awg: { peers: 3, peersOnline: 0 } }] }));
+    await click(button("Remove"));
+    await settle();
+    expect(text()).toContain("3 WireGuard keys on de1 stop working; if you put the profile back on de1, they work again");
+    expect(document.querySelector("[role=dialog]")?.textContent).not.toContain("AmneziaVPN");
   });
 
   it("keeps the dialog open with the reason when the removal fails", async () => {
@@ -909,6 +964,59 @@ describe("the site of a REALITY server on this node", () => {
     expect(saves()).toHaveLength(0);
   });
 
+  it("says in words that the site typed would stop the node's subscription mirror", async () => {
+    await edit(vless);
+    updateInbound.mockRejectedValue(refuse("sub_mirror_inbound_unfit: node=de1&reason=reality_foreign_target", Code.FailedPrecondition));
+    await type(field(), "shop.example.com:443");
+    await checked();
+    expect(text()).toContain("de1 is a subscription mirror, and this change would stop it: a REALITY profile on its port 443 borrows another site.");
+    expect(document.querySelector<HTMLButtonElement>("[role=dialog] button[type=submit]")?.disabled).toBe(true);
+  });
+
+  it("asks about the whole edit: a site that would stop the mirror on 443 is fine on the port typed with it", async () => {
+    await edit(vless);
+    updateInbound.mockImplementation((r: { portOverride?: number; realityTargetOverride?: string }) =>
+      r.realityTargetOverride && r.portOverride !== 8443 ? Promise.reject(refuse("sub_mirror_inbound_unfit: node=de1&reason=reality_foreign_target", Code.FailedPrecondition)) : Promise.resolve({ inbound: { port: 8443 }, warnings: [] }),
+    );
+    const save = () => document.querySelector<HTMLButtonElement>("[role=dialog] button[type=submit]")!;
+    await type(field(), "shop.example.com:443");
+    await checked();
+    expect(save().disabled).toBe(true);
+    await type(input("Port"), "8443");
+    await checked();
+    expect(text()).not.toContain("is a subscription mirror");
+    expect(save().disabled).toBe(false);
+    await click(save());
+    expect(saves()[0]).toMatchObject({ inboundId: "inb_v", portOverride: 8443, realityTargetOverride: "shop.example.com:443" });
+  });
+
+  it("says what the port typed with the site brings, once and without a DNS record for a site of somebody else's", async () => {
+    await edit(vless);
+    updateInbound.mockImplementation((r: { portOverride?: number }) =>
+      Promise.resolve({
+        inbound: { port: 8443, tlsServerName: "shop.example.com", realityTarget: "shop.example.com:443" },
+        warnings: r.portOverride === 8443 ? [{ code: "tcp_port_shared", params: { node: "de1", port: "8443", profiles: "“vl” and “TT”", default: "TT" } }] : [],
+        freePort: 0,
+      }),
+    );
+    await type(field(), "shop.example.com:443");
+    await type(input("Port"), "8443");
+    await checked();
+    const notes = document.querySelectorAll("[role=dialog] [data-testid=share-notes]");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toContain("TCP 8443 on de1 is shared by");
+    expect(notes[0]!.textContent).not.toContain("shop.example.com");
+  });
+
+  it("says why the profile's site cannot come back on a node without a domain: the name has no field here", async () => {
+    await edit({ ...vless, realityTarget: "shop.example.com:443", realityTargetOverride: "shop.example.com:443", tlsServerName: "shop.example.com" });
+    updateInbound.mockRejectedValue(refuse("reality_needs_domain: address=203.0.113.10&node=ip1"));
+    await type(field(), "");
+    await checked();
+    expect(document.querySelector<HTMLButtonElement>("[role=dialog] button[type=submit]")!.disabled).toBe(true);
+    expect(text()).toContain("203.0.113.10");
+  });
+
   it("leads to the card of neighbouring sites, which closes the window", async () => {
     await edit(vless);
     const scroll = vi.fn(function (this: Element) {
@@ -962,7 +1070,7 @@ describe("who may change the servers on a node", () => {
 
   it("with no server on the node a non-owner gets the reason instead of 'Add profile', and the dialog does not open for the profile page's request", async () => {
     role = 2;
-    await mount(data(), { addProfile: "prf_1" });
+    await mount(data({ node: node({ reason: { code: "no_profiles", params: {} } }) }), { addProfile: "prf_1" });
     await settle();
     expect(labels()).not.toContain("Add profile");
     expect(text()).toContain("Only the owner can add, change or remove profiles on a node.");

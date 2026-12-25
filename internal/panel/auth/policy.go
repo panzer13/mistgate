@@ -84,6 +84,7 @@ var procedureLevels = map[string]level{
 	adminv1connect.NodeServiceGetNodeRuntimeProcedure:     levelRead, // desired vs applied: hashes, states, no address or pin
 	adminv1connect.NodeServiceGetNodeHostHistoryProcedure: levelRead, // hourly host load
 	adminv1connect.NodeServiceGetPathLossProcedure:        levelRead, // node names, never addresses
+	adminv1connect.NodeServiceGetResolverFleetProcedure:   levelRead, // states and counts, no address
 	// On-demand probes between nodes send test traffic (rate-limited, one per pair): day-to-day work like "check now".
 	PathProbeProcedure:    levelWrite, // node names only, never addresses
 	NodeTraceProcedure:    levelWrite, // hops with their round trip, no router address
@@ -103,7 +104,7 @@ var procedureLevels = map[string]level{
 	NodeSniScanProcedure: levelOwner,
 	adminv1connect.NodeServiceGetFleetConnectionsProcedure: levelRead,  // counts only, no address
 	adminv1connect.NodeServiceGetNetworksProcedure:         levelRead,  // ASNs and counts only, no address
-	adminv1connect.NodeServiceUpdateNodeProcedure:          levelWrite, // the handler refuses a helper that sets client_ipv6 (where people seem to come from) or moves the address: owner only
+	adminv1connect.NodeServiceUpdateNodeProcedure:          levelWrite, // the handler refuses a helper that sets client_ipv6 (where people seem to come from) or the node resolver, or moves the address: owner only
 	adminv1connect.NodeServiceSetNodeDecoyModeProcedure:    levelOwner,
 	adminv1connect.NodeServiceUploadNodeDecoyProcedure:     levelOwner,
 	adminv1connect.NodeServiceSetNodesDecoyModeProcedure:   levelOwner,
@@ -117,6 +118,10 @@ var procedureLevels = map[string]level{
 	FirewallCheckProcedure:                                 levelOwner, // confirms while an enable waits
 	FirewallSetExceptionsProcedure:                         levelOwner,
 	FirewallDisableProcedure:                               levelOwner, // step-up
+	SubMirrorListProcedure:                                 levelOwner, // a token gets it without the address (it holds the secret path)
+	SubMirrorCheckProcedure:                                levelOwner,
+	SubMirrorSetProcedure:                                  levelOwner, // step-up
+	SubMirrorRemoveProcedure:                               levelOwner, // step-up
 	adminv1connect.NodeServicePrepareAwgKernelProcedure:    levelOwner, // installs packages on the node as root, like ApplyFix; closed to tokens (policy_tokens.go)
 	adminv1connect.NodeServiceMeasureBandwidthProcedure:    levelOwner, // makes the node push up to 1 GB through a public server; closed to tokens (policy_tokens.go)
 	adminv1connect.NodeServiceCreateEnrollmentProcedure:    levelOwner, // hands out the means to run an agent as a node
@@ -176,6 +181,13 @@ var procedureLevels = map[string]level{
 	adminv1connect.DnsServiceSetNodeDnsOptionsProcedure:   levelOwner,
 	adminv1connect.DnsServiceGetUserDnsChoicesProcedure:   levelRead,
 	adminv1connect.DnsServiceResetUserDnsChoicesProcedure: levelWrite,
+	// The owner's own rules of the node resolver's blocking: what the whole fleet answers, so writing them is the owner's.
+	adminv1connect.DnsServiceGetResolverRulesProcedure: levelRead,
+	adminv1connect.DnsServiceSetResolverRulesProcedure: levelOwner,
+	// The ad block lists: every admin reads how they stand and asks what they do with a name; a new download is the owner's.
+	adminv1connect.DnsServiceGetAdblockListsProcedure:    levelRead,
+	adminv1connect.DnsServiceCheckAdblockDomainProcedure: levelRead,
+	adminv1connect.DnsServiceRetryAdblockListsProcedure:  levelOwner,
 
 	// SubscriptionService: readonly may read; owner and helper change how subscriptions look.
 	adminv1connect.SubscriptionServiceGetSubscriptionSettingsProcedure:    levelRead,
@@ -321,15 +333,16 @@ var procedureLevels = map[string]level{
 	adminv1connect.WarpServiceUpdateWarpRegistrationParamsProcedure: levelOwner,
 
 	// ApiTokenService and ApprovalService: the owner only, in the signed-in UI, never with a
-	// token. Creating or changing a token's bulk permission, revoking a token and approving a change decide what an agent may do, so the handlers
+	// token. Creating or changing a token's bulk or node-address permission, revoking a token and approving a change decide what an agent may do, so the handlers
 	// also require a fresh step-up (auth.Service.RequireStepUp). Rejecting is safe and needs none.
-	adminv1connect.ApiTokenServiceCreateApiTokenProcedure:  levelOwner, // also needs a step-up
-	adminv1connect.ApiTokenServiceSetApiTokenBulkProcedure: levelOwner, // also needs a step-up
-	adminv1connect.ApiTokenServiceListApiTokensProcedure:   levelOwner,
-	adminv1connect.ApiTokenServiceRevokeApiTokenProcedure:  levelOwner, // also needs a step-up
-	adminv1connect.ApprovalServiceListApprovalsProcedure:   levelOwner,
-	adminv1connect.ApprovalServiceApproveProcedure:         levelOwner, // also needs a step-up
-	adminv1connect.ApprovalServiceRejectProcedure:          levelOwner,
+	adminv1connect.ApiTokenServiceCreateApiTokenProcedure:           levelOwner, // also needs a step-up
+	adminv1connect.ApiTokenServiceSetApiTokenBulkProcedure:          levelOwner, // also needs a step-up
+	adminv1connect.ApiTokenServiceSetApiTokenNodeAddressesProcedure: levelOwner, // also needs a step-up
+	adminv1connect.ApiTokenServiceListApiTokensProcedure:            levelOwner,
+	adminv1connect.ApiTokenServiceRevokeApiTokenProcedure:           levelOwner, // also needs a step-up
+	adminv1connect.ApprovalServiceListApprovalsProcedure:            levelOwner,
+	adminv1connect.ApprovalServiceApproveProcedure:                  levelOwner, // also needs a step-up
+	adminv1connect.ApprovalServiceRejectProcedure:                   levelOwner,
 
 	// IntegrationStatusService: every admin reads it; the rows only the owner may see come as needs_owner (the handler decides, by
 	// the role of the signed-in admin or of the token).
@@ -409,26 +422,27 @@ var procedureLevels = map[string]level{
 	adminv1connect.UserServiceRevokeTelegramKeyProcedure:   levelWrite,
 
 	// AssistantService is a signed-in UI surface only; token access is deliberately absent from policy_tokens.go.
-	adminv1connect.AssistantServiceGetAssistantAccessProcedure:      levelRead,
-	adminv1connect.AssistantServiceGetAssistantSettingsProcedure:    levelOwner,
-	adminv1connect.AssistantServiceUpdateAssistantSettingsProcedure: levelOwner,
-	adminv1connect.AssistantServiceSetProviderKeyProcedure:          levelOwner,
-	adminv1connect.AssistantServiceRemoveProviderKeyProcedure:       levelOwner,
-	adminv1connect.AssistantServiceListProviderModelsProcedure:      levelOwner,
-	adminv1connect.AssistantServiceListConversationsProcedure:       levelRead,
-	adminv1connect.AssistantServiceRecentQuestionsProcedure:         levelRead,
-	adminv1connect.AssistantServiceGetConversationProcedure:         levelRead,
-	adminv1connect.AssistantServiceDeleteConversationProcedure:      levelRead,
-	adminv1connect.AssistantServiceDeleteAllConversationsProcedure:  levelRead,
-	adminv1connect.AssistantServiceChatProcedure:                    levelRead,
-	adminv1connect.AssistantServiceStopTurnProcedure:                levelRead,
-	adminv1connect.AssistantServiceApplyPlanProcedure:               levelRead,
-	adminv1connect.AssistantServiceDismissPlanProcedure:             levelRead,
-	adminv1connect.AssistantServiceCancelFollowUpProcedure:          levelRead,
-	adminv1connect.AssistantServiceListMemoryProcedure:              levelRead,
-	adminv1connect.AssistantServiceSaveMemoryProcedure:              levelRead,
-	adminv1connect.AssistantServiceDeleteMemoryProcedure:            levelRead,
-	adminv1connect.AssistantServiceForgetAllProcedure:               levelRead,
+	adminv1connect.AssistantServiceGetAssistantAccessProcedure:        levelRead,
+	adminv1connect.AssistantServiceGetAssistantSettingsProcedure:      levelOwner,
+	adminv1connect.AssistantServiceUpdateAssistantSettingsProcedure:   levelOwner,
+	adminv1connect.AssistantServiceSetAssistantNodeAddressesProcedure: levelOwner, // also needs a step-up
+	adminv1connect.AssistantServiceSetProviderKeyProcedure:            levelOwner,
+	adminv1connect.AssistantServiceRemoveProviderKeyProcedure:         levelOwner,
+	adminv1connect.AssistantServiceListProviderModelsProcedure:        levelOwner,
+	adminv1connect.AssistantServiceListConversationsProcedure:         levelRead,
+	adminv1connect.AssistantServiceRecentQuestionsProcedure:           levelRead,
+	adminv1connect.AssistantServiceGetConversationProcedure:           levelRead,
+	adminv1connect.AssistantServiceDeleteConversationProcedure:        levelRead,
+	adminv1connect.AssistantServiceDeleteAllConversationsProcedure:    levelRead,
+	adminv1connect.AssistantServiceChatProcedure:                      levelRead,
+	adminv1connect.AssistantServiceStopTurnProcedure:                  levelRead,
+	adminv1connect.AssistantServiceApplyPlanProcedure:                 levelRead,
+	adminv1connect.AssistantServiceDismissPlanProcedure:               levelRead,
+	adminv1connect.AssistantServiceCancelFollowUpProcedure:            levelRead,
+	adminv1connect.AssistantServiceListMemoryProcedure:                levelRead,
+	adminv1connect.AssistantServiceSaveMemoryProcedure:                levelRead,
+	adminv1connect.AssistantServiceDeleteMemoryProcedure:              levelRead,
+	adminv1connect.AssistantServiceForgetAllProcedure:                 levelRead,
 }
 
 // levelOf is the level a procedure path needs; unknown paths need the owner.

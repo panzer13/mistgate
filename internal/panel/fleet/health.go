@@ -18,7 +18,7 @@ import (
 
 // maxCapabilities bounds the Hello list a node can make the panel store. It must stay well above what an agent
 // lists: v0.1.36 lists 17, and the 16 of an earlier bound cut off the last one (update-guard/1).
-const maxCapabilities = 64
+const maxCapabilities = 128
 
 // Health is implemented by the health module. All methods must be cheap and must not call back into the
 // stream they run on.
@@ -70,7 +70,7 @@ func (f *Fleet) healthSummaries(ctx context.Context) map[string]store.NodeHealth
 
 // NodeStatusWithLive derives status from a projection and the health summaries already read for the surrounding request.
 func (f *Fleet) NodeStatusWithLive(ctx context.Context, n store.NodeRow, live store.NodeLiveRow, summaries map[string]store.NodeHealthSummary) adminv1.NodeStatus {
-	return f.statusOfLive(ctx, n, live, nil, f.now().UTC(), summaries[n.ID]).status
+	return f.statusOfLive(ctx, n, live, nil, false, f.now().UTC(), summaries[n.ID]).status
 }
 
 // RunDoctor asks a connected node with the doctor capability to run checks (nil = all) and waits for the report

@@ -66,6 +66,8 @@ const keys: Record<string, MessageKey> = {
   inbound_update: "audit.inbound_update",
   inbound_remove: "audit.inbound_remove",
   inbounds_remove: "audit.inbounds_remove",
+  "mirror.set": "audit.mirror.set",
+  "mirror.remove": "audit.mirror.remove",
   "relay.create": "audit.relay.create",
   "relay.update": "audit.relay.update",
   "relay.delete": "audit.relay.delete",
@@ -77,6 +79,8 @@ const keys: Record<string, MessageKey> = {
   node_dns_options: "audit.node_dns_options",
   page_dns_choice: "audit.page_dns_choice",
   user_dns_choices_reset: "audit.user_dns_choices_reset",
+  resolver_rules: "audit.resolver_rules",
+  adblock_retry: "audit.adblock_retry",
   device_create: "audit.device_create",
   device_configs: "audit.device_configs",
   device_rotate: "audit.device_rotate",
@@ -114,6 +118,8 @@ const keys: Record<string, MessageKey> = {
   token_create: "audit.token_create",
   token_revoke: "audit.token_revoke",
   api_token_bulk: "audit.api_token_bulk",
+  api_token_node_addresses: "audit.api_token_node_addresses",
+  assistant_node_addresses: "audit.assistant_node_addresses",
   user_change_limit: "audit.user_change_limit",
   approval_approve: "audit.approval_approve",
   approval_reject: "audit.approval_reject",
@@ -183,6 +189,8 @@ function sentenceKey(e: Pick<AuditEntry, "action" | "result">, p: Record<string,
       return p.count === "1" ? variant("one") : { key: base, worded: false };
     case "inbound_update":
       return p.enabled === "false" ? variant("off") : { key: base, worded: false };
+    case "mirror.set":
+      return p.was ? variant("renamed") : { key: base, worded: false };
     case "relay.update":
       // switched off by its own failed check (relay_check.go relaySettle), by the owner, switched on, or moved
       if (p.reason === "check_failed") return variant("auto");
@@ -211,6 +219,8 @@ function sentenceKey(e: Pick<AuditEntry, "action" | "result">, p: Record<string,
     case "client_api_update":
       return p.enabled === "true" || p.enabled === "false" ? variant(p.enabled === "true" ? "on" : "off") : { key: base, worded: false };
     case "api_token_bulk":
+    case "api_token_node_addresses":
+    case "assistant_node_addresses":
       return variant(p.allow === "true" ? "on" : "off");
     case "user_change_limit":
       // the limiter itself failed: there is no count to show

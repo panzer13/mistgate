@@ -184,6 +184,7 @@ type Service struct {
 	zombies      map[string]int        // per node: handlers a resume replaced that have not returned yet, guarded by bmu
 	zombieTotal  int                   // the same for the whole fleet, guarded by bmu
 	nodeSlotWait time.Duration         // how long a request that cannot take the node's slot waits before it is refused
+	dataFiles    map[string]dataFile   // SetDataFile, guarded by bmu
 	sendTimeout  time.Duration
 
 	networkTableMu       sync.Mutex
@@ -453,7 +454,7 @@ func (s *Service) setUpdating(ids map[string]bool) {
 func (s *Service) loadUpdating(ctx context.Context) {
 	ro, err := s.st.ActiveRollout(ctx)
 	if err != nil {
-		if s.cfg.Edge && !errors.Is(err, store.ErrNotFound) {
+		if !errors.Is(err, store.ErrNotFound) { // a brief database failure keeps the previous set
 			return
 		}
 		s.setUpdating(map[string]bool{})

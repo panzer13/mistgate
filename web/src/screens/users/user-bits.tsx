@@ -24,6 +24,7 @@ export const P = {
   key: "M15 7a4 4 0 1 1-3.87 5H8v3H5v-3H3v-2h8.13A4 4 0 0 1 15 7z",
   pc: "M4 5h16v11H4zM9 20h6M12 16v4",
   phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2",
+  router: "M3 14h18v6H3zM7 17h.01M11 17h.01M17 14V8M14.5 6a3.5 3.5 0 0 1 5 0",
   tablet: "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2",
   link: "M9 15l6-6M10.5 6.5L12 5a4.24 4.24 0 0 1 6 6l-1.5 1.5M13.5 17.5L12 19a4.24 4.24 0 0 1-6-6l1.5-1.5",
   plane: "M20 5L4 11l6 2 2 6 3-4 4 3z",
@@ -38,6 +39,8 @@ export const P = {
   file: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
   x: "M6 6l12 12M18 6L6 18",
   external: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
+  download: "M12 4v11M7.5 11L12 15.5 16.5 11M5 20h14",
+  replace: "M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4",
 } as const;
 
 /** One glyph of the board: 18 px by default, a 1.75 stroke, round ends. */
@@ -127,6 +130,7 @@ export function CopyBtn({ value, label, doneLabel, variant = "secondary", size =
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   async function copy() {
+    if (!value) return; // still being read: what is in the clipboard stays
     try {
       await navigator.clipboard.writeText(plainText(value));
       setDone(true);

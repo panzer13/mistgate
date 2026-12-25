@@ -103,11 +103,12 @@ const item = (over: Partial<DoctorItem> = {}): DoctorItem => ({
   acceptedUnix: 0,
   acceptedBy: "",
   acceptedByName: "",
+  addressHidden: false,
   ...over,
 });
 
 const cell =(over: Partial<CheckCell> = {}): CheckCell => ({ deployed: true, inboundId: "inb_1", failStreak: 0, history: [], latencyHourMs: 0, responseHourMs: 0, connectHourMs: 0, udpSentHour: 0, udpLostHour: 0, nodeSentHour: 0, nodeLostHour: 0, daily: [], ...over });
-const at = (status: CheckStatus, latencyMs = 0, errorCode = "") => ({ status, atUnix: 1, latencyMs, exitIp: "", exitCountry: "", errorCode, errorDetail: "", connectMs: 0, responseMs: 0, udpSent: 0, udpLost: 0 });
+const at = (status: CheckStatus, latencyMs = 0, errorCode = "") => ({ status, atUnix: 1, latencyMs, exitIp: "", exitCountry: "", errorCode, errorDetail: "", connectMs: 0, responseMs: 0, udpSent: 0, udpLost: 0, addressHidden: false });
 
 describe("lookup", () => {
   it("fills the placeholders of a known key", () => {
@@ -498,6 +499,10 @@ describe("doctor", () => {
     expect(manualSteps(item({ id: "nftables", status: DoctorStatus.WARN }))).toEqual([{ text: "hl.manual.nftables", command: "apt-get install -y nftables" }]);
     expect(manualSteps(item({ id: "dstate_tasks", status: DoctorStatus.FAIL }))).toEqual([{ text: "hl.manual.reboot" }]);
     expect(manualSteps(item({ id: "memory_pressure", status: DoctorStatus.WARN }))).toEqual([]);
+    // the agent that can restart the resolver alone offers the button, and then nobody is told to break the VPN
+    expect(manualSteps(item({ id: "node_resolver", status: DoctorStatus.FAIL }))).toEqual([{ text: "hl.manual.node_resolver", command: "systemctl restart mistgate-node" }]);
+    expect(manualSteps(item({ id: "node_resolver", status: DoctorStatus.FAIL, fixId: "restart_resolver" }))).toEqual([]);
+    expect(manualSteps(item({ id: "node_resolver", status: DoctorStatus.WARN }))).toEqual([]);
   });
   it("lists the fleet's problems worst first and counts what was checked", () => {
     const nodes = [n("a", [ok, warn, skip]), n("b", [fail, ok]), n("c", [], { hasReport: false })];
@@ -524,8 +529,8 @@ describe("fixErrorText", () => {
 
 // Every key the panel and the agent send has a sentence in both languages (agent.proto "CHECK IDS" and "FIX IDS").
 describe("the server's vocabulary is covered", () => {
-  const checks = ["disk_space", "journald_size", "dstate_tasks", "time_sync", "resolver", "ipv6", "foreign_vpn", "foreign_nft", "port_conflicts", "net_baseline", "cert_expiry", "memory_pressure", "cpu_softirq", "kernel_headers", "awg_backend", "warp_path", "unit_generation", "security_updates", "nftables", "cpu_steal", "conntrack_fill", "agent_fds", "reality_target", "host_firewall", "ssh_guard"];
-  const fixes = ["journald_vacuum", "apply_baseline", "restart_inbound", "set_resolver", "reconnect_warp", "refresh_unit", "allow_forwarding", "enable_security_updates", "awg_module_repair", "install_nftables"];
+  const checks = ["disk_space", "journald_size", "dstate_tasks", "time_sync", "resolver", "ipv6", "foreign_vpn", "foreign_nft", "port_conflicts", "net_baseline", "cert_expiry", "memory_pressure", "cpu_softirq", "kernel_headers", "awg_backend", "warp_path", "unit_generation", "security_updates", "nftables", "cpu_steal", "conntrack_fill", "agent_fds", "reality_target", "host_firewall", "ssh_guard", "node_resolver"];
+  const fixes = ["journald_vacuum", "apply_baseline", "restart_inbound", "set_resolver", "reconnect_warp", "refresh_unit", "allow_forwarding", "enable_security_updates", "awg_module_repair", "install_nftables", "restart_resolver"];
   const errors = ["timeout", "auth", "tls", "refused", "http_status", "exit_unreachable", "client_unsupported", "node_offline", "inbound_not_active", "inbound_failed", "inbound_disabled", "inbound_pending"];
   const kinds = ["node_down", "host_blip", "no_traffic", "check_failed", "doctor_warn", "doctor_fail", "state_drift", "cert_expiry", "quota", "subscription_shared_suspect",
     "access_ended", "user_connection", "users_impacted", "country_blocked", ...nodeCheckKinds];
@@ -535,6 +540,8 @@ describe("the server's vocabulary is covered", () => {
     ...checks.flatMap((c) => [`doctor.${c}.title`, `health.doctor.${c}.why`]),
     "health.doctor.dstate_tasks.why.qxl_ttm",
     "health.doctor.ssh_guard.why.no_nft",
+    "health.doctor.node_resolver.why.fallback",
+    "health.doctor.node_resolver.why.tunnels_down",
     ...["no_tun", "unit_outdated", "no_module", "docker_forward_drop", "fallback"].map((h) => `health.doctor.awg_backend.why.${h}`),
     ...["not_configured", "no_backend", "paused", "table_in_use", "rule_pref_in_use", "interface_in_use"].map((h) => `health.doctor.warp_path.why.${h}`),
     ...fixes.flatMap((f) => [`health.fix.${f}.label`, `health.fix.${f}.plan`]),
@@ -586,6 +593,7 @@ describe("the server's vocabulary is covered", () => {
     "hl.fix.err.unit_refresh_invalid",
     "hl.manual.security_updates",
     "hl.manual.nftables",
+    "hl.manual.node_resolver",
     "node.reason.no_traffic",
     "node.reason.doctor_fail",
   ];
@@ -629,6 +637,7 @@ describe("the server's vocabulary is covered", () => {
       reality_target: ["hint", "inbound_id", "inbounds", "target", "server_name", "days_left", "checked"],
       host_firewall: ["policy", "ours", "foreign", "ports", "denied", "closed", "blocked", "ufw", "managed", "exceptions_json", "armed_until", "rolled_back"],
       ssh_guard: ["ports", "hint"],
+      node_resolver: ["mode", "latency_ms", "error_code", "hint"],
     };
     // what itemParams makes from them (doctor-detail.ts): the profile names and the optional pieces of a sentence
     const derived = ["profile", "profiles", "profiles_part", "server_part", "via", "colo_part", "left"];

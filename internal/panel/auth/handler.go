@@ -40,6 +40,12 @@ func (s *Service) sessionToken(h http.Header) string {
 	return c.Value
 }
 
+// HasSession reports whether r carries the cookie of a live admin session.
+func (s *Service) HasSession(r *http.Request) bool {
+	_, _, err := s.resolveSession(r.Context(), s.sessionToken(r.Header))
+	return err == nil
+}
+
 var errUnauthenticated = connect.NewError(connect.CodeUnauthenticated, errors.New("not signed in"))
 
 var authBucket = securitylimit.Bucket{Name: "auth", Burst: 10, Refill: 3 * time.Second}
@@ -443,9 +449,13 @@ func signInFailure(f store.LoginFailure, now time.Time) error {
 }
 
 // PasswordLogin signs an admin in with login + password + authenticator code. Every
-// failure looks the same whatever was wrong and whether the login exists; five failures
-// lock the login for LockDuration, and a locked login is refused without looking at the
-// credentials. A code is single-use.
+// failure looks the same whatever was wrong and whether the login exists. Five failures
+// lock one login from one source for LockDuration (a stranger's guesses lock his own pair, not the
+// owner's from another address), ten from one source lock the source, and a locked pair or source is
+// refused without looking at the credentials. A login's failures from all sources only slow its checks
+// down (loginSlowdown*), except those with the right password and a wrong code: MaxCodeFailures of them close the
+// password sign-in of the login for LockDuration, and nothing in the answer tells that the password was right. A code
+// is single-use.
 func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv1.PasswordLoginRequest]) (*connect.Response[adminv1.PasswordLoginResponse], error) {
 	if err := s.rateLimited(ctx, req); err != nil {
 		return nil, err
@@ -459,7 +469,7 @@ func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv
 	if err != nil || len(req.Msg.Password) > maxPasswordBytes {
 		return nil, signInFailure(store.LoginFailure{}, now) // cannot be a real login: nothing to count against
 	}
-	prior, err := s.st.LoginFailures(ctx, login, now, FailureWindow)
+	prior, err := s.st.LoginFailures(ctx, pairLockKey(login, ip), now, FailureWindow)
 	if err != nil {
 		s.log.Error("login failures", "err", err)
 		return nil, errInternal(err)
@@ -485,24 +495,29 @@ func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv
 		s.log.Error("password lookup", "err", err)
 		return nil, errInternal(err)
 	}
-	f, fs, err := s.reservePasswordAttempt(ctx, login, ip, now)
+	f, fs, wide, err := s.reservePasswordAttempt(ctx, login, ip, now)
 	if err != nil {
 		s.log.Error("reserve password login attempt", "code", "password_login_attempt_reserve_failed", "err", err)
 		return nil, errInternal(err)
 	}
+	pairKey, srcKey, wideKey := passwordFailureKeys(login, ip)
 	if fs.Failures > MaxSourceFailures {
-		if err := s.releaseLoginFailure(ctx, login, MaxSignInFailures); err != nil {
-			s.log.Warn("release password login attempt", "code", "password_login_attempt_release_failed", "err", err)
-		}
+		s.releaseFailures(ctx, pairKey, wideKey)
 		s.audit(ctx, "anonymous", "login_password", "locked", ip, nil)
 		return nil, signInFailure(fs, now)
 	}
 	if f.Failures > MaxSignInFailures {
-		if err := s.releaseLoginFailure(ctx, sourceLockPrefix+SourceKey(ip), MaxSourceFailures); err != nil {
-			s.log.Warn("release source password login attempt", "code", "source_login_attempt_release_failed", "err", err)
-		}
+		s.releaseFailures(ctx, srcKey, wideKey)
 		s.audit(ctx, "anonymous", "login_password", "locked", ip, nil)
 		return nil, signInFailure(f, now)
+	}
+	// Slowdown of a login that many sources are guessing at. It waits here, before the password check, so no
+	// argon2 slot is held meanwhile; the same wait for a login that does not exist.
+	if d := loginSlowdown(wide.Failures); d > 0 {
+		if err := s.sleep(ctx, d); err != nil {
+			s.releasePasswordAttempt(ctx, login, ip)
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("server is busy, try again"))
+		}
 	}
 	ok, step := false, int64(0)
 	var hash string
@@ -520,35 +535,51 @@ func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv
 		s.releasePasswordAttempt(ctx, login, ip)
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("server is busy, try again"))
 	}
+	code, err := s.reserveCode(ctx, login, pwOK, now)
+	if err != nil {
+		s.releasePasswordAttempt(ctx, login, ip)
+		s.log.Error("reserve authenticator code attempt", "code", "password_login_code_reserve_failed", "err", err)
+		return nil, errInternal(err)
+	}
+	release := func() {
+		s.releasePasswordAttempt(ctx, login, ip)
+		if code.counted {
+			s.releaseFailures(ctx, failureKey{codeLockPrefix + login, MaxCodeFailures})
+		}
+	}
 	if found && s.vault != nil {
 		if secret, err := s.vault.Open(cred.TOTPSecret, TOTPSecretAAD(cred.AdminID)); err != nil {
 			s.log.Error("cannot open TOTP secret (wrong master key?)", "admin", cred.AdminID)
 		} else {
 			var codeOK bool
 			step, codeOK = matchTOTP(secret, req.Msg.TotpCode, now)
-			ok = pwOK && codeOK
+			ok = pwOK && codeOK && !code.refused
 		}
 	}
 	if ok { // a code that was already used (or an older one) is a replay
 		if ok, err = s.st.AdvanceTOTPStep(ctx, cred.AdminID, step); err != nil {
-			s.releasePasswordAttempt(ctx, login, ip)
+			release()
 			s.log.Error("advance totp step", "err", err)
 			return nil, errInternal(err)
 		}
 	}
 	if !ok {
+		s.codeFailed(ctx, login, cred, ip, code)
 		return nil, s.passwordFailed(ctx, login, cred, found, ip, now, f, fs)
 	}
 
 	admin, err := s.st.Admin(ctx, cred.AdminID)
 	if err != nil {
-		s.releasePasswordAttempt(ctx, login, ip)
+		release()
 		s.log.Error("admin of password login", "err", err)
 		return nil, errInternal(err)
 	}
 	cookie, err := s.newSession(ctx, admin.ID, ip.String(), req.Header().Get("User-Agent"), cred)
 	if errors.Is(err, store.ErrNotFound) { // the password or the code was replaced while this sign-in was checked
-		f, failureErr := s.st.LoginFailures(ctx, login, now, FailureWindow)
+		if code.counted { // its code was right
+			s.releaseFailures(ctx, failureKey{codeLockPrefix + login, MaxCodeFailures})
+		}
+		f, failureErr := s.st.LoginFailures(ctx, pairLockKey(login, ip), now, FailureWindow)
 		if failureErr != nil {
 			s.log.Error("read changed-credential login failures", "code", "changed_credential_login_state_read_failed", "err", failureErr)
 			return nil, errInternal(failureErr)
@@ -559,9 +590,7 @@ func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv
 			return nil, errInternal(failureErr)
 		}
 		if f.Locked(now) || fs.Locked(now) {
-			if err := s.releaseLoginFailure(ctx, sourceLockPrefix+SourceKey(ip), MaxSourceFailures); err != nil {
-				s.log.Warn("release source password login attempt", "code", "source_login_attempt_release_failed", "err", err)
-			}
+			s.releaseFailures(ctx, srcKey, wideKey)
 			s.audit(ctx, "anonymous", "login_password", "locked", ip, nil)
 			if fs.Locked(now) {
 				f = fs
@@ -571,13 +600,11 @@ func (s *Service) PasswordLogin(ctx context.Context, req *connect.Request[adminv
 		return nil, s.passwordFailed(ctx, login, cred, found, ip, now, f, fs)
 	}
 	if err != nil {
-		s.releasePasswordAttempt(ctx, login, ip)
+		release()
 		s.log.Error("create session", "err", err)
 		return nil, errInternal(err)
 	}
-	if err := s.releaseLoginFailure(ctx, sourceLockPrefix+SourceKey(ip), MaxSourceFailures); err != nil {
-		s.log.Warn("release source login attempt", "code", "source_login_attempt_release_failed", "err", err)
-	}
+	s.releaseFailures(ctx, srcKey) // the pair, the login and its wrong codes are cleared with the session
 	if found && s.pepper != nil && needsRehash(cred.Hash) {
 		s.upgradePasswordHash(ctx, cred, req.Msg.Password)
 	}
@@ -602,28 +629,107 @@ func (s *Service) upgradePasswordHash(ctx context.Context, cred store.PasswordCr
 // passwordFailed reports a reserved password sign-in attempt that failed proof. Only real
 // logins are named in the audit log and events: a mistyped password in the login field
 // must not end up there.
-// reservePasswordAttempt counts both scopes before password verification and locks one reservation beyond the last allowed proof.
-func (s *Service) reservePasswordAttempt(ctx context.Context, login string, ip netip.Addr, now time.Time) (store.LoginFailure, store.LoginFailure, error) {
-	f, err := s.st.RecordLoginFailure(ctx, login, now, MaxSignInFailures+reservationLockHeadroom, FailureWindow, LockDuration)
-	if err != nil {
-		return store.LoginFailure{}, store.LoginFailure{}, err
+// failureKey is one counter in login_failure and the failure limit it locks at.
+type failureKey struct {
+	key string
+	max int
+}
+
+// pairLockKey is the lock row of one login from one source.
+func pairLockKey(login string, ip netip.Addr) string {
+	return pairLockPrefix + login + "|" + SourceKey(ip)
+}
+
+// passwordFailureKeys are the counters of a password attempt: the login from this source (locks at
+// MaxSignInFailures), the source (MaxSourceFailures), and the login from everywhere (never locks; it only slows).
+func passwordFailureKeys(login string, ip netip.Addr) (pair, source, wide failureKey) {
+	return failureKey{pairLockKey(login, ip), MaxSignInFailures},
+		failureKey{sourceLockPrefix + SourceKey(ip), MaxSourceFailures},
+		failureKey{login, loginNeverLocks}
+}
+
+// loginSlowdown is the wait before checking the password of a login that has failed n times from all sources.
+func loginSlowdown(n int) time.Duration {
+	if n <= loginSlowdownFree {
+		return 0
 	}
-	fs, err := s.st.RecordLoginFailure(ctx, sourceLockPrefix+SourceKey(ip), now, MaxSourceFailures+reservationLockHeadroom, FailureWindow, LockDuration)
-	if err != nil {
-		if releaseErr := s.releaseLoginFailure(ctx, login, MaxSignInFailures); releaseErr != nil {
-			s.log.Warn("release incomplete password attempt", "code", "password_login_attempt_release_failed", "err", releaseErr)
+	return min(loginSlowdownMax, time.Duration(n-loginSlowdownFree)*loginSlowdownStep)
+}
+
+// reservePasswordAttempt counts the pair and the source (each locks one reservation beyond the last allowed proof)
+// and the login from everywhere (only for the slowdown) before password verification.
+func (s *Service) reservePasswordAttempt(ctx context.Context, login string, ip netip.Addr, now time.Time) (pair, source, wide store.LoginFailure, err error) {
+	keys := [3]failureKey{}
+	keys[0], keys[1], keys[2] = passwordFailureKeys(login, ip)
+	var got [3]store.LoginFailure
+	for i, k := range keys {
+		headroom := reservationLockHeadroom
+		if k.max == loginNeverLocks {
+			headroom = 0
 		}
-		return store.LoginFailure{}, store.LoginFailure{}, err
+		if got[i], err = s.st.RecordLoginFailure(ctx, k.key, now, k.max+headroom, FailureWindow, LockDuration); err != nil {
+			s.releaseFailures(ctx, keys[:i]...)
+			return store.LoginFailure{}, store.LoginFailure{}, store.LoginFailure{}, err
+		}
 	}
-	return f, fs, nil
+	return got[0], got[1], got[2], nil
+}
+
+// codeTry is one attempt with the right password at the authenticator code.
+type codeTry struct {
+	store.LoginFailure
+	counted bool // it takes one of the login's MaxCodeFailures
+	refused bool // the login has used them up: the code does not count, right or wrong
+}
+
+// reserveCode counts the attempt before its code is looked at, so parallel guesses cannot pass the limit. The last one allowed
+// sets the lock in the same write; a good sign-in with it clears the row, lock and all. A wrong password takes the same reads
+// and writes. An attempt during the lock is refused and does not prolong it.
+func (s *Service) reserveCode(ctx context.Context, login string, pwOK bool, now time.Time) (codeTry, error) {
+	prior, err := s.st.LoginFailures(ctx, codeLockPrefix+login, now, FailureWindow)
+	if err != nil {
+		return codeTry{}, err
+	}
+	counted := pwOK && !prior.Locked(now)
+	key := wrongPasswordPrefix + login
+	if counted {
+		key = codeLockPrefix + login
+	}
+	f, err := s.st.RecordLoginFailure(ctx, key, now, MaxCodeFailures, FailureWindow, LockDuration)
+	if err != nil {
+		return codeTry{}, err
+	}
+	if !counted {
+		return codeTry{LoginFailure: prior, refused: pwOK}, nil
+	}
+	return codeTry{LoginFailure: f, counted: true, refused: f.Failures > MaxCodeFailures}, nil
+}
+
+// codeFailed records that the wrong codes of a login are used up, once for each lock. It runs beside the answer, which would
+// otherwise take longer for a right password than for a wrong one.
+func (s *Service) codeFailed(ctx context.Context, login string, cred store.PasswordCred, ip netip.Addr, code codeTry) {
+	if !code.counted || code.Failures != MaxCodeFailures {
+		return
+	}
+	s.runEvent(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLoginFailureTimeout)
+		defer cancel()
+		s.audit(ctx, cred.AdminID, "lockout", "locked", ip, map[string]any{"login": login, "source": "*", "until": code.LockedUntil.Unix()})
+	})
+	s.emit(Event{Kind: EventLockout, AdminID: cred.AdminID, Login: login, Method: "password", IP: ip.String(), Until: code.LockedUntil})
 }
 
 func (s *Service) releasePasswordAttempt(ctx context.Context, login string, ip netip.Addr) {
-	if err := s.releaseLoginFailure(ctx, login, MaxSignInFailures); err != nil {
-		s.log.Warn("release password login attempt", "code", "password_login_attempt_release_failed", "err", err)
-	}
-	if err := s.releaseLoginFailure(ctx, sourceLockPrefix+SourceKey(ip), MaxSourceFailures); err != nil {
-		s.log.Warn("release source login attempt", "code", "source_login_attempt_release_failed", "err", err)
+	pair, source, wide := passwordFailureKeys(login, ip)
+	s.releaseFailures(ctx, pair, source, wide)
+}
+
+// releaseFailures returns one reserved attempt of each counter.
+func (s *Service) releaseFailures(ctx context.Context, keys ...failureKey) {
+	for _, k := range keys {
+		if err := s.releaseLoginFailure(ctx, k.key, k.max); err != nil {
+			s.log.Warn("release password login attempt", "code", "password_login_attempt_release_failed", "err", err)
+		}
 	}
 }
 
@@ -652,7 +758,7 @@ func (s *Service) clearLoginFailures(ctx context.Context, login string) error {
 
 func (s *Service) passwordFailed(ctx context.Context, login string, cred store.PasswordCred, found bool, ip netip.Addr, now time.Time, f, fs store.LoginFailure) error {
 	if f.Failures >= MaxSignInFailures {
-		current, err := s.st.LockLoginFailure(ctx, login, MaxSignInFailures, now, FailureWindow, LockDuration)
+		current, err := s.st.LockLoginFailure(ctx, pairLockKey(login, ip), MaxSignInFailures, now, FailureWindow, LockDuration)
 		if err != nil {
 			s.log.Error("lock failed password sign-in", "code", "password_login_lock_failed", "err", err)
 		} else {
@@ -679,7 +785,7 @@ func (s *Service) passwordFailed(ctx context.Context, login string, cred store.P
 	s.audit(ctx, actor, "login", "fail", ip, map[string]any{"method": "password", "login": nonEmpty(named, "?")})
 	s.emit(Event{Kind: EventSignInFailed, AdminID: cred.AdminID, Login: named, Method: "password", IP: ip.String()})
 	if f.Locked(now) {
-		s.audit(ctx, actor, "lockout", "locked", ip, map[string]any{"login": nonEmpty(named, "?"), "until": f.LockedUntil.Unix()})
+		s.audit(ctx, actor, "lockout", "locked", ip, map[string]any{"login": nonEmpty(named, "?"), "source": SourceKey(ip), "until": f.LockedUntil.Unix()})
 		s.emit(Event{Kind: EventLockout, AdminID: cred.AdminID, Login: named, Method: "password", IP: ip.String(), Until: f.LockedUntil})
 	}
 	return signInFailure(f, now)

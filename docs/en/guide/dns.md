@@ -2,18 +2,18 @@
 title: DNS
 description: What a DNS preset is, how split DNS works, which preset applies to a person, the DNS a person picks for the apps on the link and per server, how each app receives it, and when a change reaches people.
 meta:
-  Where: "Subscriptions, the DNS tab"
+  Where: "DNS, the Presets tab"
   For: "a user or a group"
   Transport: "plain, DoT or DoH"
 ---
 
 - **Inside the tunnel.** The queries travel inside the tunnel, so the person's provider does not see them.
 - **Ready and your own presets.** The panel ships ready presets, one of them the default for everyone, and you can make your own.
-- **For a user or a group.** A preset is given to a user or a group on the **DNS** tab of **Subscriptions**.
+- **For a user or a group.** A preset is made on the **Presets** tab of **DNS** and given to a user or a group.
 
-![The DNS tab of Subscriptions: the presets, then one opened with its servers and what each app gets, then its split rules](../../images/readme/dns-dark-en.webp)
+![The DNS presets: the list, then one opened with its servers and what each app gets, then its split rules](../../images/readme/dns-dark-en.webp)
 
-A DNS preset decides which DNS servers a person's app asks, and how. The queries travel inside the tunnel, so the person's provider does not see them. The panel ships ready presets (one is the default for everyone), and you can make your own and give one to a user or a group. Presets live on the **DNS** tab of **Subscriptions**.
+A DNS preset decides which DNS servers a person's app asks, and how. The queries travel inside the tunnel, so the person's provider does not see them. The panel ships ready presets (one is the default for everyone), and you can make your own and give one to a user or a group. Presets live in the menu section **DNS**, on its **Presets** tab.
 
 This is the DNS of the apps. The node has DNS settings of its own: see "Node DNS is something else" below.
 
@@ -94,14 +94,14 @@ Ask for A records only, for tunnels where IPv6 does not work. Happ ignores this 
 | sing-box JSON | A remote rule set (an `.srs` file from the SagerNet lists), downloaded through the VPN. Its domains get an empty DNS answer and their connections are refused. |
 | Xray JSON | `geosite:category-ads-all` from the `geosite.dat` file the app carries; connections to its domains go nowhere. An app without the file, or without that code in it, cannot start the config at all, even when the preset has no split. For iOS, iPadOS, tvOS and a device that does not report its OS (`X-Device-OS`) the panel leaves the list out, as for Happ below. |
 | Happ | `geosite:category-ads-all` among the blocked sites, from the app's own geo files. Happ applies the routing profile to the whole device, so the block also covers the person's other subscriptions in Happ. iOS lets a VPN extension use about 50 MB (tvOS the same) and the list does not fit, so the panel leaves it out of the profile for iOS, iPadOS and tvOS, and for a device that does not report its OS (`X-Device-OS`); Android, Windows, macOS and Linux get it. The small blocks of the preset (the messenger Max) stay. |
-| AmneziaVPN and AmneziaWG keys | Nothing: a key holds only the addresses of the resolvers. |
-| Other base64 apps (v2rayNG, Hiddify, Streisand, Shadowrocket) | Nothing: they get no rules from the panel. |
+| AmneziaVPN and AmneziaWG keys | Nothing: a key holds only the addresses of the resolvers. Exception: with blocking turned on in the **Mistgate resolver** preset the node blocks ads (see "Mistgate resolver"). |
+| Other base64 apps (v2rayNG, Streisand, Shadowrocket) | Nothing: they get no rules from the panel. |
 
 The list is not the same everywhere. Mihomo and sing-box get about 900 domains. Xray and Happ use what their geo files hold: Happ's default files (Loyalsoldier) add a large block list of about 195 000 domains, so more is blocked there, and more by mistake.
 
-**What can break.** Some domains on the list do more than show ads: `googleadservices.com` (the ad links in Google search do not open), `doubleclick.net`, `google-analytics.com`, `app-measurement.com`, `adjust.com` (marketplace promo links that go through adjust do not open). There is no list of exceptions yet.
+**What can break.** Some domains on the list do more than show ads: `googleadservices.com` (the ad links in Google search do not open), `doubleclick.net`, `google-analytics.com`, `app-measurement.com`, `adjust.com` (marketplace promo links that go through adjust do not open). The list in the apps has no exceptions yet; the blocking on the node has them: [the Ad blocking tab](#the-ad-blocking-tab).
 
-**Turning it off for one person.** Give them a preset without the flag on the user card (**Access** → **DNS**): their own preset goes before the group's and the default. If people pick their DNS on the page, their own pick comes first: they pick another preset there, or you take this one out of the list. To turn it off for everyone, switch the flag off in the preset.
+**Turning it off for one person.** Give them a preset without the flag on the user card (**Access and limits** → **DNS**): their own preset goes before the group's and the default. If people pick their DNS on the page, their own pick comes first: they pick another preset there, or you take this one out of the list. To turn it off for everyone, switch the flag off in the preset.
 
 ### The Max messenger
 
@@ -116,7 +116,7 @@ The option is on in the three built-in Russian presets, **Russia: .ru direct**, 
 | Xray JSON | `domain:max.ru` and `domain:oneme.ru` go nowhere. |
 | Happ | The same domains among the blocked sites. Happ applies the profile to the whole device, so the block also holds for the person's other subscriptions in Happ. |
 | AmneziaVPN and AmneziaWG keys | **Not applied**: a key holds only DNS addresses, Max works there. |
-| Other base64 apps (v2rayNG, Hiddify, Streisand, Shadowrocket) | **Not applied**: they get no rules from the panel. |
+| Other base64 apps (v2rayNG, Streisand, Shadowrocket) | **Not applied**: they get no rules from the panel. |
 
 **What the block does not cover.** According to public analyses (Habr, ntc.party), Max also learns the device's public address through third-party services (`api.ipify.org`, `ifconfig.me`, `checkip.amazonaws.com`, Yandex, `ip.mail.ru`), and takes the VPN flag from Android itself. The panel does not block those addresses: other programs need them. The block stops Max from sending what it collected, but if the app moves to other domains or hard-coded addresses, the list will have to be extended. The sources are public and disputed by the company itself, so they cannot be fully verified.
 
@@ -155,6 +155,7 @@ Built-in presets exist on every install. They can be edited, not deleted.
 | Belarus | **Belarus: .by direct** | The same for `.by` and `.бел`. |
 | Uzbekistan | **Uzbekistan: .uz direct** | The same for `.uz`. |
 | Russia | **Russia: Russian sites direct (community list)** | The same suffixes and Yandex DNS as **Russia: .ru direct**, plus the `ru` country list: the known Russian services of a community list (not every site) open directly, bypassing the VPN, and the app downloads and refreshes the list itself. Everything else goes through the VPN to Cloudflare and Google. Not the default; **Russia: .ru direct** is left as it was. Xray and Happ need the code `category-ru` in the app's `geosite.dat`: an app without it cannot start the config. AmneziaWG keys and the plain link list carry no rules. Max is blocked, as in **Russia: .ru direct**. |
+| On the node | **Mistgate resolver** | The node finds the addresses of sites itself, Quad9 and Cloudflare stay as a backup. Nobody is moved to it; the resolver has to be switched on at a node first (see "Mistgate resolver"). |
 | Regular | **Cloudflare + Google** | Cloudflare and Google for everything. |
 | No ads | **AdGuard: no ads** | Blocks ads and trackers. |
 | No ads | **No ads on the device** | The apps block ads and trackers themselves by the `category-ads-all` list (see "Ads and trackers"); Cloudflare and Google for DNS. Nobody is moved to it: give it to a person or a group, or make it the default. |
@@ -167,15 +168,114 @@ The five country presets are not tested from inside the countries: the panel che
 
 **How to choose?** on the tab gives the short answer: people in Russia: **Russia: .ru direct**; people abroad: **Russia: all through VPN**; no ads: **AdGuard: no ads**. People inside China: **China: Chinese sites direct**. People in another country: the preset of their country (Iran, Turkey, Kazakhstan, Belarus, Uzbekistan). People inside Russia who want the list of known services instead of the suffixes alone: **Russia: Russian sites direct (community list)**. No ads in the apps themselves, whatever the DNS servers: **No ads on the device**. **AdGuard: no ads** filters at the DNS server, so it works in AmneziaWG keys too; **No ads on the device** works with any servers and next to a split, but only in Mihomo, sing-box, Xray JSON and Happ.
 
+## Mistgate resolver
+
+With this preset an app learns the addresses of sites not from Cloudflare or Google but from the node the traffic goes through. The node finds the address itself, starting from the DNS root servers. When that fails, it asks Quad9, then Cloudflare, then the DNS configured on the server itself. If **DNS resolvers for this node** are set on the node, it asks only those.
+
+Nobody has the preset until you give it out, and the resolver is off on every node by default.
+
+The resolver is only in the trial v0.2.4-dev.3; the stable v0.2.3 does not have it. It is still being tried on one live node. Try it yourself, but do not give it to people yet. Leave for later the steps below that give the preset to other people.
+
+### How to start
+
+1. On the **Resolver** tab switch it on at one node abroad and watch it for a day or two. This does not change the DNS in the apps.
+2. Give the **Mistgate resolver** preset to yourself or to a small group: **Access and limits** → **DNS** on the user card, or **More** → **DNS** in the group form.
+3. Update the subscription in the app. If it has several nodes, update it once more a minute later: the first time the panel only asks the other nodes to get ready.
+4. Get the AmneziaWG key and the TrustTunnel link again, as described below.
+5. If everything opens, switch the resolver on at the other nodes and give the preset to the other people.
+
+Switch the resolver on at a node in Russia after the first good check abroad. Normally the node finds the addresses itself, and then intercepted queries to well-known DNS servers do not affect it. It checks a suspicious answer with Quad9 and Cloudflare over encrypted DNS. Leave **DNS resolvers for this node** at the server's own resolver: with its own list the node asks only that. The resolver cannot recognise a forgery that looks exactly like a real answer. It does not open sites blocked by name or IP.
+
+In the app and in the `.conf` file the node's address looks like `192.0.2.53`, and with ad blocking like `192.0.2.54`. It is the same on all nodes and answers only inside the VPN.
+
+### Who gets the node's address, and when
+
+The panel puts the address in itself. Until the condition in the table is met, the person stays on the fallback servers, that is, the servers of the preset: Quad9 and Cloudflare. Sites open as with an ordinary preset.
+
+| App | When it gets the node's address | When it asks the fallback servers |
+|:--|:--|:--|
+| Happ, INCY | All nodes of the subscription are ready and the resolver is on at one of them at least. | Only for sites that bypass the VPN. |
+| Xray JSON | The same. | When the node did not answer or the name does not exist. |
+| sing-box JSON | The same. The `direct` item disappears from the choice of server: the traffic of those who had it chosen goes through the VPN. | Only to find the addresses of the nodes themselves. |
+| The Mistgate app | The same, but for AmneziaWG servers it looks at each node separately. | It does not ask them. |
+| AmneziaVPN and AmneziaWG keys, the TrustTunnel link | Their own node is ready and the resolver is on there. | It does not ask them: the key holds only the node's address. |
+| Apps on the mihomo core | Only for AmneziaWG servers, each node separately. | Always, for every VPN server other than AmneziaWG. |
+| Other apps that get the list of links (v2rayNG by default, Streisand, Shadowrocket) | Never: they get no DNS from the panel. | |
+
+**Ready** means that the agent is new and the node said it answers at the resolver's address. A short loss of connection or a failed check does not undo it. If a server works through a relay, the exit node has to be ready.
+
+The resolver does not have to be on at every node. If it is on at one node of the subscription at least, the panel sets up the others itself: they accept requests at the same address and pass them to other servers. A node with an old agent cannot do that: until you update it, the whole subscription stays on the fallback servers.
+
+Home devices behind a Keenetic router are answered by the router itself. If a group has its own routing profile for Happ and INCY, and that profile sends the node's address past the VPN or blocks it, the fallback servers stay.
+
+### AmneziaWG and TrustTunnel keys
+
+The DNS is written into the key, so after a change of preset the key has to be fetched again.
+
+- **AmneziaWG.** The panel marks such keys "new key needed" itself.
+- **TrustTunnel.** There is no mark. Reload the person's page or open their card again, take the TrustTunnel link there and add it to the app. If the resolver was switched on at the node only just now, wait a minute first: until then the link may hold the fallback servers, and the screen does not show that.
+
+If the resolver was switched on at a node only after the person got the key, the key of that node has to be fetched once more.
+
+You can switch the resolver off at any time, and no key has to be changed: the node goes on answering at the same address and passes the requests to other servers. It does not block ads then.
+
+### If you enter the DNS by hand
+
+The panel usually fills in the address. You need it by hand if a key was issued without the **Mistgate resolver** preset or the app takes DNS from its own settings. Both addresses, each with a copy button, are on the **Resolver** tab, in the card **Addresses for manual setup**: `192.0.2.53` and, with ad blocking, `192.0.2.54`. The card also says which nodes are answering now. A panel on Cloudflare shows only the first address: it does not block ads on the nodes.
+
+1. **Enter the address without `https://`.** This is ordinary DNS on port 53, `https://192.0.2.53` will not work.
+2. **If the app asks for two addresses, enter the same one twice.** The panel does the same in the keys. With another server as the second one, some of the requests go past the resolver.
+3. **The addresses are the same on all nodes, but they answer only inside the VPN and only where the resolver is on.** On a node without it sites may not open. If so, go back to the previous DNS.
+
+### Ad blocking
+
+It is off in this preset. Turn on **Block ads and trackers in the apps** in it, and besides the apps the nodes with the resolver on start to block ads, by their own lists, for AmneziaWG and TrustTunnel keys as well. The keys have to be fetched again after that.
+
+The lists and your own rules: [the Ad blocking tab](#the-ad-blocking-tab). The **Never block** field works in full in AmneziaWG and TrustTunnel keys. Happ, INCY, Xray JSON, Mihomo and the Mistgate app also keep an ad list of their own, and this field does not override it. In sing-box that list goes away when all nodes of the subscription block ads and the preset has no direct split.
+
+In the Cloudflare edition of the panel the nodes do not block ads, and there is no TrustTunnel. The rest works the same.
+
+### When the node does not answer
+
+An app that already has the node's address does not move to the fallback servers by itself, except Xray JSON. Sites may not open for these people.
+
+1. Open the node's doctor: it shows the reason and offers **Restart the resolver**. The VPN keeps running.
+2. If that does not help, give the people another preset and ask them to update the subscription by hand; otherwise it updates by itself, within 12 hours by default. The keys have to be fetched again.
+
 *In the panel*
 
-## The DNS tab
+## The Presets tab
 
 - **Default for everyone**: the preset of everyone who has no preset of their own, on the user or on the group.
-- **Presets**: one card per preset, with its badges (**built-in**, **default**, **direct** when its split goes direct, **no ads** when the apps block ads) and the number of people it applies to. The chips **All**, **Russia**, **China**, **Regular**, **No ads**, **For kids**, **Security** and **Own** filter the cards.
+- **Presets**: one card per preset, with its badges (**built-in**, **default**, **direct** when its split goes direct, **no ads** when the apps block ads) and the number of people it applies to. The chips **All**, **Russia**, **China**, **Regular**, **No ads**, **For kids**, **Security**, **Own** and **On the node** filter the cards.
 - **New preset** opens the editor; a card opens its preset.
+- **Mistgate resolver**: a built-in preset where the node itself answers and the servers of the preset are the fallback (see "Mistgate resolver" above). The card under the default preset shows which nodes are ready. Before it becomes the preset for everyone the panel opens a window: on which nodes the resolver is off, does not answer or has an outdated agent, and that AmneziaWG keys and TrustTunnel links have to be fetched again. If you turn the resolver on at a node after that, its keys have to be fetched once more. You can assign the preset before all nodes are ready: a link subscription with a node that is not ready stays on the fallback servers meanwhile.
 
 In the editor, **Use as the default** → **Make default** makes the preset the default. **Danger zone** → **Delete preset** removes it: the people who used it switch to the default preset with their next subscription update. The default preset and the built-ins cannot be deleted. Leaving with unsaved changes asks first.
+
+## The Resolver tab
+
+A node can find the addresses of sites itself. The tab shows how that works on each node.
+
+- **State**: answers, on the fallback path, does not answer, trouble in AmneziaWG, no data, the agent is outdated, or off. Beside it are the shares of answers from the cache and of blocked queries in 24 hours. No log of queries is kept, there are only counters.
+- **A switch** for each node; only the owner changes it. The card on the node's **Exit** tab does the same. Before the resolver is switched on at a node in Russia the panel reminds you to check **DNS resolvers for this node**. When the country of a node with the resolver on is changed to Russia, the panel reminds you to check that the node answers by itself.
+- **Names sent by apps.** Some apps give the node the name of a site rather than its address. When the resolver is on, it looks such names up for everybody on the node, with the preset or without it, on the direct exit and through WARP. If it fails, ordinary DNS looks the name up, as before.
+- **Addresses for manual setup**: the two addresses of the resolver, each with a copy button, and the nodes that are answering now. The card is not there while the resolver is off on all nodes. How to enter them: "If you enter the DNS by hand" above.
+- **Who gets the resolver's address**: only people on a preset that gives it out. A link subscription gets it when all its nodes are ready and the resolver is on at one of them at least. An AmneziaWG or TrustTunnel key needs only its own node. Mihomo stays on the fallback servers, except for its AmneziaWG servers. App by app: "Mistgate resolver" above.
+- **A node that is off** still forwards requests to other servers if a subscription may have received its address. It does not block ads then.
+
+If the agent of a node is old, update the node first.
+
+## The Ad blocking tab
+
+A node with its own resolver can leave the names of ads and trackers without an answer. People on a preset that gives out the resolver of the node get the blocking when **Block ads and trackers in the apps** is on in it, and so do those who typed the address with ad blocking by hand. When the panel has no such preset, the tab says so, and the lists and rules work only for the address typed by hand.
+
+- **Lists**: HaGeZi Multi NORMAL and the AdGuard DNS filter. They are always on. Each shows how many names it has and when it was updated. When a list did not download, the reason and the time of the next try are beside it, and the owner can press **Try again**. The last copy, if there is one, keeps working.
+- **Your own rules**: **Block** adds names to the lists, **Never block** is stronger than both. One name per line, up to 1000 in a field, and subdomains are covered too. Only the owner changes them; every admin can read them. When somebody else changed them meanwhile, nothing is saved over their work: the panel offers to load the new rules and keeps your edits.
+- The names of the panel, the subscriptions and the nodes are never blocked, so a rule on a domain above one of them does nothing.
+- **Domain check** says whether a name is blocked and which rule decided it: one of a list or your own. Every admin can use it, and the name is not logged. A node also blocks a name by the target of its CNAME, which the check does not see.
+
+The Cloudflare edition does not have this blocking: only a panel on its own server hands the lists out to nodes. The preset option **Block ads and trackers in the apps** works there too.
 
 *Priority*
 
@@ -183,9 +283,9 @@ In the editor, **Use as the default** → **Make default** makes the preset the 
 
 The first that is set wins:
 
-1. the user's own preset (user card → **Access** → **DNS**, or **More** → **DNS** when creating a user);
+1. the user's own preset (user card → **Access and limits** → **DNS**, or **More** → **DNS** when creating a user);
 2. the group's preset (group form → **More** → **DNS**);
-3. the default for everyone (the **DNS** tab);
+3. the default for everyone (**DNS** → **Presets**);
 4. the built-in default, **Russia: .ru direct**.
 
 The user card says which preset applies and where it comes from: "set on the user", "from the group" or "the default preset". In the selects, the empty choice names what it inherits: "Default — Russia: .ru direct", "Like the group — AdGuard: no ads".
@@ -250,9 +350,9 @@ The first that applies wins:
 | Hysteria2 in Mihomo | No | One resolver for the whole subscription: the DNS of the apps on the link (see above). A choice per server does not reach it. |
 | Happ | No | The same: one resolver for the whole subscription. |
 | Xray JSON and sing-box JSON | No | The same: the DNS of the apps on the link, one for all servers. |
-| Other base64 apps (v2rayNG, Hiddify, Streisand, Shadowrocket) | No | They get no DNS from the panel at all. |
+| Other base64 apps (v2rayNG, Streisand, Shadowrocket) | No | They get no DNS from the panel at all. |
 
-The node's block says so: "Happ, the Mihomo apps, Xray JSON and sing-box have one DNS for all nodes: offer it in Subscriptions → User page. Per node it works only for AmneziaWG keys."
+The node's block says so: "What this node offers a person. Per node, DNS works for AmneziaWG and TrustTunnel keys; the apps on the link have one for all nodes."
 
 ### What the person does and what you see
 
@@ -265,7 +365,7 @@ The node's block says so: "Happ, the Mihomo apps, Xray JSON and sing-box have on
 
 ## How each app receives DNS
 
-This table is about the preset that applies to the person: for the apps on the link, the DNS of the apps on the link. A per-server choice reaches only some formats: see "DNS per server".
+This table is about the preset that applies to the person: for the apps on the link, the DNS of the apps on the link. A per-server choice reaches only some formats: see "DNS per server". The **Mistgate resolver** preset arrives differently: see "Mistgate resolver".
 
 | App | How the preset arrives | What it can carry |
 |:--|:--|:--|
@@ -284,9 +384,9 @@ Routing by country or by suffix never reaches an AmneziaVPN key: a key holds add
 ## When a change reaches people
 
 - **Apps on the link** (Happ, apps on the mihomo core, Xray JSON and sing-box apps) get it with their next subscription update: within the refresh interval, 12 hours by default. A person can refresh the subscription by hand.
-- **AmneziaVPN** only in new keys: the DNS is written into the key, so a person gets the new servers when they import their key again (or a new one).
+- **AmneziaVPN and WireGuard** only in new keys: the DNS is written into the key, so a person gets the new servers when they download their key again and import it (or a new one). A WireGuard file comes from you.
 
-Every DNS select (the default, a group's, a user's) says the same under it: "When it arrives: the apps on the link (Happ) with the next subscription update; AmneziaVPN only in new keys." The brackets name the link apps of the **User page** tab.
+Every DNS select (the default, a group's, a user's) says the same under it: "When it arrives: the apps on the link (Happ) with the next subscription update; AmneziaVPN and WireGuard only in new keys." The brackets name the link apps of the **User page** tab.
 
 *Not the same thing*
 
@@ -294,7 +394,7 @@ Every DNS select (the default, a group's, a user's) says the same under it: "Whe
 
 Two things on the node side also involve DNS, and neither is a preset (the **DNS choice on the user page** block of a node only chooses which presets people may pick: see "DNS per server"):
 
-- **DNS resolvers for this node** on the node's **Exit** tab: the addresses the node and its VPN engines resolve names with, the names in its users' traffic included. The default, **Server's own resolver**, is an empty list: the node uses whatever the server uses (some hosters allow only their own resolvers). **Yandex DNS** (`77.88.8.8`, `77.88.8.1`), **Cloudflare + Google** (`1.1.1.1`, `8.8.8.8`) and **Custom DNS** (IP addresses of your own, up to 8) are choices you make; pick Yandex DNS for a node in Russia, so Russian services such as gosuslugi.ru resolve reliably. For a node in China, use **Custom DNS** with AliDNS and DNSPod (`223.5.5.5`, `119.29.29.29`). See [Nodes](nodes.md) and [Hysteria2](hysteria2.md).
+- **DNS resolvers for this node** on the node's **Exit** tab: the addresses the node and its VPN engines resolve names with, the names in its users' traffic included. The default, **Server's own resolver**, is an empty list: the node uses whatever the server uses (some hosters allow only their own resolvers). **Yandex DNS** (`77.88.8.8`, `77.88.8.1`), **Cloudflare + Google** (`1.1.1.1`, `8.8.8.8`) and **Custom DNS** (IP addresses of your own, up to 8) are choices you make; pick Yandex DNS for a node in Russia, so Russian services such as gosuslugi.ru resolve reliably. If the Mistgate resolver is on at the node, leave **Server's own resolver**. For a node in China, use **Custom DNS** with AliDNS and DNSPod (`223.5.5.5`, `119.29.29.29`). See [Nodes](nodes.md) and [Hysteria2](hysteria2.md).
 - **The server's system resolver** is the host DNS used by apt and certificate renewal. Doctor checks it and can offer to set it to the node's resolvers or, when the node has none, to Yandex DNS in Russia, AliDNS and DNSPod in China, and Cloudflare + Google elsewhere. See [Health](../operations/health.md).
 
 A preset, on the other hand, goes to the apps in the subscription and is the same on every node the person can use, unless the person chose a DNS for the keys of a server (see "DNS per server"): switching servers does not change it. For example, **Russia: .ru direct** sends Russian domains to Yandex DNS directly and everything else to Cloudflare and Google through the VPN, whichever node the person is on.

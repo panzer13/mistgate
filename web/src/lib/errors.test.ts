@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { Code, ConnectError } from "@connectrpc/connect";
-import { describe, expect, it } from "vitest";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
+import { describe, expect, it, vi } from "vitest";
+import { UserService } from "@/gen/mistgate/admin/v1/user_pb";
 import { dictionaries as dict, fill, langs, type Lang, type T } from "@/i18n";
 import { en } from "@/i18n/en";
 import { ru } from "@/i18n/ru";
-import { errorCodes, errorText, errorVars } from "./errors";
+import { errorCodes, errorText, errorVars, noAnswer } from "./errors";
 
 const tOf = (lang: Lang) => Object.assign((key: keyof typeof en, vars?: Record<string, string | number>) => fill(dict[lang][key], vars), { n: () => "" }) as unknown as T;
 const say = (msg: string, code: Code, lang: Lang = "en") => errorText(new ConnectError(msg, code), tOf(lang));
@@ -25,6 +27,21 @@ describe("the panel's refusal codes", () => {
     }
     expect(say("reality_target_unsupported: target=shop.example.com%3A443&node=de1", Code.InvalidArgument, "ru")).toContain("сначала сбрось цель на de1");
     expect(say("reality_target_own: target=nl1.example.com%3A443&node=de1", Code.InvalidArgument, "ru")).toContain("«nl1.example.com:443»");
+  });
+
+  it("say what would stop a subscription mirror, in words and never as the server's reason code", () => {
+    for (const lang of langs) {
+      for (const reason of ["names_invalid", "reality_foreign_target", "hysteria2_site_443", "port_443_unshareable", "name_taken"] as const) {
+        const text = say(`sub_mirror_inbound_unfit: node=de1&reason=${reason}`, Code.FailedPrecondition, lang);
+        expect(text, `${lang} ${reason}`).toContain("de1");
+        expect(text, `${lang} ${reason}`).toContain(dict[lang][`subhost.unfit.${reason}`]);
+      }
+      expect(say("sub_mirror_relay_conflict: node=de1", Code.FailedPrecondition, lang), lang).toContain("de1");
+    }
+    expect(say("sub_mirror_inbound_unfit: node=de1&reason=reality_foreign_target", Code.FailedPrecondition, "ru")).toBe(
+      "На de1 работает зеркало подписок, и это изменение его остановит: профиль REALITY на её порту 443 заимствует чужой сайт. Выбери другой порт или сначала выключи зеркало.",
+    );
+    expect(say("sub_mirror_name_taken", Code.AlreadyExists)).toBe("This name is already taken");
   });
 
   it("read as our sentence, with the values the server put after the code", () => {
@@ -130,6 +147,42 @@ describe("the panel's refusal codes", () => {
     expect(say("unknown denial", Code.PermissionDenied, "ru")).toBe(ru["err.permissionDenied"]);
   });
 
+  it("take a fetch that failed for no answer, and a listed code for an answer whatever its status", () => {
+    expect(errorText(ConnectError.from(new TypeError("Failed to fetch")), tOf("en"))).toBe(en["err.network"]);
+    expect(errorText(ConnectError.from(new Error("boom")), tOf("en"))).toBe(en["err.generic"]);
+    expect(errorText(new TypeError("x is not a function"), tOf("en"))).toBe(en["err.generic"]); // a fault of the page itself
+    expect([Code.Unavailable, Code.DeadlineExceeded, Code.Internal, Code.PermissionDenied].map((c) => noAnswer(new ConnectError("x", c)))).toEqual([true, true, false, false]);
+    expect(noAnswer(new ConnectError("sub_address_missing", Code.Unavailable))).toBe(false);
+  });
+
+  // through the transport the admin uses: only a request that got no answer is one
+  it("tell a lost connection from an error of the panel and from a slow answer", async () => {
+    let answer: () => Promise<Response>;
+    const client = createClient(UserService, createConnectTransport({ baseUrl: "https://panel.example.com", fetch: () => answer() }));
+    const text = async () => errorText(await client.getSubscriptionLink({ userId: "usr_1" }).then(() => null, (e: unknown) => e), tOf("en"));
+    const refuse = (status: number, code: string, message: string) => async () => new Response(JSON.stringify({ code, message }), { status, headers: { "content-type": "application/json" } });
+
+    answer = async () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await text()).toBe(en["err.network"]);
+    answer = refuse(500, "internal", "rotate token");
+    expect(await text()).toBe(en["err.generic"]);
+    answer = refuse(500, "unknown", "boom");
+    expect(await text()).toBe(en["err.generic"]);
+    answer = refuse(400, "failed_precondition", "page_password_removed");
+    expect(await text()).toBe(en["err.page_password_removed"]);
+
+    vi.useFakeTimers();
+    try {
+      const ok = async () => new Response(JSON.stringify({ url: "https://sub.example.com/s/x" }), { status: 200, headers: { "content-type": "application/json" } });
+      answer = () => new Promise((r) => setTimeout(() => void ok().then(r), 600_000));
+      const slow = client.getSubscriptionLink({ userId: "usr_1" });
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect((await slow).url).toBe("https://sub.example.com/s/x");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("leave a code they do not know as the server wrote it, as before", () => {
     expect(say("brand_new_code: x=1", Code.FailedPrecondition)).toBe("brand_new_code: x=1");
     expect(say("a rollout is already active", Code.FailedPrecondition)).toBe("a rollout is already active");
@@ -139,7 +192,7 @@ describe("the panel's refusal codes", () => {
   });
 
   it("cover every code the server writes (read from the Go source, so a new one cannot ship as a bare code)", () => {
-    const files = ["access/user_rpc.go", "access/group_rpc.go", "access/profile_rpc.go", "fleet/admin_node.go", "dns/dns.go"].map((f) => `${process.cwd()}/../internal/panel/${f}`); // vitest runs in web/
+    const files = ["access/user_rpc.go", "access/group_rpc.go", "access/profile_rpc.go", "access/host_guard.go", "fleet/admin_node.go", "dns/dns.go"].map((f) => `${process.cwd()}/../internal/panel/${f}`); // vitest runs in web/
     if (!files.every(existsSync)) return; // the web tree built on its own: nothing to compare with
     const go = files.map((f) => readFileSync(f, "utf8")).join("\n");
     const codes = new Set([...go.matchAll(/coded\(connect\.Code\w+, "([a-z_]+)"|errors\.New\("([a-z]+(?:_[a-z]+)+)"\)/g)].map((m) => m[1] ?? m[2]!));
@@ -155,5 +208,12 @@ describe("the panel's refusal codes", () => {
     expect(reasons.length).toBeGreaterThan(6);
     expect(panel.length).toBeGreaterThan(2);
     for (const c of [...reasons, ...panel]) expect(errorCodes, `no sentence for the server's code ${c}`).toContain(c);
+  });
+});
+
+describe("a session that has ended", () => {
+  it("is named, not 'something went wrong'", () => {
+    expect(say("not signed in", Code.Unauthenticated)).toBe(en["sess.ended"]);
+    expect(say("step-up failed", Code.Unauthenticated)).toBe(en["err.generic"]);
   });
 });

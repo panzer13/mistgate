@@ -6,10 +6,11 @@ import { dns, subscriptions } from "@/lib/api";
 import { setDnsDemo, type DnsDemo } from "./subscriptions/demo-dns";
 import type { DnsData, Preset } from "./subscriptions/model";
 import { dnsPresetsQuery } from "./subscriptions/queries";
+import { readiness } from "./dev-kit-resolver-data";
 import { boardPresets, cat, clientSupport, ids, longPresets, manyPresets, own, ownDefault, providers, rule } from "./dev-kit-subs-dns-data";
 import type { SceneDef, World } from "./dev-kit-subs-page";
 
-// Development only. The scenes of the tab "DNS" (screens/subscriptions/dns.tsx, dns-editor.tsx): every state of the board's switch "DNS"
+// Development only. The scenes of the tab "Presets" of /dns (screens/subscriptions/dns.tsx, dns-editor.tsx): every state of the board's switch "DNS"
 // (the list, a new preset, Cloudflare open), then what the product has beyond the board (a chip chosen, the default just changed with its
 // note and Undo, the people each preset has, the built-in "No ads on the device", an own preset with its delete, the questions before a
 // delete and before leaving, what is changed and not saved, a save on its way and refused, the bad address and the missing name, the
@@ -26,7 +27,7 @@ function panel(w: World, presets: Preset[]) {
   let list = presets.map((p) => ({ ...p }));
   let def = list.find((p) => p.isDefault)?.id ?? "";
   let n = 0;
-  const view = (): DnsData => ({ presets: list.map((p) => ({ ...p, isDefault: p.id === def })), providers, clientSupport });
+  const view = (): DnsData => ({ presets: list.map((p) => ({ ...p, isDefault: p.id === def })), providers, clientSupport, resolverReadiness: readiness as DnsData["resolverReadiness"] });
   const server = (s: Preset["servers"][number]) => ({ kind: s.kind, address: s.address, providerVariant: s.providerVariant ?? "" });
   type Req = { id?: string; name: string; description: string; servers: Preset["servers"]; split: Preset["split"]; ipv4Only: boolean; splitDirect: boolean; blockAds?: boolean; blockMax?: boolean; torrentDirect?: boolean; preferredTransport: DnsTransport };
   w.patch(dns, {
@@ -60,10 +61,10 @@ const app = (name: string, platform: Platform) => ({ platform, kind: App.HAPP, n
 type Make = { demo?: DnsDemo; list?: Preset[]; tune?: (w: World) => void; w?: number; h?: number; params?: string };
 
 /** A scene of the tab: the presets the panel keeps, what the tab starts with, what the scene changes in the world. */
-function scene(state: string, title: string, o: Make = {}): SceneDef {
+export function scene(state: string, title: string, o: Make = {}): SceneDef {
   return {
     state,
-    tab: "dns",
+    tab: "presets",
     title,
     h: 1000,
     ...(o.w && { w: o.w }),
@@ -89,7 +90,7 @@ const stuck = (kind: "load" | "error") => (w: World) => {
 };
 
 /** The same scene on the phone, in the light theme and in Persian (right to left). */
-const looks = (s: SceneDef): SceneDef[] => [
+export const looks = (s: SceneDef): SceneDef[] => [
   { ...s, state: `${s.state}-light`, title: `${s.title}, light`, params: "&theme=light" },
   { ...s, state: `${s.state}-phone`, title: `${s.title}, phone 400`, w: 400, h: s.h && s.h > 1000 ? 2600 : 1700 },
   { ...s, state: `${s.state}-fa`, title: `${s.title}, Persian`, params: "&lang=fa" },

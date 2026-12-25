@@ -11,6 +11,7 @@ import { cx } from "@/lib/cx";
 import { agentLinked } from "@/lib/node-status";
 import type { Plain } from "@/lib/plain";
 import { portNotes, withNotes } from "@/lib/port-check";
+import { runsAwg, shownAs } from "@/lib/series";
 import { useTx } from "@/screens/users/t";
 import { G } from "@/screens/users/user-bits";
 import { refusalOf } from "@/screens/profiles/deploy";
@@ -57,11 +58,11 @@ export function AddProfilesList({ data, available, onClose, onForm }: { data: Pl
       staleTime: 5000,
     })),
   });
-  const nodeIn = (p: ProfileSummary): NodeIn => ({ id: node.id, name: node.name, address: node.address, linked: agentLinked(node.status), entry: false, firstAwg: p.protocol === "awg" && !(node.protocols ?? []).includes("awg"), awgMode: node.awgBackend });
+  const nodeIn = (p: ProfileSummary): NodeIn => ({ id: node.id, name: node.name, address: node.address, linked: agentLinked(node.status), entry: false, firstAwg: p.protocol === "awg" && !runsAwg(node.protocols ?? []), awgMode: node.awgBackend });
   const view = available.map((p, i) => {
     const asked: Asked = asks[i]?.data ?? { state: "pending" };
     const ni = nodeIn(p);
-    const r = rowOf(asked, ni, { t, protocol: p.protocol, fix: {} });
+    const r = rowOf(asked, ni, { t, protocol: p.protocol, fix: {}, wg: shownAs(p) === "wg" });
     const pending = asked.state === "pending";
     const shape = shapeOfProfile(r, ni);
     const can = !pending && !r.need && !needsForm(r);
@@ -88,7 +89,7 @@ export function AddProfilesList({ data, available, onClose, onForm }: { data: Pl
         if (added.inbound) markFresh("inbound", added.inbound.id);
         notes.push(...portNotes(t, added.warnings));
       } catch (e) {
-        bad[v.p.id] = refusalOf(e, t, node, v.p.protocol).text;
+        bad[v.p.id] = refusalOf(e, t, node, shownAs(v.p)).text;
       }
     }
     setBusy(false);
@@ -140,7 +141,7 @@ export function AddProfilesList({ data, available, onClose, onForm }: { data: Pl
                           <G d={TICK} size={14} stroke={2.5} />
                         </i>
                       </span>
-                      <Mark k={kindOf(p.protocol)} />
+                      <Mark k={kindOf(shownAs(p))} />
                       <b title={profileLine(t, p)}>{p.name}</b>
                       <span className="pt-ct" />
                       {v.pending ? <em>{t("ps.pt.check")}</em> : <span className="mono nd-pap">{v.port}</span>}

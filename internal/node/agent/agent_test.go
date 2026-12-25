@@ -717,6 +717,8 @@ func TestApplyReportsUnsavedStateAndPersistsRetry(t *testing.T) {
 	if got := logCount("could not persist the applied state"); got != 1 {
 		t.Fatalf("persistence failure logs after retry = %d, want one", got)
 	}
+	// written after the mark is taken off, outside the lock
+	eventually(t, func() bool { return logCount("applied state persisted") > 0 }, "the recovery is logged")
 	if got := logCount("applied state persisted"); got != 1 {
 		t.Fatalf("persistence recovery logs = %d, want one", got)
 	}
@@ -1034,4 +1036,15 @@ func TestOffsetFollowsAWallClockJump(t *testing.T) {
 	if off := h.a.offset.Load(); off < 118 || off > 122 {
 		t.Errorf("the offset of the Hello itself = %d, it is what the agent's clock is corrected by", off)
 	}
+}
+
+func TestHelloReportsResolverVersion(t *testing.T) {
+	h := newHarness(t, harnessOpts{noStart: true, cfg: func(c *Config) { c.ResolverVersion = "v0.1.2" }})
+	hello := h.a.hello(context.Background()).GetHello()
+	for _, e := range hello.Engines {
+		if e.Protocol == "resolver" && e.Version == "mistgate-dns v0.1.2" {
+			return
+		}
+	}
+	t.Fatalf("resolver missing from engines: %v", hello.Engines)
 }

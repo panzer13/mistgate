@@ -11,6 +11,8 @@ import (
 
 	mgdns "masterdnsvpn-go"
 
+	"github.com/mistgate/mistgate/internal/dnsdefaults"
+	"github.com/mistgate/mistgate/internal/node/egress"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/ratelimit"
 	"github.com/mistgate/mistgate/internal/plugin"
@@ -154,7 +156,7 @@ func (in *inbound) dial(_ context.Context, kid, network, address string) (net.Co
 	if network != "tcp" {
 		return nil, errNotTCP
 	}
-	conn, err := in.out.TCP(address)
+	conn, err := engine.ForUser(in.out, cs.userID()).TCP(address)
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +203,9 @@ func (c *meteredConn) Close() error {
 
 const dnsTimeout = 3 * time.Second
 
-// resolve answers a DNS query that a session tunneled with the node's resolvers (Env.DNS), through the inbound's egress, so
-// that a warp inbound resolves through warp too. The query and the answer count as the device's traffic.
+// resolve answers a DNS query that a session tunneled: from the node's own resolver while it is on, else, or when that fails,
+// with the node's resolvers (Env.DNS) through the inbound's egress, so that a warp inbound resolves through warp too. The
+// query and the answer count as the device's traffic.
 func (in *inbound) resolve(ctx context.Context, kid string, query []byte) ([]byte, error) {
 	cs, err := in.credential(kid)
 	if err != nil {
@@ -214,20 +217,54 @@ func (in *inbound) resolve(ctx context.Context, kid string, query []byte) ([]byt
 	if !ratelimit.WaitUp(ctx, cs.limit.Load(), cs.person.Load(), uint64(len(query))) {
 		return nil, ctx.Err()
 	}
-	servers := in.e.dnsServers()
-	var lastErr error = errors.New("the node has no resolvers")
-	for _, server := range servers {
-		answer, err := exchange(ctx, in.out, server, query)
-		if err != nil {
-			lastErr = err
-			continue
-		}
+	give := func(answer []byte) ([]byte, error) {
 		cs.up.Add(uint64(len(query)))
 		if !ratelimit.WaitDown(ctx, cs.limit.Load(), cs.person.Load(), uint64(len(answer))) {
 			return nil, ctx.Err()
 		}
 		cs.down.Add(uint64(len(answer)))
 		return answer, nil
+	}
+	out := engine.ForUser(in.out, cs.userID())
+	if on := in.e.env.NodeResolver; on != nil && on() {
+		// SERVFAIL and REFUSED are its failures; every other answer is about the name. The tunnel gives a query 4 s in all.
+		own, cancel := context.WithTimeout(ctx, 2*time.Second)
+		answer, err := exchange(own, out, net.JoinHostPort(dnsdefaults.NodeResolver, "53"), query)
+		cancel()
+		if err == nil && answer[3]&0x0f != 2 && answer[3]&0x0f != 5 {
+			return give(answer)
+		}
+	}
+	servers := in.e.dnsServers()
+	if len(servers) == 0 {
+		out, servers = in.e.hostOut, in.e.hostServers()
+	}
+	var lastErr error = errors.New("the node has no resolvers")
+	var notFound []byte
+	for _, server := range servers {
+		answer, err := exchange(ctx, out, server, query)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		// Some networks redirect UDP/53 to a resolver that forges NXDOMAIN; TCP is not redirected, so an NXDOMAIN is
+		// asked again over TCP and the TCP answer, whatever it says, is the one given.
+		if len(answer) >= 4 && answer[3]&0x0f == 3 {
+			confirmed, confirmErr := egress.ExchangeTCP(ctx, out, server, query)
+			if confirmErr == nil && confirmed[3]&0x0f != 0 && confirmed[3]&0x0f != 3 { // SERVFAIL, REFUSED: ask the next server (Unpack checked the 12-byte header)
+				confirmErr = errors.New("the resolver failed over TCP")
+			}
+			if confirmErr != nil {
+				notFound = answer
+				lastErr = confirmErr
+				continue
+			}
+			answer = confirmed
+		}
+		return give(answer)
+	}
+	if notFound != nil {
+		return give(notFound)
 	}
 	if now := in.e.now().Unix(); now-in.resolveWarned.Load() >= 60 && in.resolveWarned.Swap(now) != now { // once a minute, not once a query
 		in.e.log.Warn("a tunneled DNS query was not answered", "code", codeResolveFail, "inbound", in.spec.ID)

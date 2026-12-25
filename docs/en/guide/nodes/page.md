@@ -93,7 +93,7 @@ When two services or more stand on one TCP port, a **TCP 443 is shared** card si
 
 ## Exit
 
-Where people's traffic leaves the node. Top to bottom: the WARP card, **People's traffic** and **DNS choice on the user page** (on a wide screen it stands on the right). WARP is described in [WARP](../warp.md); the WARP chip in the node's header and every **Open WARP** in the panel lead to its card.
+Where people's traffic leaves the node. Top to bottom: the card of the node's resolver (see [the Resolver tab](../dns.md#the-resolver-tab)), the WARP card, **People's traffic** and **DNS choice on the user page** (on a wide screen it stands on the right). WARP is described in [WARP](../warp.md); the WARP chip in the node's header and every **Open WARP** in the panel lead to its card.
 
 **People's traffic** holds three settings with one **Save**, which sends only what changed; changing the torrent setting restarts the node's Hysteria2 profiles.
 
@@ -107,7 +107,7 @@ The setting needs an agent that reports `client-ipv6/1`. An older agent shows th
 
 **Block recognized BitTorrent traffic** is off by default. It blocks plaintext BitTorrent that the node's users start, on AmneziaWG in the kernel and on Hysteria2 in its engine, and writes a `torrent_attempt` event without any address. It needs an agent that supports it. See [Torrent protection](../torrent-protection.md).
 
-**DNS resolvers for this node**: **Server's own resolver** (the default), **Yandex DNS** or **Cloudflare + Google**; a list of your own (up to 8 IP addresses, `ip:port` works too) shows as **Custom DNS** and is edited there. The node and its VPN engines resolve names with them, the names in its users' traffic included. With **Server's own resolver** the node uses whatever the server uses. For a node in Russia pick **Yandex DNS**, so Russian services such as gosuslugi.ru resolve reliably; for a node in China, use **Custom DNS** with AliDNS and DNSPod (`223.5.5.5`, `119.29.29.29`). They are not the DNS presets that apps receive, and the doctor checks the server's own resolver separately: see [DNS](../dns.md).
+**DNS resolvers for this node**: **Server's own resolver** (the default), **Yandex DNS** or **Cloudflare + Google**; a list of your own (up to 8 IP addresses, `ip:port` works too) shows as **Custom DNS** and is edited there. The node and its VPN engines resolve names with them, the names in its users' traffic included. With **Server's own resolver** the node uses whatever the server uses. For a node in Russia pick **Yandex DNS**, so Russian services such as gosuslugi.ru resolve reliably; for a node in China, use **Custom DNS** with AliDNS and DNSPod (`223.5.5.5`, `119.29.29.29`). If the Mistgate resolver is on at the node, leave **Server's own resolver**: with its own list the node asks only that. They are not the DNS presets that apps receive, and the doctor checks the server's own resolver separately: see [DNS](../dns.md).
 
 **DNS choice on the user page** is a separate block of the node, not to be confused with the resolvers above. Here the owner ticks the DNS presets that people may pick for this server on their page (the order is the order on the page) and marks one as the default for the node. Only the owner changes it, and the change is written to the audit log (`node_dns_options`). A node with no presets offered gives no choice. It matters only when **DNS choice on the page** is on in **Subscriptions** → **User page**, and it reaches AmneziaWG keys and the AmneziaWG proxies of a Mihomo profile; see [DNS](../dns.md).
 

@@ -18,6 +18,8 @@ import (
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	agentv1 "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
 	"github.com/mistgate/mistgate/internal/agentcap"
+	"github.com/mistgate/mistgate/internal/panel/auth"
+	"github.com/mistgate/mistgate/internal/panel/protocols"
 	"github.com/mistgate/mistgate/internal/panel/store"
 )
 
@@ -84,6 +86,16 @@ func alertMsg(a store.HealthAlert, names map[string]string, fixable func(store.H
 			m.Actions = append(m.Actions, "accept")
 		}
 		m.Actions = append(m.Actions, "mute")
+	}
+	return m
+}
+
+// alertMsgFor is alertMsg for the caller of ctx: the parameters of an alert can name the node's addresses ("ipv4", "ipv6"), which a
+// token the owner has not allowed to see them does not get.
+func alertMsgFor(ctx context.Context, a store.HealthAlert, names map[string]string, fixable func(store.HealthAlert) string) *adminv1.Alert {
+	m := alertMsg(a, names, fixable)
+	if auth.HidesNodeAddresses(ctx) {
+		auth.CutMessage(ctx, m)
 	}
 	return m
 }
@@ -231,13 +243,13 @@ func (r rpc) ListAlerts(ctx context.Context, req *connect.Request[adminv1.ListAl
 	resp := &adminv1.ListAlertsResponse{NowUnix: now.Unix()}
 	for _, a := range active {
 		if req.Msg.NodeId == "" || a.NodeID == req.Msg.NodeId {
-			m := alertMsg(a, names, fixable)
+			m := alertMsgFor(ctx, a, names, fixable)
 			withOnline(m, online, inbounds)
 			resp.Active = append(resp.Active, m)
 		}
 	}
 	for _, a := range hist {
-		resp.History = append(resp.History, alertMsg(a, names, fixable))
+		resp.History = append(resp.History, alertMsgFor(ctx, a, names, fixable))
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -267,7 +279,7 @@ func (r rpc) MuteAlert(ctx context.Context, req *connect.Request[adminv1.MuteAle
 	if err != nil {
 		return nil, s.internal("doctor rows", err)
 	}
-	return connect.NewResponse(&adminv1.MuteAlertResponse{Alert: alertMsg(a, names, fixable)}), nil
+	return connect.NewResponse(&adminv1.MuteAlertResponse{Alert: alertMsgFor(ctx, a, names, fixable)}), nil
 }
 
 // DismissAlert closes an active alert (resolution "dismissed", silent) or, with reopen, undoes the close.
@@ -295,12 +307,15 @@ func (r rpc) DismissAlert(ctx context.Context, req *connect.Request[adminv1.Dism
 		action = "health.reopen_alert"
 	}
 	s.audit(ctx, action, map[string]string{"alert_id": a.ID, "kind": a.Kind, "node_id": a.NodeID})
+	if !req.Msg.Reopen {
+		s.transition(a, true) // the notifier takes back what it still had to say and forgets the alert, so a later one is news
+	}
 	names, _ := s.nodeNames(ctx)
 	fixable, err := s.fixOffers(ctx)
 	if err != nil {
 		return nil, s.internal("doctor rows", err)
 	}
-	return connect.NewResponse(&adminv1.DismissAlertResponse{Alert: alertMsg(a, names, fixable)}), nil
+	return connect.NewResponse(&adminv1.DismissAlertResponse{Alert: alertMsgFor(ctx, a, names, fixable)}), nil
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -480,6 +495,7 @@ func resultMsg(r Result) *adminv1.CheckResult {
 func (r rpc) GetChecks(ctx context.Context, req *connect.Request[adminv1.GetChecksRequest]) (*connect.Response[adminv1.GetChecksResponse], error) {
 	s := r.s
 	now := s.now()
+	hideAddresses := auth.HidesNodeAddresses(ctx)
 	sn, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, s.internal("checks", err)
@@ -586,7 +602,8 @@ func (r rpc) GetChecks(ctx context.Context, req *connect.Request[adminv1.GetChec
 		for _, t := range sn.byNode[n.ID] {
 			if _, ok := colIdx[t.in.ProfileID]; !ok {
 				colIdx[t.in.ProfileID] = len(cols)
-				cols = append(cols, &adminv1.CheckColumn{ProfileId: t.in.ProfileID, ProfileName: t.in.ProfileName, Protocol: t.in.Protocol})
+				cols = append(cols, &adminv1.CheckColumn{ProfileId: t.in.ProfileID, ProfileName: t.in.ProfileName, Protocol: t.in.Protocol,
+					AwgVersion: protocols.AWGVersion(t.in.Protocol, []byte(t.in.Settings))})
 			}
 		}
 	}
@@ -626,6 +643,9 @@ func (r rpc) GetChecks(ctx context.Context, req *connect.Request[adminv1.GetChec
 				cell.Last = &adminv1.CheckResult{Status: adminv1.CheckStatus_CHECK_STATUS_SKIPPED, AtUnix: now.Unix(), ErrorCode: why}
 			} else if c.last != nil {
 				cell.Last = resultMsg(*c.last)
+				if hideAddresses {
+					auth.HideCheckResult(ctx, cell.Last)
+				}
 			}
 			h := hist[t.in.ID]
 			for i := range buckets {
@@ -676,6 +696,19 @@ func (r rpc) RunChecksNow(ctx context.Context, req *connect.Request[adminv1.RunC
 // ---------------------------------------------------------------------------------------------------
 // Doctor
 
+// hideDoctorAddresses cuts the node's addresses from the doctor lines an API token the owner has not allowed to see them reads
+// (the ipv6 check reports the node's addresses in its parameters). doctorViews itself stays whole: fixes read it in the panel.
+func hideDoctorAddresses(ctx context.Context, nodes []*adminv1.NodeDoctor) {
+	if !auth.HidesNodeAddresses(ctx) {
+		return
+	}
+	for _, n := range nodes {
+		for _, it := range n.Items {
+			auth.HideDoctorItem(ctx, it)
+		}
+	}
+}
+
 func (r rpc) GetDoctor(ctx context.Context, req *connect.Request[adminv1.GetDoctorRequest]) (*connect.Response[adminv1.GetDoctorResponse], error) {
 	s := r.s
 	nodes, err := s.doctorViews(ctx, req.Msg.NodeId)
@@ -685,6 +718,7 @@ func (r rpc) GetDoctor(ctx context.Context, req *connect.Request[adminv1.GetDoct
 	if req.Msg.NodeId != "" && len(nodes) == 0 {
 		return nil, notFound("node")
 	}
+	hideDoctorAddresses(ctx, nodes)
 	return connect.NewResponse(&adminv1.GetDoctorResponse{NowUnix: s.now().Unix(), Nodes: nodes}), nil
 }
 
@@ -704,7 +738,7 @@ func (r rpc) RunDoctor(ctx context.Context, req *connect.Request[adminv1.RunDoct
 			return nil, err
 		}
 		if rep.Error != "" {
-			return nil, precondition("the node cannot run the doctor now: " + store.Clip(rep.Error, 64))
+			return nil, precondition("the node cannot run the doctor now: " + store.CleanClip(rep.Error, 64))
 		}
 	} else {
 		nodes, err := s.st.Nodes(ctx, false)
@@ -735,6 +769,7 @@ func (r rpc) RunDoctor(ctx context.Context, req *connect.Request[adminv1.RunDoct
 	if err != nil {
 		return nil, s.internal("run doctor", err)
 	}
+	hideDoctorAddresses(ctx, views)
 	return connect.NewResponse(&adminv1.RunDoctorResponse{NowUnix: s.now().Unix(), Nodes: views}), nil
 }
 
@@ -807,7 +842,7 @@ func (r rpc) plan(ctx context.Context, n store.NodeRow, fix string, params map[s
 		return nil, err
 	}
 	if !cr.Ok {
-		return nil, precondition("the node cannot do this fix: " + store.Clip(cr.Error, 120))
+		return nil, precondition("the node cannot do this fix: " + store.CleanClip(cr.Error, 120))
 	}
 	if cr.Params["noop"] == "1" {
 		// Nothing to fix any more: the warning came from an older report. The node re-checks only after a real fix, so
@@ -830,7 +865,7 @@ func (r rpc) plan(ctx context.Context, n store.NodeRow, fix string, params map[s
 	}
 	s.plans[id] = fixPlan{node: n.ID, fix: fix, params: params, expires: now.Add(planTTL)}
 	s.fixMu.Unlock()
-	detail := store.Clip(cr.Detail, 256)
+	detail := store.CleanClip(cr.Detail, 256)
 	audit := map[string]string{"node_id": n.ID, "fix_id": fix, "detail": detail}
 	maps.Copy(audit, params)
 	s.audit(ctx, "health.fix_plan", audit)
@@ -993,11 +1028,11 @@ func (r rpc) apply(ctx context.Context, n store.NodeRow, fix string, params map[
 	if err != nil {
 		return nil, err
 	}
-	audit := map[string]string{"node_id": n.ID, "fix_id": fix, "ok": fmt.Sprint(cr.Ok), "error": store.Clip(cr.Error, 120), "affected": fmt.Sprint(cr.Affected)}
+	audit := map[string]string{"node_id": n.ID, "fix_id": fix, "ok": fmt.Sprint(cr.Ok), "error": store.CleanClip(cr.Error, 120), "affected": fmt.Sprint(cr.Affected)}
 	maps.Copy(audit, params)
 	s.audit(ctx, "health.apply_fix", audit)
 
-	resp := &adminv1.ApplyFixResponse{Applied: cr.Ok, Error: store.Clip(cr.Error, 120), Affected: cr.Affected, ResultParams: cr.Params}
+	resp := &adminv1.ApplyFixResponse{Applied: cr.Ok, Error: store.CleanClip(cr.Error, 120), Affected: cr.Affected, ResultParams: cr.Params}
 	if cr.Ok {
 		s.fixMu.Lock()
 		s.recentFix[n.ID+"/"+fix] = s.now()

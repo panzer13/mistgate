@@ -1241,8 +1241,8 @@ async function run() {
     console.log(`D1 query count ${JSON.stringify(retentionQueries)}`);
     assert.equal(
       retentionQueries.sequentialQueries,
-      50,
-      "a minute 17 cron tick costs 50 D1 calls: 6 for the sweeps and settings, one Telegram pending-code check, one check for a chat of a person (the status notices), one incident work check, one check for a draft waiting for the owner or a card open, one check for notices to people to render for the app, one check for due notices to people, one cheburcheck and one bsbord settings read while off, one read of the proposals that apply (none: no lease), 21 for retention (the batched retention settings read and thirteen prune statements, the prune of the proposals that ended 90 days ago among them, the one count read of orphan AWG path keys, the audit log, the hourly host load and the two hourly traffic tables among them), 12 for a warm evaluator pass (including the UDP path losses and one batched external-source settings read), and 2 for the updates job (the active rollout read and its history prune)",
+      51,
+      "a minute 17 cron tick costs 51 D1 calls: 6 for the sweeps and settings, one Telegram pending-code check, one check for a chat of a person (the status notices), one incident work check, one check for a draft waiting for the owner or a card open, one check for notices to people to render for the app, one check for due notices to people, one cheburcheck and one bsbord settings read while off, one read of the proposals that apply (none: no lease), 22 for retention (the batched retention settings read and fourteen prune statements, the resolver counters older than 48 hours, the prune of the proposals that ended 90 days ago among them, the one count read of orphan AWG path keys, the audit log, the hourly host load and the two hourly traffic tables among them), 12 for a warm evaluator pass (including the UDP path losses and one batched external-source settings read), and 2 for the updates job (the active rollout read and its history prune)",
     );
 
     // The Overview is polled every 10 seconds. The health summary of every node is one settings row, read once: more connected
@@ -1264,7 +1264,7 @@ async function run() {
     const overviewMany = await overviewCost("overview with six connected nodes");
     assert.equal(overviewMany.nodes, overviewFew.nodes + 5, "the added nodes are on the Overview");
     assert.equal(overviewMany.queries.sequentialQueries, overviewFew.queries.sequentialQueries, "an Overview costs the same D1 calls whatever the number of nodes");
-    assert.equal(overviewFew.queries.sequentialQueries, 8, "an Overview costs 8 D1 calls: the session, nodes, live nodes, traffic hours, events, enabled inbounds, the node-health summary row and the alert badge");
+    assert.equal(overviewFew.queries.sequentialQueries, 9, "an Overview costs 9 D1 calls: the session, nodes, live nodes, traffic hours, events, enabled inbounds, the enabled relays (only while a node has no profile, as here), the node-health summary row and the alert badge");
     await globalThis.__d1.prepare("DELETE FROM node_live WHERE node_id LIKE 'nod_more%'").run();
     await globalThis.__d1.prepare("DELETE FROM node WHERE id LIKE 'nod_more%'").run();
 

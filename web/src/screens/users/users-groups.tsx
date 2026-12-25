@@ -16,6 +16,7 @@ import { groups as groupsApi, users } from "@/lib/api";
 import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { nodesQuery } from "@/lib/queries";
+import { shownAs } from "@/lib/series";
 import { meQuery } from "@/lib/session";
 import { useToast } from "@/components/ui/toast";
 import { presetName } from "@/screens/subscriptions/model";
@@ -150,9 +151,10 @@ export function GroupsTab({
         {shown.map((g) => {
           const ps = g.profileIds.map((id) => profiles.data?.find((p) => p.id === id)).filter((p) => p !== undefined);
           const waysOf = (w: "sub" | "awg" | "tg" | "tt") => ps.filter((p) => wayOf(p) === w);
+          const kinds = new Set(waysOf("awg").map(shownAs)); // AmneziaWG and plain WireGuard share the switch and the count, not the name
           const gives = [
             { id: "sub", title: t("ul.get.sub"), sub: g.happNodes > 0 ? `${linkApps} · ${t.n("users.reachNodes", g.happNodes)}` : `${linkApps} · ${t("users.reachNoSub")}`, list: waysOf("sub"), warn: g.happNodes === 0 },
-            { id: "awg", title: t("ul.get.awg"), sub: g.amneziaNodes > 0 ? `${t("ul.get.awgHint")} · ${t.n("users.reachNodes", g.amneziaNodes)}` : t("users.reachNoAwg"), list: waysOf("awg"), warn: g.amneziaNodes === 0 },
+            { id: "awg", title: t(kinds.size > 1 ? "ul.get.awgTitle" : kinds.has("wg") ? "awg.wg.keys" : "ul.get.awg"), sub: g.amneziaNodes > 0 ? `${t("ul.get.awgHint")} · ${t.n("users.reachNodes", g.amneziaNodes)}` : t("users.reachNoAwg"), list: waysOf("awg"), warn: g.amneziaNodes === 0 },
             { id: "tg", title: t("tgproxy.toggle"), sub: t("ul.get.tg"), list: waysOf("tg"), warn: false },
             { id: "tt", title: t("tt.toggle"), sub: t("ul.get.ttHint"), list: waysOf("tt"), warn: false },
           ].filter((x) => x.list.length > 0);
@@ -187,7 +189,7 @@ export function GroupsTab({
                     <div key={x.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-t border-line px-6 py-3 max-md:grid-cols-1">
                       <b className="font-medium">{x.title}</b>
                       <span className="flex flex-wrap justify-end gap-1 max-md:row-auto max-md:mt-1.5 max-md:justify-start md:col-start-2 md:row-span-2 md:row-start-1">
-                        {[...new Set(x.list.map((p) => p.protocol))].map((p) => (
+                        {[...new Set(x.list.map(shownAs))].map((p) => (
                           <ProtocolTag key={p} protocol={p} className="font-medium" />
                         ))}
                       </span>

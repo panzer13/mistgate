@@ -196,6 +196,9 @@ type pageTelegramLink struct {
 	NodeID      string `json:"node_id"`
 	CountryCode string `json:"country_code"`
 	Place       string `json:"place"`
+	// NodeName and Host (not for a twin) only while the owner shows node names, as in servers[].
+	NodeName string `json:"node_name,omitempty"`
+	Host     string `json:"host,omitempty"`
 	// IPv6: the node's IPv6 entry. Relay: the link goes through a relay of an entry node whose country code is Via.
 	IPv6  bool    `json:"ipv6,omitempty"`
 	Relay bool    `json:"relay,omitempty"`
@@ -214,7 +217,10 @@ type pageTrustTunnelLink struct {
 	NodeID      string  `json:"node_id"` // the server's id, as in servers[] (see pageTelegramLink)
 	CountryCode string  `json:"country_code"`
 	Place       string  `json:"place"`
-	HasIPv6     bool    `json:"has_ipv6"`
+	NodeName    string  `json:"node_name,omitempty"` // with Host, as in pageTelegramLink
+	Host        string  `json:"host,omitempty"`
+	HasIPv6     bool    `json:"has_ipv6"`       // the server gives IPv6 out
+	IPv6        bool    `json:"ipv6,omitempty"` // the link goes to the node's IPv6 entry
 	Relay       bool    `json:"relay,omitempty"`
 	Via         string  `json:"via,omitempty"`
 	Note        string  `json:"note,omitempty"`
@@ -272,9 +278,9 @@ func buildPageData(v access.SubView, link, title, lang string, set *adminv1.Subs
 			Name: pageName, Status: v.Status, ExpiresUnix: unixOrZero(v.Expires), UsedBytes: v.Up + v.Down, QuotaBytes: v.Total,
 			QuotaReset: v.QuotaReset, NextResetUnix: unixOrZero(v.NextReset), DeviceLimit: v.DeviceLimit, DevicesUsed: v.DevicesUsed, DevicesIdle: v.DevicesIdle,
 		},
-		Announcement: set.GetAnnouncement(), SupportURL: set.GetSupportUrl(),
-		Options: pageOptions{ShowAnnouncement: opt.GetShowAnnouncement(), ShowSupport: opt.GetShowSupport(), ShowQR: opt.GetShowQr()},
-		Apps:    []pageApp{}, Devices: []pageDevice{},
+		SupportURL: set.GetSupportUrl(),
+		Options:    pageOptions{ShowAnnouncement: opt.GetShowAnnouncement(), ShowSupport: opt.GetShowSupport(), ShowQR: opt.GetShowQr()},
+		Apps:       []pageApp{}, Devices: []pageDevice{},
 		Access: pageAccess{Happ: v.AccessHapp, Amnezia: v.AccessAmnezia, Telegram: v.AccessTelegram, TrustTunnel: v.AccessTrustTunnel}, LinkDeviceLimit: store.LinkModeOf(v.LinkMode),
 	}
 	if d.User.QuotaReset == "" {
@@ -306,10 +312,10 @@ func buildPageData(v access.SubView, link, title, lang string, set *adminv1.Subs
 	}
 	d.Amnezia = amneziaData(v, link, subsettings.SelfService(set), subsettings.RUDirect(set), preview, now)
 	if v.AppTelegram {
-		d.Telegram = pageTelegramOf(v, lang)
+		d.Telegram = pageTelegramOf(v, lang, subsettings.ShowNodeNames(set))
 	}
 	if v.AppTrustTunnel {
-		d.TrustTunnel = pageTrustTunnelOf(v, lang)
+		d.TrustTunnel = pageTrustTunnelOf(v, lang, subsettings.ShowNodeNames(set))
 	}
 	d.Servers = pageServers(v, set, lang)
 	d.ServerLoads = serverLoadsOf(d.Servers)
@@ -317,7 +323,7 @@ func buildPageData(v access.SubView, link, title, lang string, set *adminv1.Subs
 	// "Show announcement" off: the owner's announcements are not sent at all, as the one text is not (an empty list, never null)
 	d.Announcements, d.WhatsNew = []pageAnnouncement{}, ex.WhatsNew
 	if opt.GetShowAnnouncement() {
-		d.Announcements = ex.Announcements
+		d.Announcement, d.Announcements = set.GetAnnouncement(), ex.Announcements
 	}
 	d.ServerPicker = pageServerChecks(d.Servers, ex.Reach, lang)
 	checks := slices.ContainsFunc(d.Servers, func(s pageNode) bool { return s.Checks != nil })
