@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
 	"github.com/mistgate/mistgate/internal/agentcap"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/panel/vault"
@@ -42,6 +43,11 @@ type fakeCF struct {
 	rate429    int    // the next registrations answer 429 this many times
 	endpoint   string // what peers[0].endpoint.v4 says
 	onRegister func() // runs inside a POST, before the answer
+	onGet      func() // runs inside a GET of a device, before the answer
+	noAnswer   bool   // a GET of a device is held, without an answer, until the panel gives it up
+	getStatus  int    // a GET of a device answers this instead; -1 cuts the connection
+	foreign    bool   // getStatus comes with a page that is not the API's
+	retryAfter string // the Retry-After of a refused registration
 	issued     []string
 	// WARP+ keys the fake knows: key -> "ok" (Cloudflare takes it), "limit" (it is on all the devices it allows), "429",
 	// "down" (the connection is cut); a key that is not listed is invalid. bound records the PUT bodies in order.
@@ -81,6 +87,9 @@ func (f *fakeCF) serve(w http.ResponseWriter, r *http.Request) {
 		f.bodies = append(f.bodies, body)
 		if f.rate429 > 0 {
 			f.rate429--
+			if f.retryAfter != "" {
+				w.Header().Set("Retry-After", f.retryAfter)
+			}
 			http.Error(w, `{"success":false,"errors":[{"code":10000,"message":"Too many requests"}]}`, http.StatusTooManyRequests)
 			return
 		}
@@ -133,6 +142,26 @@ func (f *fakeCF) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasPrefix(path, "/reg/"):
 		id := strings.TrimPrefix(path, "/reg/")
+		if r.Method == http.MethodGet {
+			if f.onGet != nil {
+				f.onGet()
+			}
+			if f.noAnswer {
+				<-r.Context().Done()
+				return
+			}
+			switch {
+			case f.getStatus < 0:
+				panic(http.ErrAbortHandler)
+			case f.getStatus > 0:
+				body := `{"result":null,"success":false,"errors":[{"code":1006,"message":"Registration not found"}],"messages":[]}`
+				if f.foreign {
+					body = "Not Found"
+				}
+				http.Error(w, body, f.getStatus)
+				return
+			}
+		}
 		reg := f.regs[id]
 		if reg == nil || reg.deleted {
 			http.Error(w, `{"success":false,"errors":[{"code":1006,"message":"Registration not found"}]}`, http.StatusNotFound)
@@ -185,6 +214,13 @@ func (f *fakeCF) count(prefix string) int {
 		}
 	}
 	return n
+}
+
+// revoke makes Cloudflare forget the i-th device.
+func (f *fakeCF) revoke(i int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.regs[fmt.Sprintf("dev-SECRET-%d", i)].deleted = true
 }
 
 func (f *fakeCF) reg(i int) *fakeReg {
@@ -242,7 +278,9 @@ func newEnv(t *testing.T) *env {
 		StepUp: func(ctx context.Context) error { return e.stepUp(ctx) },
 		Actor:  func(context.Context) string { return "adm_test" },
 		NewClient: func(Params) (*Client, error) {
-			return NewClientFor(e.cf.srv.URL, e.cf.srv.Client()), nil
+			c := NewClientFor(e.cf.srv.URL, e.cf.srv.Client())
+			c.sleep = func(context.Context, time.Duration) error { return nil }
+			return c, nil
 		},
 		Resolver: func(_ context.Context, host string) ([]netip.Addr, error) {
 			if a, ok := e.dns[host]; ok {
@@ -383,3 +421,12 @@ func truncate(s string) string {
 }
 
 func (e *env) rpc() rpc { return rpc{e.s} }
+
+// autoReregister turns the owner's switch on.
+func (e *env) autoReregister() {
+	e.t.Helper()
+	if _, err := e.rpc().UpdateWarpRegistrationParams(e.ctx, connect.NewRequest(&adminv1.UpdateWarpRegistrationParamsRequest{
+		Params: &adminv1.WarpRegistrationParams{AutoReregister: true}})); err != nil {
+		e.t.Fatal(err)
+	}
+}

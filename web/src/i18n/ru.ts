@@ -43,6 +43,7 @@ import { ru as tcpshareRu } from "./tcpshare";
 import { ru as subhostRu } from "./subhost";
 import { ru as submirrorRu } from "./submirror";
 import { ru as shellRu } from "./shell";
+import { ru as hideRu } from "./hide";
 import { ru as nodesviewRu } from "./nodesview";
 import { ru as nodeswaysRu } from "./nodesways";
 import { ru as userslistRu } from "./userslist";
@@ -63,6 +64,8 @@ import { ru as guardRu } from "./guard";
 import { ru as nodepresetRu } from "./nodepreset";
 import { ru as resolverRu } from "./resolver";
 import { ru as adblockRu } from "./adblock";
+import { ru as routerpageRu } from "./routerpage";
+import { ru as routerloginRu } from "./routerlogin";
 import { ru as overviewRu } from "./overview";
 import { ru as windowsRu } from "./windows";
 import { ru as nodepageRu } from "./nodepage";
@@ -290,6 +293,12 @@ const core: CoreMessages = {
   "err.stale_version": "Профиль изменили в другой вкладке — обнови страницу.",
   "err.stale_inbound": "Настройки сервера только что изменили в другом месте. Список обновлён — проверь его и повтори правку.",
   "err.stale_user": "Этого человека только что изменили в другом месте — выключили, продлили или поправили. Обнови страницу, проверь и повтори правку.",
+  "err.router_not_linked": "Этот роутер ещё не обращался к панели за командами.",
+  "err.router_untrusted": "Роутер ещё не доверяет ключу этой панели. Ключ принимают на самом роутере.",
+  "err.router_level": "На роутере это панели не разрешено. Изменить это можно только на самом роутере.",
+  "err.router_unsupported": "Версия Mistgate на этом роутере не знает такой команды.",
+  "err.router_command_open": "Такая команда уже отправлена. Дождись её итога.",
+  "err.router_command_given": "Роутер уже получил эту команду, отменить её нельзя.",
   "err.resolver_rule_invalid": "{domain} — не имя сайта. Напиши, например, example.com.",
   "err.resolver_rules_too_many": "В одном списке не больше 1000 сайтов.",
   "err.resolver_rules_stale": "Правила изменили в другом месте — обнови страницу.",
@@ -354,4 +363,4 @@ const core: CoreMessages = {
   "field.hysteria2.tls_mode.unsupported": "Сертификат Let’s Encrypt на IP-адрес пока недоступен: возьми домен или самоподписанный",
 };
 
-export const ru: Messages = { ...core, ...opsRu, ...usersRu, ...securityRu, ...profilesRu, ...subsRu, ...healthRu, ...updatesRu, ...awgRu, ...warpRu, ...integrationsRu, ...telegramRu, ...portsRu, ...editionRu, ...checksRu, ...decoyRu, ...bulkRu, ...countryRu, ...probesRu, ...connectionsRu, ...journalRu, ...relayRu, ...waysRu, ...tgproxyRu, ...clientcompatRu, ...protocolsRu, ...aiRu, ...graphRu, ...waysgraphRu, ...fleetmapRu, ...observabilityRu, ...debugRu, ...resourcesRu, ...tasksRu, ...followupRu, ...osupdatesRu, ...fleetuiRu, ...clientlogsRu, ...trusttunnelRu, ...dnstunnelRu, ...mistRu,...tcpshareRu, ...subhostRu, ...submirrorRu, ...shellRu, ...overviewRu, ...nodesviewRu, ...windowsRu, ...nodepageRu, ...userslistRu, ...userspageRu, ...usersgroupRu, ...usersextraRu, ...decoysitesRu, ...planwordsRu, ...nodeswaysRu, ...nodewaysRu, ...profilespageRu, ...profileversionsRu, ...healthpageRu, ...reachpageRu, ...profilesrvRu, ...profilenewRu, ...subspnRu, ...subshxRu, ...subsrtRu, ...subsdnsRu, ...updatespageRu, ...settingspageRu, ...aipageRu, ...igpageRu, ...igregRu, ...aspageRu, ...nodeshareRu, ...channelRu, ...countrynowRu, ...sniRu, ...peoplenotifyRu, ...guardRu, ...dnspageRu, ...resolverRu, ...nodepresetRu, ...adblockRu };
+export const ru: Messages = { ...core, ...opsRu, ...usersRu, ...securityRu, ...profilesRu, ...subsRu, ...healthRu, ...updatesRu, ...awgRu, ...warpRu, ...integrationsRu, ...telegramRu, ...portsRu, ...editionRu, ...checksRu, ...decoyRu, ...bulkRu, ...countryRu, ...probesRu, ...connectionsRu, ...journalRu, ...relayRu, ...waysRu, ...tgproxyRu, ...clientcompatRu, ...protocolsRu, ...aiRu, ...graphRu, ...waysgraphRu, ...fleetmapRu, ...observabilityRu, ...debugRu, ...resourcesRu, ...tasksRu, ...followupRu, ...osupdatesRu, ...fleetuiRu, ...clientlogsRu, ...trusttunnelRu, ...dnstunnelRu, ...mistRu,...tcpshareRu, ...subhostRu, ...submirrorRu, ...shellRu, ...hideRu, ...overviewRu, ...nodesviewRu, ...windowsRu, ...nodepageRu, ...userslistRu, ...userspageRu, ...usersgroupRu, ...usersextraRu, ...decoysitesRu, ...planwordsRu, ...nodeswaysRu, ...nodewaysRu, ...profilespageRu, ...profileversionsRu, ...healthpageRu, ...reachpageRu, ...profilesrvRu, ...profilenewRu, ...subspnRu, ...subshxRu, ...subsrtRu, ...subsdnsRu, ...updatespageRu, ...settingspageRu, ...aipageRu, ...igpageRu, ...igregRu, ...aspageRu, ...nodeshareRu, ...channelRu, ...countrynowRu, ...sniRu, ...peoplenotifyRu, ...guardRu, ...dnspageRu, ...resolverRu, ...nodepresetRu, ...adblockRu, ...routerpageRu, ...routerloginRu };

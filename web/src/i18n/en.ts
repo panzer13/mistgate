@@ -45,6 +45,7 @@ import { en as tcpshareEn } from "./tcpshare";
 import { en as subhostEn } from "./subhost";
 import { en as submirrorEn } from "./submirror";
 import { en as shellEn } from "./shell";
+import { en as hideEn } from "./hide";
 import { en as nodesviewEn } from "./nodesview";
 import { en as nodeswaysEn } from "./nodesways";
 import { en as userslistEn } from "./userslist";
@@ -65,6 +66,8 @@ import { en as guardEn } from "./guard";
 import { en as nodepresetEn } from "./nodepreset";
 import { en as resolverEn } from "./resolver";
 import { en as adblockEn } from "./adblock";
+import { en as routerpageEn } from "./routerpage";
+import { en as routerloginEn } from "./routerlogin";
 import { en as overviewEn } from "./overview";
 import { en as windowsEn } from "./windows";
 import { en as nodepageEn } from "./nodepage";
@@ -298,6 +301,12 @@ const core = {
   "err.stale_version": "The profile was changed in another tab. Reload the page.",
   "err.stale_inbound": "The server's settings were changed somewhere else a moment ago. The list is refreshed: check it and repeat the change.",
   "err.stale_user": "This person was changed somewhere else a moment ago (switched off, extended or edited). Reload the page, check the person and repeat the change.",
+  "err.router_not_linked": "This router has not asked the panel for commands yet.",
+  "err.router_untrusted": "The router does not trust this panel’s key yet. The key is accepted on the router itself.",
+  "err.router_level": "The router does not allow the panel to do this. Only the router itself can change that.",
+  "err.router_unsupported": "The version of Mistgate on this router does not know this command.",
+  "err.router_command_open": "This command is already on its way. Wait for its result.",
+  "err.router_command_given": "The router already has this command, so it cannot be cancelled.",
   "err.resolver_rule_invalid": "{domain} is not a site name. Write one like example.com.",
   "err.resolver_rules_too_many": "One list takes at most 1000 sites.",
   "err.resolver_rules_stale": "The rules were changed somewhere else. Reload the page.",
@@ -365,7 +374,7 @@ const core = {
 
 export type CoreMessages = typeof core;
 export { core as coreEn };
-export const en = { ...core, ...opsEn, ...usersEn, ...securityEn, ...profilesEn, ...subsEn, ...healthEn, ...updatesEn, ...awgEn, ...warpEn, ...integrationsEn, ...telegramEn, ...portsEn, ...editionEn, ...checksEn, ...decoyEn, ...bulkEn, ...countryEn, ...probesEn, ...connectionsEn, ...journalEn, ...relayEn, ...waysEn, ...tgproxyEn, ...clientcompatEn, ...protocolsEn, ...aiEn, ...graphEn, ...waysgraphEn, ...fleetmapEn, ...observabilityEn, ...debugEn, ...resourcesEn, ...tasksEn, ...followupEn, ...osupdatesEn, ...fleetuiEn, ...clientlogsEn, ...trusttunnelEn, ...dnstunnelEn, ...mistEn,...tcpshareEn, ...subhostEn, ...submirrorEn, ...shellEn, ...overviewEn, ...nodesviewEn, ...windowsEn, ...nodepageEn, ...userslistEn, ...userspageEn, ...usersgroupEn, ...usersextraEn, ...decoysitesEn, ...planwordsEn, ...nodeswaysEn, ...nodewaysEn, ...profilespageEn, ...profileversionsEn, ...healthpageEn, ...reachpageEn, ...profilesrvEn, ...profilenewEn, ...subspnEn, ...subshxEn, ...subsrtEn, ...subsdnsEn, ...updatespageEn, ...settingspageEn, ...aipageEn, ...igpageEn, ...igregEn, ...aspageEn, ...nodeshareEn, ...channelEn, ...countrynowEn, ...sniEn, ...peoplenotifyEn, ...guardEn, ...dnspageEn, ...resolverEn, ...nodepresetEn, ...adblockEn };
+export const en = { ...core, ...opsEn, ...usersEn, ...securityEn, ...profilesEn, ...subsEn, ...healthEn, ...updatesEn, ...awgEn, ...warpEn, ...integrationsEn, ...telegramEn, ...portsEn, ...editionEn, ...checksEn, ...decoyEn, ...bulkEn, ...countryEn, ...probesEn, ...connectionsEn, ...journalEn, ...relayEn, ...waysEn, ...tgproxyEn, ...clientcompatEn, ...protocolsEn, ...aiEn, ...graphEn, ...waysgraphEn, ...fleetmapEn, ...observabilityEn, ...debugEn, ...resourcesEn, ...tasksEn, ...followupEn, ...osupdatesEn, ...fleetuiEn, ...clientlogsEn, ...trusttunnelEn, ...dnstunnelEn, ...mistEn,...tcpshareEn, ...subhostEn, ...submirrorEn, ...shellEn, ...hideEn, ...overviewEn, ...nodesviewEn, ...windowsEn, ...nodepageEn, ...userslistEn, ...userspageEn, ...usersgroupEn, ...usersextraEn, ...decoysitesEn, ...planwordsEn, ...nodeswaysEn, ...nodewaysEn, ...profilespageEn, ...profileversionsEn, ...healthpageEn, ...reachpageEn, ...profilesrvEn, ...profilenewEn, ...subspnEn, ...subshxEn, ...subsrtEn, ...subsdnsEn, ...updatespageEn, ...settingspageEn, ...aipageEn, ...igpageEn, ...igregEn, ...aspageEn, ...nodeshareEn, ...channelEn, ...countrynowEn, ...sniEn, ...peoplenotifyEn, ...guardEn, ...dnspageEn, ...resolverEn, ...nodepresetEn, ...adblockEn, ...routerpageEn, ...routerloginEn };
 
 export type Messages = typeof en;
 export type MessageKey = keyof Messages;

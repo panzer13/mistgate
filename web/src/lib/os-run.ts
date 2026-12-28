@@ -11,6 +11,7 @@ import { kernelBlock, kernelWhyKey, parseKernelBlock } from "./os-kernels";
 import { osUpdatesQuery, type OsRow, type OsRun, type OsStepRow } from "./os-updates";
 import { plain } from "./plain";
 import { callErrorText, failedProfilesText, isCancelWait } from "./updates";
+import { reveal } from "./private";
 
 // The run of an OS update on one node: install the security updates and/or reboot (UpdateService.StartOsRollout), watch
 // the step, close a stopped run (CancelOsRollout), refresh the package lists (RefreshOsUpdates). The data is in
@@ -34,6 +35,8 @@ export type OsNodeRun =
   | { kind: "idle" }
   /** A step is waiting or under way (the progress bar). */
   | { kind: "running"; step: OsStepRow; rollout: OsRun }
+  /** The only node of a paused run still waits: the owner goes on or cancels here (a run of several has its card for that). */
+  | { kind: "held"; step: OsStepRow; rollout: OsRun }
   /** A step ended; `stopped` = the run waits for the owner's Close (a banner and the button). */
   | { kind: "result"; step: OsStepRow; rollout: OsRun; stopped: boolean };
 
@@ -41,7 +44,11 @@ export type OsNodeRun =
 export function osRunOf(row: Pick<OsRow, "step" | "rollout">, nowSec = Date.now() / 1000): OsNodeRun {
   const { step, rollout } = row;
   if (!step || !rollout || step.state === OsStepState.UNSPECIFIED) return { kind: "idle" };
-  if (stepOpen(step)) return rollout.status === OsRolloutStatus.RUNNING ? { kind: "running", step, rollout } : { kind: "idle" };
+  if (stepOpen(step)) {
+    if (rollout.status === OsRolloutStatus.RUNNING) return { kind: "running", step, rollout };
+    const held = rollout.status === OsRolloutStatus.PAUSED && rollout.steps.length === 1 && !isCancelWait(rollout.pauseKey, rollout.pauseParams);
+    return held ? { kind: "held", step, rollout } : { kind: "idle" };
+  }
   const stopped = rollout.status === OsRolloutStatus.PAUSED;
   const ended = step.finishedUnix || rollout.finishedUnix || rollout.createdUnix;
   return stopped || nowSec - ended <= resultHorizonS ? { kind: "result", step, rollout, stopped } : { kind: "idle" };
@@ -87,7 +94,7 @@ export function elapsedText(t: T, sinceUnix: number, nowSec: number): string {
 /** The profile names a gating step is waiting for (`params.gate_names` is a JSON array the panel wrote); [] when it names none. */
 function gateNames(params: Record<string, string>): string[] {
   try {
-    const v: unknown = JSON.parse(params.gate_names ?? "[]");
+    const v: unknown = JSON.parse(reveal(params.gate_names ?? "[]"));
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
@@ -96,7 +103,8 @@ function gateNames(params: Record<string, string>): string[] {
 
 /** What the check after the job still waits for, as the panel recorded it on the step; "" until it has said (or for an older panel). */
 export function gateWaitText(t: T, params: Record<string, string> = {}): string {
-  switch (params.gate_for) {
+  const gateFor = reveal(params.gate_for ?? "");
+  switch (gateFor) {
     case "profiles": {
       const names = gateNames(params).join(", ");
       const more = Number(params.gate_more) || 0;
@@ -105,7 +113,7 @@ export function gateWaitText(t: T, params: Record<string, string> = {}): string 
     case "settings":
     case "warp":
     case "job":
-      return t(`os.gate.${params.gate_for}`);
+      return t(`os.gate.${gateFor}`);
     default:
       return "";
   }
@@ -141,7 +149,7 @@ export function stepReason(t: T, errorKey: string, params: Record<string, string
   // a check that named the profiles that did not pass says them, in the words of the agent update
   const named = key === "probe_failed" ? failedProfilesText(t, params) : "";
   const title = named || (hasKey(stepKey) ? t(stepKey) : t("os.step.err.unknown", { code: key }));
-  return { title, detail: withJobCode.has(key) ? jobErrorText(t, params.code ?? "", params.package) : "" };
+  return { title, detail: withJobCode.has(key) ? jobErrorText(t, reveal(params.code ?? ""), params.package) : "" };
 }
 
 /** The whole reason as one text ("title detail"), for an alert or an event line. */
@@ -183,7 +191,7 @@ export function resultLine(t: T, step: OsStepRow, lead = true): string {
   const upgraded = Number(p.upgraded);
   const to = step.kernelTo || p.kernel || "";
   const kernel = to ? (step.kernelFrom && step.kernelFrom !== to ? t("os.done.kernelChange", { from: step.kernelFrom, to }) : t("os.done.kernel", { kernel: to })) : "";
-  const rebootKey = `os.done.reboot.${p.reboot}`;
+  const rebootKey = `os.done.reboot.${reveal(p.reboot ?? "")}`;
   const reboot = p.reboot && hasKey(rebootKey) ? t(rebootKey) : "";
   return [lead ? t("os.state.passed") : "", kernel, upgraded > 0 ? t.n("os.done.upgraded", upgraded) : "", reboot].filter(Boolean).join(" · ");
 }

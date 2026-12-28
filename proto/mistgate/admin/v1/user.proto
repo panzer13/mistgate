@@ -4,6 +4,7 @@ package mistgate.admin.v1;
 
 import "mistgate/admin/v1/common.proto";
 import "mistgate/admin/v1/profile.proto";
+import "mistgate/admin/v1/subscription.proto";
 
 // Users screen, create-user modal, user detail. Product rules:
 //  - Every user gets Happ and Amnezia by default; Telegram and the official TrustTunnel app are opt-in.
@@ -381,7 +382,7 @@ message Device {
   // With enrolled: the user's link was changed since the device connected, so it waits to reconnect on its own (the app
   // gets link_changed and enrols again at its next sync).
   bool enrol_link_stale = 22;
-  // The device has no connection or subscription fetch within the configured idle period; its credentials remain valid.
+  // The device has no connection or subscription fetch within the configured idle period; the nodes may leave its keys out (device limit).
   bool idle = 23;
   // When it crossed the idle threshold (last node connection, else last fetch/sync, else creation time); 0 when not idle.
   int64 idle_since_unix = 24 [jstype = JS_NUMBER];
@@ -399,6 +400,23 @@ message Device {
   // The same for a plain WireGuard key with the route "ru-direct": the list of Russian services in the file is not the one the panel has
   // now. The key works. Only GetUser fills it.
   bool route_stale = 29;
+  // The format the app last took the subscription in (BASE64_URIS, MIHOMO_YAML, XRAY_JSON, SINGBOX_JSON). UNSPECIFIED = not known:
+  // it has not fetched since the panel began to remember it, or the device takes no server from the link that a format could
+  // leave out (the shared place, a key, a device connected through the client API, a person without access). Only GetUser fills it.
+  SubFormat sub_format = 30;
+  // The person's servers that sub_format does not carry, by the profiles as they are now, not as they were at the fetch.
+  repeated LeftOutServer left_out = 31;
+  // With left_out: the person has no server that sub_format carries.
+  bool left_out_all = 32;
+}
+
+// A profile on a node that a subscription format does not carry.
+message LeftOutServer {
+  string node_id = 1;
+  string node_name = 2;
+  string profile_name = 3;
+  // Why: the codes of ProfileFormat.note of a format with ok = false.
+  string note = 4;
 }
 
 enum DeviceKind {
@@ -683,8 +701,21 @@ message GetSubscriptionLinkResponse {
   string url = 1;
   // The password of the user's page for this link (xxxx-xxxx), derived from the token and the password's number: a new link is a
   // new password, and so is a change of the password (UpdateUser page_password_action). Empty when the instance does not ask for one
-  // or this person's password was removed (User.page_open). Like the link, never shown to agents.
+  // or this person's password was removed (User.page_open): page_password_state says which. Like the link, never shown to agents.
   string page_password = 2;
+  // Read together with page_password, so the two always agree.
+  PagePasswordState page_password_state = 3;
+}
+
+// Whether the page of a person asks for a password, and if not, why.
+enum PagePasswordState {
+  PAGE_PASSWORD_STATE_UNSPECIFIED = 0; // a panel older than the field
+  // It asks: page_password is the password.
+  PAGE_PASSWORD_STATE_SET = 1;
+  // The password of this person was removed (User.page_open): their page opens on the link alone.
+  PAGE_PASSWORD_STATE_REMOVED = 2;
+  // The instance asks nobody (SubscriptionSettings.user_page.require_page_password is off), whatever User.page_open says.
+  PAGE_PASSWORD_STATE_OFF = 3;
 }
 
 message GetTelegramLinksRequest {

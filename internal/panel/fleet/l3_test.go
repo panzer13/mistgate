@@ -577,7 +577,7 @@ func TestNodeHealthTextIsClippedBeforeItIsStored(t *testing.T) {
 	now := x.clock.now().Unix()
 	long := strings.Repeat("x", 4096)
 	warp := &agentv1.WarpHealth{State: agentv1.WarpState_WARP_STATE_DOWN, Backend: long, Endpoint: long,
-		WarpFlag: long, Colo: long, LastError: long, ProbeCloudflare: &agentv1.WarpProbeResult{FailureCode: long},
+		WarpFlag: long, Colo: long, ExitCountry: long, LastError: long, ProbeCloudflare: &agentv1.WarpProbeResult{FailureCode: long},
 		ProbeOther: &agentv1.WarpProbeResult{FailureCode: long}}
 	frame := awgBatch(1, now, "inb_awg", 1, warp)
 	frame.GetStats().Health[0].Awg.Backend = long
@@ -592,7 +592,7 @@ func TestNodeHealthTextIsClippedBeforeItIsStored(t *testing.T) {
 		t.Fatalf("stored AWG text lengths = %d, %d", len(awg.Backend), len(awg.BackendVersion))
 	}
 	got := x.wm.lastHealth()
-	if got == nil || len(got.Backend) != 32 || len(got.Endpoint) != 64 || len(got.WarpFlag) != 16 || len(got.Colo) != 16 ||
+	if got == nil || len(got.Backend) != 32 || len(got.Endpoint) != 64 || len(got.WarpFlag) != 16 || len(got.Colo) != 16 || len(got.ExitCountry) != 16 ||
 		len(got.LastError) != 128 || len(got.GetProbeCloudflare().FailureCode) != 64 || len(got.GetProbeOther().FailureCode) != 64 {
 		t.Fatalf("stored WARP text was not clipped: %+v", got)
 	}
@@ -691,14 +691,26 @@ func TestWarpEventsReachTheModuleWithoutBlockingTheStream(t *testing.T) {
 		return rr == 1 && len(attn) == 2 && attn[1] == "down_after_ladder"
 	})
 
-	// Other events do not reach the module.
-	c.send(6, &agentv1.ConnectRequest{Seq: 6, Message: &agentv1.ConnectRequest_Event{Event: &agentv1.Event{Code: "warp_state", TimeUnix: time.Now().Unix()}}})
+	// A node that says so again and again does not make the panel ask Cloudflare each time; the next round of the ladder does.
+	c.send(6, warpEvent(6, "down_after_ladder"))
+	within(t, "attention for the repeat", func() bool { _, _, _, attn := x.wm.counts(); return len(attn) == 3 })
 	c.ack()
-	if _, _, _, attn := x.wm.counts(); len(attn) != 2 {
+	time.Sleep(100 * time.Millisecond)
+	if _, _, rr, _ := x.wm.counts(); rr != 1 {
+		t.Errorf("the account was checked %d times within the gap", rr)
+	}
+	x.clock.add(warpCheckGap)
+	c.send(7, warpEvent(7, "down_after_ladder"))
+	within(t, "the check of the next round", func() bool { _, _, rr, _ := x.wm.counts(); return rr == 2 })
+
+	// Other events do not reach the module.
+	c.send(8, &agentv1.ConnectRequest{Seq: 8, Message: &agentv1.ConnectRequest_Event{Event: &agentv1.Event{Code: "warp_state", TimeUnix: time.Now().Unix()}}})
+	c.ack()
+	if _, _, _, attn := x.wm.counts(); len(attn) != 4 {
 		t.Errorf("a warp_state event became attention: %v", attn)
 	}
 	// And the events themselves are stored like any event.
-	if n := x.count(`SELECT count(*) FROM event WHERE code = 'warp_needs_attention'`); n != 5 {
+	if n := x.count(`SELECT count(*) FROM event WHERE code = 'warp_needs_attention'`); n != 7 {
 		t.Errorf("stored warp_needs_attention events: %d", n)
 	}
 }

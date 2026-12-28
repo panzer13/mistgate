@@ -52,6 +52,7 @@ type Service struct {
 	retryWaits []time.Duration
 	// notify sends a follow-up's problem to Telegram (SetFollowUpNotifier); nil: nothing is sent
 	notify FollowUpNotifier
+	memory memoryModule
 }
 
 type activeAssistantTurn struct {
@@ -99,6 +100,7 @@ func New(c Config) *Service {
 		}
 	}
 	if s.st != nil && s.vault != nil {
+		s.openMemory()
 		if err := s.ensureRows(context.Background()); err != nil {
 			s.log.Warn("assistant storage initialization failed", "err", err)
 		} else {
@@ -180,7 +182,7 @@ func (s *Service) access(ctx context.Context, admin store.Admin) (*adminv1.GetAs
 		resp.Reason = "assistant_off"
 		return resp, nil
 	}
-	if !auth.AssistantAudienceAllows(settings.audience, admin.Role) {
+	if !auth.AssistantAudienceAllows(int64(settings.audience), admin.Role) {
 		resp.Reason = "not_allowed"
 		return resp, nil
 	}

@@ -27,6 +27,7 @@ require (
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/google/jsonschema-go v0.4.3
+	github.com/limeflash/quipu-embed/go v0.3.0
 	github.com/mdlayher/genetlink v1.4.0
 	github.com/mdlayher/netlink v1.11.2
 	github.com/miekg/dns v1.1.73
@@ -236,7 +237,7 @@ replace github.com/xtls/xray-core => github.com/Mistgate/Xray-core v0.0.0-202611
 // b996849db0c1 (2026-11-14, the one require names) plus the commits of its branch mistgate: wire format 2 with a device key,
 // a facade without sockets or files (mgdns), a zone responder, hooks for dialing and DNS, limits. From the public fork
 // github.com/Mistgate/MasterDnsVPN (its MISTGATE.md says what and why). Pin a commit of the fork, not a branch.
-replace masterdnsvpn-go => github.com/Mistgate/MasterDnsVPN v0.0.0-20261201015347-cb8d620bacc6
+replace masterdnsvpn-go => github.com/Mistgate/MasterDnsVPN v0.0.0-20261225120551-2072170d6da3
 
 // Connect with NewUnaryHandler cut to what has to know the message types (third_party/connect/MISTGATE.md): upstream
 // stencils the whole handler for every pair of request and response structs, 15 KB of wasm for each of the panel's 270

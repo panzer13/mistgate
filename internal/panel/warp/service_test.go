@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +198,92 @@ func TestRegisterRateLimited(t *testing.T) {
 	}
 	if _, err := e.st.WarpAccount(e.ctx, node); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Cloudflare says how long to wait: a short wait is waited out, a long one is told at once and kept to by the next click.
+func TestRegisterHeedsRetryAfter(t *testing.T) {
+	e := newEnv(t)
+	node := e.addNode("de1")
+	e.cf.rate429, e.cf.retryAfter = 1, "7"
+	if _, err := e.register(node); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.sleeps, []time.Duration{7 * time.Second}) {
+		t.Errorf("waits = %v", e.sleeps)
+	}
+
+	e = newEnv(t)
+	node = e.addNode("de1")
+	e.cf.rate429, e.cf.retryAfter = 1, "60"
+	for range 2 { // the second click comes before the minute is over: nothing is sent
+		_, err := e.register(node)
+		e.wantErr(err, connect.CodeResourceExhausted, "cloudflare_rate_limited: status=429")
+		if n := e.cf.count("POST"); n != 1 || len(e.sleeps) != 0 {
+			t.Fatalf("%d attempts, waits %v", n, e.sleeps)
+		}
+	}
+	e.now = e.now.Add(time.Minute)
+	if _, err := e.register(node); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With too little of the job's time left a registration is not sent: its answer could come too late to be stored.
+func TestRegisterNeedsTimeForTheAnswer(t *testing.T) {
+	e := newEnv(t)
+	n, err := e.st.Node(e.ctx, e.addNode("de1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		left  time.Duration
+		posts int
+	}{{registerTime - time.Second, 0}, {registerTime + 5*time.Second, 1}} { // the second: 429, and no time for the 7 s it asks for
+		e.cf.rate429, e.cf.retryAfter = 1, "7"
+		ctx, cancel := context.WithTimeout(e.ctx, c.left)
+		_, _, err = e.s.registerWith(ctx, n, e.s.params(ctx), TOSURL, "auto")
+		cancel()
+		if got := e.cf.count("POST"); err == nil || got != c.posts || len(e.sleeps) != 0 {
+			t.Errorf("%v left: %v, %d registrations, waits %v", c.left, err, got, e.sleeps)
+		}
+	}
+	e.wantErr(err, connect.CodeResourceExhausted, "cloudflare_rate_limited: status=429")
+}
+
+// When nothing would be sent, because Cloudflare asks to wait or the job's time runs out, the automatic replacement keeps its
+// attempt of the hour.
+func TestAutoReregisterKeepsItsHourWhenNothingIsSent(t *testing.T) {
+	for name, c := range map[string]struct{ quiet, left time.Duration }{
+		"a long silence":                {time.Minute, 2 * time.Minute},
+		"no time":                       {0, registerTime - time.Second},
+		"no time after a short silence": {8 * time.Second, registerTime + 4*time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			node := e.addNode("de1")
+			if _, err := e.register(node); err != nil {
+				t.Fatal(err)
+			}
+			e.autoReregister()
+			e.now = e.now.Add(10 * time.Minute)
+			e.s.quiet = e.now.Add(c.quiet)
+			e.cf.revoke(1)
+			ctx, cancel := context.WithTimeout(e.ctx, c.left)
+			defer cancel()
+			for _, try := range []struct {
+				ctx  context.Context
+				want bool
+			}{{ctx, false}, {e.ctx, true}} {
+				if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := e.s.AutoReregister(try.ctx, node); ok != try.want || err != nil {
+					t.Fatalf("replaced = %v, %v; want %v", ok, err, try.want)
+				}
+				e.now = e.now.Add(10 * time.Minute)
+			}
+		})
 	}
 }
 
@@ -525,15 +613,23 @@ func TestAutoReregister(t *testing.T) {
 	if try() {
 		t.Fatal("re-registered an account that needs no attention")
 	}
+	if err := e.s.NeedsAttention(e.ctx, node, "table_in_use"); err != nil {
+		t.Fatal(err)
+	}
+	ok := try()
+	if row, _ := e.st.WarpAccount(e.ctx, node); ok || row.Attention != "table_in_use" || e.cf.count("GET") != 0 {
+		t.Fatal("another trouble of the node was taken for the account's")
+	}
 	if err := e.s.NeedsAttention(e.ctx, node, "revoked"); err != nil {
 		t.Fatal(err)
 	}
+	e.cf.revoke(1)
 	if !try() {
 		t.Fatal("did not re-register")
 	}
 	row, _ := e.st.WarpAccount(e.ctx, node)
 	x, _ := e.s.open(row)
-	if x.Token != "tok-SECRET-2" || row.Attention != "" || row.TOSAcceptedBy != "auto" || !e.cf.reg(1).deleted || e.cf.reg(2).deleted {
+	if x.Token != "tok-SECRET-2" || row.Attention != "" || row.TOSAcceptedBy != "auto" || e.cf.count("DELETE /reg/dev-SECRET-1") != 1 || e.cf.reg(2).deleted {
 		t.Errorf("after re-registration: token %q attention %q tos by %q, old deleted %v", x.Token, row.Attention, row.TOSAcceptedBy, e.cf.reg(1).deleted)
 	}
 	var auto bool
@@ -544,12 +640,16 @@ func TestAutoReregister(t *testing.T) {
 		t.Errorf("audit = %v", e.auditActions())
 	}
 
-	// At most once an hour per node.
-	if err := e.s.NeedsAttention(e.ctx, node, "revoked"); err != nil {
+	// At most once an hour per node; the owner then sees that the account is gone.
+	if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
 		t.Fatal(err)
 	}
+	e.cf.revoke(2)
 	if try() {
 		t.Fatal("re-registered twice within an hour")
+	}
+	if row, _ := e.st.WarpAccount(e.ctx, node); row.Attention != "revoked" {
+		t.Fatalf("attention within the hour = %q, want revoked", row.Attention)
 	}
 	e.now = e.now.Add(61 * time.Minute)
 	if !try() {
@@ -584,9 +684,11 @@ func TestAutoReregisterLimitPersistsAcrossRestart(t *testing.T) {
 	if err := e.s.NeedsAttention(e.ctx, node, "revoked"); err != nil {
 		t.Fatal(err)
 	}
+	e.cf.revoke(1)
 	if ok, err := e.s.AutoReregister(e.ctx, node); err != nil || !ok {
 		t.Fatalf("first auto-registration: ok=%v err=%v", ok, err)
 	}
+	e.cf.revoke(2)
 
 	old := e.s
 	restarted, err := New(e.st, old.v, old.fl, old.cfg)
@@ -617,11 +719,38 @@ func TestAutoReregisterHonorsCallerDeadline(t *testing.T) {
 	if err := e.s.NeedsAttention(e.ctx, node, "revoked"); err != nil {
 		t.Fatal(err)
 	}
+	e.cf.revoke(1)
 	before := e.cf.count("POST")
 	ctx, cancel := context.WithDeadline(e.ctx, time.Now().Add(-time.Second))
 	defer cancel()
 	if ok, err := e.s.AutoReregister(ctx, node); ok || e.cf.count("POST") != before {
 		t.Fatalf("expired ladder deadline re-registered: ok=%v err=%v POST count=%d, want no registration", ok, err, e.cf.count("POST"))
+	}
+}
+
+// The country is taken only as two letters; what an old node leaves out, or nobody knows, is "". A stored field this panel does not
+// know (a newer panel wrote it, then the owner went back) does not lose the rest.
+func TestExitCountryOfANode(t *testing.T) {
+	for in, want := range map[string]string{"DE": "DE", "nl": "NL", "": "", "XX": "", "xx": "", "D1": "", "DEU": "", "Д": ""} {
+		e := newEnv(t)
+		node := e.addNode("de1")
+		if _, err := e.register(node); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.StoreHealth(e.ctx, node, &agentv1.WarpHealth{State: agentv1.WarpState_WARP_STATE_UP, Colo: "FRA", ExitCountry: in}); err != nil {
+			t.Fatal(err)
+		}
+		g, err := e.rpc().GetWarp(e.ctx, connect.NewRequest(&adminv1.GetWarpRequest{NodeId: node}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := g.Msg.Health; h.GetColo() != "FRA" || h.GetExitCountry() != want {
+			t.Errorf("country %q: %+v, want %q", in, h, want)
+		}
+	}
+	h := healthMsg(store.WarpAccountRow{HealthJSON: `{"state":"WARP_STATE_UP","colo":"FRA","exitCountry":"DE","someday":"x"}`})
+	if h == nil || h.Colo != "FRA" || h.ExitCountry != "DE" {
+		t.Errorf("a stored field from a newer panel lost the rest: %+v", h)
 	}
 }
 
@@ -673,7 +802,7 @@ func TestStoreHealthAndPending(t *testing.T) {
 	if _, err := e.register(node); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.StoreHealth(e.ctx, node, &agentv1.WarpHealth{State: agentv1.WarpState_WARP_STATE_UP, Colo: "FRA", WarpFlag: "on",
+	if err := e.s.StoreHealth(e.ctx, node, &agentv1.WarpHealth{State: agentv1.WarpState_WARP_STATE_UP, Colo: "FRA", ExitCountry: "de", WarpFlag: "on",
 		ProbeCloudflareOk: true, ProbeOtherOk: true, LastHandshakeUnix: 42, RxBytes: 7, CheckedUnix: 99,
 		ProbeCloudflare: &agentv1.WarpProbeResult{Ok: false, LatencyMs: 6000, AtUnix: 99}}); err != nil {
 		t.Fatal(err)
@@ -684,7 +813,7 @@ func TestStoreHealthAndPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := g.Msg.Health
-	if h == nil || h.State != adminv1.WarpState_WARP_STATE_UP || h.Colo != "FRA" || h.WarpFlag != "on" || !h.ProbeOtherOk || h.RxBytes != 7 ||
+	if h == nil || h.State != adminv1.WarpState_WARP_STATE_UP || h.Colo != "FRA" || h.ExitCountry != "DE" || h.WarpFlag != "on" || !h.ProbeOtherOk || h.RxBytes != 7 ||
 		h.ReportedUnix != e.now.Unix() || !g.Msg.AgentSupports || g.Msg.TosUrl != TOSURL || g.Msg.PendingApply {
 		t.Errorf("GetWarp = %+v", g.Msg)
 	}
@@ -729,5 +858,218 @@ func TestCloudflareErrors(t *testing.T) {
 	e.wantErr(err, connect.CodeUnavailable, "cloudflare_unreachable")
 	if strings.Contains(e.log.String(), "SECRET") {
 		t.Error("log has a secret")
+	}
+}
+
+// Before an automatic replacement Cloudflare is asked about the account, and only a clear "revoked" replaces it: a node that
+// cannot reach Cloudflare for an hour must not lose a good account (and its exit address).
+func TestAutoReregisterAsksCloudflareFirst(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		status   int // what GET of the device answers; 0 = the device, -1 = the connection is cut
+		want     string
+		replaced bool
+	}{
+		{"alive", 0, "account_alive", false},
+		{"401", http.StatusUnauthorized, "", true},
+		{"404", http.StatusNotFound, "", true},
+		{"410", http.StatusGone, "", true},
+		{"403", http.StatusForbidden, "account_unanswered", false},
+		{"429", http.StatusTooManyRequests, "account_unanswered", false},
+		{"500", http.StatusInternalServerError, "account_unanswered", false},
+		{"503", http.StatusServiceUnavailable, "account_unanswered", false},
+		{"no answer", -1, "account_unanswered", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			node := e.addNode("de1")
+			if _, err := e.register(node); err != nil {
+				t.Fatal(err)
+			}
+			e.autoReregister()
+			if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+				t.Fatal(err)
+			}
+			var during string
+			e.cf.onGet = func() {
+				row, _ := e.st.WarpAccount(e.ctx, node)
+				during = row.Attention
+			}
+			e.cf.getStatus = c.status
+			ok, err := e.s.AutoReregister(e.ctx, node)
+			if ok != c.replaced || err != nil {
+				t.Fatalf("replaced = %v, %v; want %v", ok, err, c.replaced)
+			}
+			if during != "account_checking" {
+				t.Errorf("attention during the check = %q", during)
+			}
+			posts := 1
+			if c.replaced {
+				posts = 2
+			}
+			row, _ := e.st.WarpAccount(e.ctx, node)
+			if row.Attention != c.want || e.cf.count("POST") != posts {
+				t.Errorf("attention %q, %d registrations; want %q, %d", row.Attention, e.cf.count("POST"), c.want, posts)
+			}
+			if !c.replaced && e.cf.count("DELETE") != 0 {
+				t.Error("the device of an account that stays was deleted")
+			}
+
+			// A check without an answer does not use up the hour: the next round of the node's ladder may still replace.
+			if c.want != "" {
+				e.cf.getStatus = http.StatusNotFound
+				if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := e.s.AutoReregister(e.ctx, node); !ok || err != nil {
+					t.Errorf("the next round: %v %v", ok, err)
+				}
+			}
+			e.noSecrets()
+		})
+	}
+}
+
+// What happens while Cloudflare is asked wins: a tunnel that came up clears the attention, and the answer must neither replace the
+// account nor bring a note back that nothing would clear.
+func TestAutoReregisterYieldsToWhatHappensMeanwhile(t *testing.T) {
+	for _, meanwhile := range []string{"", "table_in_use"} {
+		for _, status := range []int{0, http.StatusNotFound} {
+			e := newEnv(t)
+			node := e.addNode("de1")
+			if _, err := e.register(node); err != nil {
+				t.Fatal(err)
+			}
+			e.autoReregister()
+			if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+				t.Fatal(err)
+			}
+			e.cf.getStatus = status
+			e.cf.onGet = func() {
+				if err := e.s.NeedsAttention(e.ctx, node, meanwhile); err != nil {
+					t.Error(err)
+				}
+			}
+			ok, err := e.s.AutoReregister(e.ctx, node)
+			row, _ := e.st.WarpAccount(e.ctx, node)
+			if ok || err != nil || row.Attention != meanwhile || e.cf.count("POST") != 1 {
+				t.Errorf("%q during a %d: replaced %v, %v, attention %q, %d registrations", meanwhile, status, ok, err, row.Attention, e.cf.count("POST"))
+			}
+		}
+	}
+}
+
+// The answer is recorded also when the time of the job ran out on the question, and a check that was cut off with the panel does
+// not read "checking" for good.
+func TestAccountCheckNeverHangs(t *testing.T) {
+	e := newEnv(t)
+	node := e.addNode("de1")
+	if _, err := e.register(node); err != nil {
+		t.Fatal(err)
+	}
+	e.autoReregister()
+	if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	e.cf.onGet, e.cf.noAnswer = cancel, true // an answer sent right away could be read before the cancellation is seen
+	if ok, err := e.s.AutoReregister(ctx, node); ok || err != nil {
+		t.Fatalf("a check out of time: %v %v", ok, err)
+	}
+	reason := func() string {
+		t.Helper()
+		g, err := e.rpc().GetWarp(e.ctx, connect.NewRequest(&adminv1.GetWarpRequest{NodeId: node}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Msg.NeedsAttention != (g.Msg.AttentionReason != "") {
+			t.Errorf("needs_attention %v with %q", g.Msg.NeedsAttention, g.Msg.AttentionReason)
+		}
+		return g.Msg.AttentionReason
+	}
+	if got := reason(); got != "account_unanswered" {
+		t.Errorf("after a check out of time: %q", got)
+	}
+	if err := e.s.NeedsAttention(e.ctx, node, "account_checking"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reason(); got != "account_checking" {
+		t.Errorf("a check on now: %q", got)
+	}
+	e.now = e.now.Add(3 * time.Minute)
+	if got := reason(); got != "down_after_ladder" {
+		t.Errorf("a check nobody finished: %q", got)
+	}
+}
+
+// The node's ladder ends while its earlier wish, to have the account read again, is still being answered: the answer must not wipe
+// out the newer word, or the check of that round would not happen.
+func TestRefreshKeepsWhatCameDuringIt(t *testing.T) {
+	for _, before := range []string{"revoked", "down_after_ladder"} {
+		t.Run(before, func(t *testing.T) { refreshKeepsWhatCameDuringIt(t, before) })
+	}
+}
+
+func refreshKeepsWhatCameDuringIt(t *testing.T, before string) {
+	e := newEnv(t)
+	node := e.addNode("de1")
+	if _, err := e.register(node); err != nil {
+		t.Fatal(err)
+	}
+	e.autoReregister()
+	if err := e.s.NeedsAttention(e.ctx, node, before); err != nil {
+		t.Fatal(err)
+	}
+	e.cf.onGet = func() {
+		e.now = e.now.Add(time.Second)
+		if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := e.s.RefreshByNode(e.ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	e.cf.onGet = nil
+	if ok, err := e.s.AutoReregister(e.ctx, node); ok || err != nil {
+		t.Fatalf("replaced a live account: %v %v", ok, err)
+	}
+	if row, _ := e.st.WarpAccount(e.ctx, node); row.Attention != "account_alive" {
+		t.Errorf("attention = %q, want account_alive", row.Attention)
+	}
+	// nothing came during this one: it clears the attention as before
+	if err := e.s.RefreshByNode(e.ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := e.st.WarpAccount(e.ctx, node); row.Attention != "" {
+		t.Errorf("attention after a plain refresh = %q", row.Attention)
+	}
+}
+
+// Without a token nothing can confirm that the account is gone, so it stays, and Cloudflare is not asked.
+func TestAutoReregisterNeedsAToken(t *testing.T) {
+	e := newEnv(t)
+	node := e.addNode("de1")
+	if _, err := e.register(node); err != nil {
+		t.Fatal(err)
+	}
+	e.autoReregister()
+	row, err := e.st.WarpAccount(e.ctx, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := e.s.open(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.Token = ""
+	if err := e.st.SetWarpSecret(e.ctx, node, e.s.seal(node, x), row.AccountType, e.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.NeedsAttention(e.ctx, node, "down_after_ladder"); err != nil {
+		t.Fatal(err)
+	}
+	e.cf.revoke(1)
+	if ok, err := e.s.AutoReregister(e.ctx, node); ok || err != nil || e.cf.count("GET") != 0 || e.cf.count("POST") != 1 {
+		t.Errorf("without a token: %v %v, calls %v", ok, err, e.cf.callLog())
 	}
 }

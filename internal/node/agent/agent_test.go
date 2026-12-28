@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
 	"github.com/mistgate/mistgate/internal/agentcap"
+	"github.com/mistgate/mistgate/internal/node/awg"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/hostctl"
 	"github.com/mistgate/mistgate/internal/plugin"
@@ -970,6 +971,44 @@ func TestCertificateRenewal(t *testing.T) {
 	}
 }
 
+// An engine says since when on the node's clock, and the panel gets it on its own: corrected once, by the offset as it is
+// now. An engine that started before the first HelloAck, a new HelloAck and a step of the node's clock change nothing.
+func TestTimesReachThePanelOnItsClock(t *testing.T) {
+	for _, skew := range []time.Duration{-24 * time.Hour, -10 * time.Minute, 10 * time.Minute, 24 * time.Hour} {
+		h := newHarness(t, harnessOpts{noStart: true})
+		spec := plugin.InboundSpec{ID: "i1", Protocol: "fake", Enabled: true}
+		if _, err := h.eng.Apply(context.Background(), spec, []plugin.UserCred{{CredID: "c1"}}); err != nil {
+			t.Fatal(err)
+		}
+		h.eng.setEmit(true)
+		started := time.Now()
+		h.eng.since = started
+		wg := newFakeAwg(nil)
+		wg.setHealth(awg.InboundHealth{InboundID: "i1", NewestHandshakeUnix: started.Unix()})
+		h.a.engines[awg.Protocol] = wg
+		check := func(when string, want time.Time) {
+			t.Helper()
+			b := h.a.buildBatch(context.Background(), time.Now().Add(-time.Second), time.Now())
+			if len(b.Health) != 1 || len(b.Sessions) != 1 {
+				t.Fatalf("health %v, sessions %v: want one of each", b.Health, b.Sessions)
+			}
+			for what, got := range map[string]int64{"inbound": b.Health[0].StartedAtUnix, "session": b.Sessions[0].ConnectedAtUnix,
+				"newest handshake": b.Health[0].Awg.GetNewestHandshakeUnix()} {
+				if d := got - want.Unix(); d < -2 || d > 2 {
+					t.Errorf("skew %v, %s: the %s is %d s off", skew, when, what, d)
+				}
+			}
+		}
+		h.a.onHelloAck(&pb.HelloAck{ServerTimeUnix: time.Now().Add(skew).Unix()})
+		check("after the HelloAck", started.Add(skew))
+		h.a.elapsed = func(time.Time) (wall, mono time.Duration) { return time.Minute + skew, time.Minute }
+		check("the node's clock put right", started)
+		h.a.elapsed = nil
+		h.a.onHelloAck(&pb.HelloAck{ServerTimeUnix: time.Now().Unix()})
+		check("after the next HelloAck", started)
+	}
+}
+
 func TestClockSkewEvent(t *testing.T) {
 	panel := newFakePanel(t)
 	panel.serverSkew.Store(120)
@@ -983,6 +1022,12 @@ func TestClockSkewEvent(t *testing.T) {
 	if off := h.a.offset.Load(); off < 118 || off > 122 {
 		t.Errorf("offset = %d", off)
 	}
+	// The statistics carry the panel's time too: the use of a device is dated by the end of the batch (panel, fleet.batchTime).
+	eventually(t, func() bool {
+		st := panel.statsSeen()
+		ahead := st.GetIntervalEndUnix() - time.Now().Unix()
+		return ahead > 115 && ahead < 125
+	}, "statistics in the panel's time")
 }
 
 func TestNoHelloAckIsAnError(t *testing.T) {

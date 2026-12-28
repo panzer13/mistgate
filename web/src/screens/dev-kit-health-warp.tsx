@@ -78,6 +78,7 @@ const health = (over: object = {}) => ({
   lastHandshakeUnix: NOW - 40,
   warpFlag: "on",
   colo: "ARN",
+  exitCountry: "SE",
   probeCloudflareOk: true,
   probeOtherOk: true,
   consecutiveFailures: 0,
@@ -115,6 +116,16 @@ const warpCards = [
       attentionReason: "down_after_ladder",
     }),
   },
+  ...[["checking", "sg1", "Down: the account is being checked"], ["alive", "msk1", "Down: the account is fine"], ["unanswered", "est1", "Down: Cloudflare did not answer"]].map(([found, name = "", title = ""]) => ({
+    id: `nod_w_${found}`,
+    name,
+    title,
+    data: warp({
+      health: health({ state: WarpState.DOWN, lastHandshakeUnix: NOW - 3 * h - 300, consecutiveFailures: 37, lastError: "handshake_stale; ladder: owner action needed", probeCloudflareOk: false, probeOtherOk: false, probeCloudflare: dead, probeOther: dead }),
+      needsAttention: true,
+      attentionReason: `account_${found}`,
+    }),
+  })),
   {
     id: "nod_w_revoked",
     name: "de2",

@@ -97,6 +97,7 @@ type Service struct {
 
 	mu      sync.Mutex // serialises every change of an account, and therefore every call to Cloudflare
 	lastReg time.Time  // when the last registration call ended (mu)
+	quiet   time.Time  // until when Cloudflare asked not to register again (mu)
 
 	// The checks of the reach sites in flight and how the newest ended (reach_now.go: the VPS edition's).
 	reachMu   sync.Mutex
@@ -153,16 +154,7 @@ func New(st *store.Store, v *vault.Vault, fl Fleet, cfg Config) (*Service, error
 		cfg.RestartPolls = 80
 	}
 	if cfg.Sleep == nil {
-		cfg.Sleep = func(ctx context.Context, d time.Duration) error {
-			t := time.NewTimer(d)
-			defer t.Stop()
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-t.C:
-				return nil
-			}
-		}
+		cfg.Sleep = sleep
 	}
 	return &Service{st: st, v: v, fl: fl, cfg: cfg, log: cfg.Log, now: cfg.Now}, nil
 }
@@ -240,7 +232,7 @@ func (s *Service) cloudflareErr(nodeID, what string, err error) error {
 	switch {
 	case st == http.StatusTooManyRequests:
 		return fail(connect.CodeResourceExhausted, fmt.Sprintf("cloudflare_rate_limited: status=%d", st)) // import a wgcf profile instead
-	case what == "refresh" && revoked(st):
+	case what == "refresh" && revoked(err):
 		return fail(connect.CodeFailedPrecondition, "account_revoked")
 	case st != 0:
 		return fail(connect.CodeUnavailable, fmt.Sprintf("cloudflare_rejected: status=%d", st))
@@ -248,10 +240,12 @@ func (s *Service) cloudflareErr(nodeID, what string, err error) error {
 	return fail(connect.CodeUnavailable, "cloudflare_unreachable")
 }
 
-// revoked: Cloudflare no longer knows the device (404) or its token (401). A 403 can be a block of the panel's
-// address, not of the account, so it does not count.
-func revoked(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusNotFound
+// revoked: Cloudflare no longer knows the device (404, 410) or its token (401). A 403 can be a block of the panel's
+// address, not of the account, so it does not count. Nor does a page that is not the API's own answer (no error code): the API
+// says 404 in plain text about an address it does not have.
+func revoked(err error) bool {
+	var e *APIError
+	return errors.As(err, &e) && e.Code != 0 && (e.Status == http.StatusUnauthorized || e.Status == http.StatusNotFound || e.Status == http.StatusGone)
 }
 
 // licenseFailure names why Cloudflare did not take a WARP+ key, as a code the card words. Cloudflare's text for a
@@ -266,13 +260,13 @@ func licenseFailure(err error) string {
 	switch {
 	case ae.Status == http.StatusTooManyRequests:
 		return "license_rate_limited"
-	case ae.Status == http.StatusUnauthorized: // the device token, not the key
+	case ae.Status == http.StatusUnauthorized && revoked(err): // the device token, not the key
 		return "account_revoked"
 	case strings.Contains(m, "limit") || strings.Contains(m, "maximum") || strings.Contains(m, "too many"):
 		return "license_device_limit"
 	case strings.Contains(m, "licen") || strings.Contains(m, "invalid") || strings.Contains(m, "key"):
 		return "license_invalid"
-	case revoked(ae.Status):
+	case revoked(err):
 		return "account_revoked"
 	case ae.Status == http.StatusBadRequest || ae.Status == http.StatusUnprocessableEntity:
 		return "license_invalid"
@@ -353,6 +347,40 @@ func newKey() (priv, pub string, err error) {
 	return base64.StdEncoding.EncodeToString(k[:]), base64.StdEncoding.EncodeToString(p), nil
 }
 
+// maxQuietWait is the longest Retry-After a registration waits out itself; after a longer one the owner is told at once, and
+// nothing is sent until it is over.
+const maxQuietWait = 10 * time.Second
+
+// registerTime is what a registration needs of its caller's time. With less left it is not sent: Cloudflare could make a device
+// whose answer comes too late to be stored.
+const registerTime = 10 * time.Second
+
+// timeToRegister tells whether a registration that begins after d leaves ctx enough time for its answer.
+func timeToRegister(ctx context.Context, d time.Duration) bool {
+	end, ok := ctx.Deadline()
+	return !ok || time.Until(end) >= max(d, 0)+registerTime
+}
+
+// beforeRegister is how long the next registration has to wait: what Cloudflare asked for and the gap to the previous one.
+func (s *Service) beforeRegister() time.Duration {
+	wait := s.quiet.Sub(s.now())
+	if !s.lastReg.IsZero() {
+		wait = max(wait, s.cfg.Pause()-s.now().Sub(s.lastReg))
+	}
+	return wait
+}
+
+// waitToRegister waits d before a registration, or says at once that there would be no time left for it.
+func (s *Service) waitToRegister(ctx context.Context, d time.Duration) error {
+	if !timeToRegister(ctx, d) {
+		return context.DeadlineExceeded
+	}
+	if d <= 0 {
+		return nil
+	}
+	return s.cfg.Sleep(ctx, d)
+}
+
 // registerWith creates a device at Cloudflare (sequential, with the gap and the 429 back-off) and returns the account row
 // for node n, not yet stored. The caller holds s.mu.
 func (s *Service) registerWith(ctx context.Context, n store.NodeRow, p Params, tosURL, acceptedBy string) (store.WarpAccountRow, secrets, error) {
@@ -364,22 +392,23 @@ func (s *Service) registerWith(ctx context.Context, n store.NodeRow, p Params, t
 	if err != nil {
 		return store.WarpAccountRow{}, secrets{}, s.internal("make key", err)
 	}
-	if !s.lastReg.IsZero() { // keep the gap to the previous registration
-		if wait := s.cfg.Pause() - s.now().Sub(s.lastReg); wait > 0 {
-			if err := s.cfg.Sleep(ctx, wait); err != nil {
-				return store.WarpAccountRow{}, secrets{}, fail(connect.CodeUnavailable, "cloudflare_unreachable")
-			}
-		}
+	if wait := s.quiet.Sub(s.now()); wait > maxQuietWait { // Cloudflare asked to be left alone for longer than a click waits
+		return store.WarpAccountRow{}, secrets{}, s.cloudflareErr(n.ID, "register", &APIError{Status: http.StatusTooManyRequests, RetryAfter: wait})
+	}
+	if err := s.waitToRegister(ctx, s.beforeRegister()); err != nil {
+		return store.WarpAccountRow{}, secrets{}, fail(connect.CodeUnavailable, "cloudflare_unreachable")
 	}
 	var reg Registration
 	for try := 0; ; try++ {
 		reg, err = client.Register(ctx, p, pub, s.now())
 		s.lastReg = s.now()
-		if apiStatus(err) != http.StatusTooManyRequests || try >= len(s.cfg.Backoff) {
+		var ae *APIError
+		if !errors.As(err, &ae) || ae.Status != http.StatusTooManyRequests {
 			break
 		}
-		if err := s.cfg.Sleep(ctx, s.cfg.Backoff[try]); err != nil {
-			return store.WarpAccountRow{}, secrets{}, fail(connect.CodeUnavailable, "cloudflare_unreachable")
+		s.quiet = s.lastReg.Add(min(ae.RetryAfter, time.Hour))
+		if try >= len(s.cfg.Backoff) || ae.RetryAfter > maxQuietWait || s.waitToRegister(ctx, max(s.cfg.Backoff[try], ae.RetryAfter)) != nil {
+			break
 		}
 	}
 	if err != nil {
@@ -812,14 +841,14 @@ func (s *Service) refreshLocked(ctx context.Context, nodeID, actor string) (stor
 	}
 	reg, err := c.Get(ctx, p, x.RegID, x.Token)
 	if err != nil {
-		if revoked(apiStatus(err)) {
-			if aerr := s.st.SetWarpAttention(ctx, nodeID, "revoked", s.now()); aerr != nil {
+		if revoked(err) {
+			if aerr := s.st.SetWarpAttention(ctx, nodeID, attentionRevoked, s.now()); aerr != nil {
 				s.log.Warn("warp: record attention", "code", "warp_attention_record_failed", "node", nodeID, "err", aerr)
 			}
 		}
 		return store.WarpAccountRow{}, s.cloudflareErr(nodeID, "refresh", err)
 	}
-	err = s.st.UpdateWarpRefresh(ctx, nodeID, store.WarpRefresh{PeerPublicKey: reg.PeerPublicKey, EndpointV4: reg.EndpointV4,
+	err = s.st.UpdateWarpRefresh(ctx, nodeID, store.WarpRefresh{Attention: a.Attention, AttentionAt: a.UpdatedAt, PeerPublicKey: reg.PeerPublicKey, EndpointV4: reg.EndpointV4,
 		EndpointV6: reg.EndpointV6, Ports: reg.Ports, AddressV4: reg.AddressV4, AddressV6: reg.AddressV6, ClientID: reg.ClientID,
 		UseReserved: a.UseReserved && reg.ClientID != "", AccountType: reg.AccountType}, s.now())
 	if err != nil {
@@ -868,10 +897,61 @@ func (s *Service) delete(ctx context.Context, nodeID, confirmName string) (remot
 	return remote, nil
 }
 
+// What the check before an automatic replacement found (warp_account.attention, GetWarpResponse.attention_reason).
+const (
+	attentionRevoked    = "revoked"
+	attentionLadder     = "down_after_ladder"  // the node's own words: it ran out of ways to recover
+	attentionChecking   = "account_checking"   // the panel is asking Cloudflare now
+	attentionAlive      = "account_alive"      // Cloudflare knows the account: the link is what is down
+	attentionUnanswered = "account_unanswered" // no answer, a rate limit, a refusal that says nothing about the account
+)
+
+// accountCheckTimeout bounds that question, below the 25 s the Cloudflare edition has for the whole job.
+const accountCheckTimeout = 15 * time.Second
+
+// attentionShown is the attention the card gets. A check cut off by a restart of the panel must not read "checking" for good.
+func attentionShown(a store.WarpAccountRow, now time.Time) string {
+	if a.Attention == attentionChecking && now.Sub(a.UpdatedAt) > 2*time.Minute {
+		return attentionLadder
+	}
+	return a.Attention
+}
+
+// confirmRevoked asks Cloudflare whether the account is really gone and records the answer for the card. Only a plain
+// "revoked" is a yes. The records step from one state to the next, so a tunnel that came up meanwhile (it clears the
+// attention), or another trouble of the node, wins and nothing is replaced. The caller holds s.mu.
+func (s *Service) confirmRevoked(ctx context.Context, a store.WarpAccountRow, x secrets, p Params) (bool, error) {
+	c, err := s.cfg.NewClient(p)
+	if err != nil {
+		return false, s.internal("cloudflare client", err)
+	}
+	if ok, err := s.st.MoveWarpAttention(ctx, a.NodeID, a.Attention, attentionChecking, s.now()); err != nil || !ok {
+		return false, err
+	}
+	getCtx, cancel := context.WithTimeout(ctx, accountCheckTimeout)
+	_, err = c.Get(getCtx, p, x.RegID, x.Token)
+	cancel()
+	found := attentionUnanswered
+	switch {
+	case err == nil:
+		found = attentionAlive
+	case revoked(err):
+		found = attentionRevoked
+	}
+	s.log.Info("warp: account checked before a replacement", "node", a.NodeID, "found", found, "status", apiStatus(err), "err", err)
+	// the answer is recorded also when the caller's time ran out on the question
+	setCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	ok, err := s.st.MoveWarpAttention(setCtx, a.NodeID, attentionChecking, found, s.now())
+	return ok && found == attentionRevoked, err
+}
+
 // AutoReregister is for the fleet module, when a node reports that its WARP needs attention: with the owner's
 // auto_reregister switch on (off by default; turning it on accepts the terms for future accounts too), an account
-// that came from a registration and is marked revoked is replaced by a new registration, at most once an hour per
-// node. The old account stays until the new one is stored. It reports whether a new account was made.
+// that came from a registration is replaced by a new registration once Cloudflare confirms that it is revoked
+// (confirmRevoked), at most once an hour per node. Without that answer the account stays, and the node's next round of
+// its ladder, about 10 minutes later, asks again. The old account stays until the new one is stored. It reports whether
+// a new account was made.
 func (s *Service) AutoReregister(ctx context.Context, nodeID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -880,6 +960,20 @@ func (s *Service) AutoReregister(ctx context.Context, nodeID string) (bool, erro
 	p := s.params(ctx)
 	if !p.AutoReregister {
 		return false, nil
+	}
+	a, err := s.st.WarpAccount(ctx, nodeID)
+	if err != nil || a.Source != store.WarpRegistered || a.Attention != attentionLadder && a.Attention != attentionRevoked {
+		return false, nil // another trouble of the node (a table in use) is not the account's, and its words stay on the card
+	}
+	old, err := s.open(a)
+	if err != nil {
+		return false, s.internal("open secrets (wrong master key?)", err)
+	}
+	if !old.hasToken() {
+		return false, nil // nothing to ask Cloudflare with, so nothing can confirm that the account is gone
+	}
+	if gone, err := s.confirmRevoked(ctx, a, old, p); err != nil || !gone {
+		return false, err
 	}
 	key := "warp.auto_reregister." + nodeID
 	var last time.Time
@@ -897,15 +991,14 @@ func (s *Service) AutoReregister(ctx context.Context, nodeID string) (bool, erro
 	if !last.IsZero() && now.Sub(last) < time.Hour {
 		return false, nil
 	}
-	a, err := s.st.WarpAccount(ctx, nodeID)
-	if err != nil || a.Source != store.WarpRegistered || a.Attention == "" {
+	// nothing would be sent, so the hour is not spent on it; the second is for the two calls below
+	if s.quiet.Sub(now) > maxQuietWait || !timeToRegister(ctx, s.beforeRegister()+time.Second) {
 		return false, nil
 	}
 	n, err := s.node(ctx, nodeID, true)
 	if err != nil {
 		return false, err
 	}
-	old, _ := s.open(a)
 	attemptAt := s.now()
 	if err := s.st.SetSettings(ctx, map[string]string{key: strconv.FormatInt(attemptAt.UnixNano(), 10)}); err != nil {
 		return false, s.internal("save auto-registration limit", err)
@@ -967,6 +1060,15 @@ func specOf(a store.WarpAccountRow, privateKey string) *plugin.WarpSpec {
 	return sp
 }
 
+// exitCountry takes a node's word for the country of its exit only as two letters, never "XX" (Cloudflare: unknown).
+func exitCountry(v string) string {
+	v = strings.ToUpper(v)
+	if len(v) != 2 || v[0] < 'A' || v[0] > 'Z' || v[1] < 'A' || v[1] > 'Z' || v == "XX" {
+		return ""
+	}
+	return v
+}
+
 // StoreHealth keeps the last WarpHealth a node reported (StatsBatch.warp), for GetWarp and the node badge. A node
 // without an account is ignored.
 func (s *Service) StoreHealth(ctx context.Context, nodeID string, h *agentv1.WarpHealth) error {
@@ -978,6 +1080,7 @@ func (s *Service) StoreHealth(ctx context.Context, nodeID string, h *agentv1.War
 	health.Endpoint = store.CleanClip(health.Endpoint, 64)
 	health.WarpFlag = store.CleanClip(health.WarpFlag, 16)
 	health.Colo = store.CleanClip(health.Colo, 16)
+	health.ExitCountry = exitCountry(health.ExitCountry)
 	health.LastError = store.CleanClip(health.LastError, 128)
 	if health.ProbeCloudflare != nil {
 		health.ProbeCloudflare.FailureCode = store.CleanClip(health.ProbeCloudflare.FailureCode, 64)

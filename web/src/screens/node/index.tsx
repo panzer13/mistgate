@@ -29,6 +29,7 @@ import { ProfilesTab } from "./profiles";
 import { ServerTab } from "./server";
 import type { HistoryView, NodeSearch, NodeTab, ServerSection } from "./tabs";
 import { useWays, WaysTab } from "./ways";
+import { reveal } from "@/lib/private";
 
 export function NodeScreen() {
   const t = useT();
@@ -38,7 +39,7 @@ export function NodeScreen() {
   const search = useSearch({ strict: false }) as NodeSearch;
   // an address with the node's name instead of its id (a link made by hand, the assistant's old card): go to the node whose name it is
   const list = useQuery({ ...nodesQuery, enabled: q.isError });
-  const byName = q.isError ? list.data?.nodes.find((n) => n.name.toLowerCase() === id.toLowerCase())?.id : undefined;
+  const byName = q.isError ? list.data?.nodes.find((n) => reveal(n.name).toLowerCase() === id.toLowerCase())?.id : undefined;
   useEffect(() => {
     if (byName && byName !== id) void navigate({ to: "/nodes/$id", params: { id: byName }, search, replace: true });
   }, [byName, id, navigate, search]);
@@ -106,7 +107,7 @@ export function NodeDetail({ data }: { data: Plain<GetNodeResponse> }) {
       value: "doctor",
       label: t("node.tab.doctor"),
       badge: issues,
-      content: search.tab === "doctor" ? <NodeDoctorTab nodeId={node.id} nodeName={node.name} oldResolver={node.resolver?.state === NodeResolverState.AGENT_OLD ? { agent: node.agentVersion, on: node.nodeResolverEnabled } : undefined} /> : null,
+      content: search.tab === "doctor" ? <NodeDoctorTab nodeId={node.id} nodeName={node.name} country={node.countryCode} oldResolver={node.resolver?.state === NodeResolverState.AGENT_OLD ? { agent: node.agentVersion, on: node.nodeResolverEnabled } : undefined} /> : null,
     },
     { value: "server", label: t("node.tab.server"), content: search.tab === "server" ? <ServerTab data={data} section={search.sv ?? "node"} onSection={setSection} /> : null },
   ];

@@ -1,10 +1,10 @@
 import { Toast } from "@base-ui/react/toast";
-import { createContext, use, useMemo, type ReactNode } from "react";
+import { createContext, use, useMemo, type MouseEvent, type ReactNode } from "react";
 import { useT } from "@/i18n";
 import { useEffectsEnabled } from "@/lib/effects";
 import { Icon } from "./icons";
 
-type Notify = ((message: string, options?: { undo?: () => void; ms?: number }) => void) & { error: (message: string) => void };
+type Notify = ((message: string, options?: { undo?: () => void; undoLabel?: string; ms?: number }) => void) & { error: (message: string) => void };
 const NotifyContext = createContext<Notify>(Object.assign(() => {}, { error: () => {} }));
 
 /**
@@ -36,12 +36,12 @@ function Bridge({ children }: { children: ReactNode }) {
   const notify = useMemo<Notify>(
     () =>
       Object.assign(
-        (message: string, options?: { undo?: () => void; ms?: number }) =>
+        (message: string, options?: { undo?: () => void; undoLabel?: string; ms?: number }) =>
           void add({
             id: "note",
             description: message,
             timeout: options?.ms ?? (options?.undo ? 8000 : 3400),
-            actionProps: options?.undo ? { children: undoLabel, onClick: options.undo } : undefined,
+            actionProps: options?.undo ? { children: options.undoLabel ?? undoLabel, onClick: options.undo } : undefined,
           }),
         { error: (message: string) => void add({ id: "error", type: "error", priority: "high", timeout: 8000, description: message }) },
       ),
@@ -49,6 +49,9 @@ function Bridge({ children }: { children: ReactNode }) {
   );
   return <NotifyContext value={notify}>{children}</NotifyContext>;
 }
+
+/** A press on a toast's button leaves the focus where it was: the button goes with the toast, and the field of an open window would lose it. */
+const keepFocus = (e: MouseEvent) => e.preventDefault();
 
 function Current() {
   const t = useT();
@@ -75,9 +78,9 @@ function Current() {
             </span>
           )}
           <Toast.Description className="min-w-0" />
-          <Toast.Action className="flex h-7 flex-none items-center rounded-ctl bg-[color-mix(in_srgb,var(--bg)_8%,transparent)] px-2.5 text-[13px] font-medium transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--bg)_14%,transparent)] [:root[data-theme=light]_&]:bg-white/14 [:root[data-theme=light]_&]:hover:bg-white/14" />
+          <Toast.Action onMouseDown={keepFocus} className="flex h-7 flex-none items-center rounded-ctl bg-[color-mix(in_srgb,var(--bg)_8%,transparent)] px-2.5 text-[13px] font-medium transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--bg)_14%,transparent)] [:root[data-theme=light]_&]:bg-white/14 [:root[data-theme=light]_&]:hover:bg-white/14" />
           {error && (
-            <Toast.Close aria-label={t("common.close")} className="-me-0.5 grid size-7 flex-none place-items-center rounded-ctl opacity-60 transition-opacity hover:opacity-100">
+            <Toast.Close aria-label={t("common.close")} onMouseDown={keepFocus} className="-me-0.5 grid size-7 flex-none place-items-center rounded-ctl opacity-60 transition-opacity hover:opacity-100">
               <Icon name="x" size={14} />
             </Toast.Close>
           )}

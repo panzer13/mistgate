@@ -44,6 +44,7 @@ The API is defined in `proto/mistgate/admin/v1/`. Generated code is in the repos
 | `GroupService` | `group.proto` | Groups |
 | `UserService` | `user.proto` | Users, their traffic, devices and subscription link |
 | `DeviceService` | `device.proto` | AmneziaWG devices and their keys |
+| `RouterService` | `router.proto` | Routers with Mistgate: what they last said of themselves, and their commands |
 | `SubscriptionService` | `subscription.proto` | Subscription settings and app rules |
 | `DnsService` | `dns.proto` | DNS presets, the presets each node offers on the user page, and what people picked |
 | `HealthService` | `health.proto` | Alerts, client-eye checks, the doctor and its fixes |
@@ -57,6 +58,7 @@ The API is defined in `proto/mistgate/admin/v1/`. Generated code is in the repos
 | `UserNotifyService` | `usernotify.proto` (package `mistgate.usernotify.v1`) | The separate Telegram bot that tells users about their access, and each user's chats: link codes, mute, unlink, the chat limit (signed-in admins; the bot and the limit are the owner's, and setting or clearing the bot needs a step-up; closed to API tokens and MCP) |
 | `FirewallService` | `firewall.proto` (package `mistgate.firewall.v1`) | The server firewall of a node, managed through UFW: plan, enable with an armed rollback, confirm, exceptions, disable, check (owner only, closed to API tokens and MCP; enabling, disabling and changing the exceptions need a step-up) |
 | `SubscriptionMirrorService` | `submirror.proto` (package `mistgate.submirror.v1`) | The nodes that serve subscriptions while the panel cannot be reached: list with status, check a node and a name, set, remove (owner only; setting and removing need a step-up). A token of the admin profile reads the list without the mirrors' addresses; the MCP tools change a mirror through a plan the owner approves |
+| `RouterGateService` | `routergate.proto` (package `mistgate.routergate.v1`) | Remote sign-in to the routers: the node and the domain, the CAA records, opening and ending a sign-in (the owner only; saving, turning off and opening need a step-up). Neither tokens nor MCP can use it |
 | `ApiTokenService`, `ApprovalService` | `integrations.proto` | API tokens and the owner's approvals |
 | `CheburcheckService`, `BsbordService` | `cheburcheck.proto`, `bsbord.proto` | The cheburcheck and bsbord sources of the [country check](../operations/reachability.md): settings, status and test, and for bsbord the unit list and the price check (owner only; changing or disconnecting a source, and the price check, need a step-up; closed to API tokens and MCP) |
 
@@ -238,6 +240,7 @@ A profile acts as an admin role: **Read only** as read-only, **Operator** as hel
 | `NodeService.ListNodes`, `NodeService.GetNode` | yes | yes | yes |
 | `NodeService.CheckPorts` | no | yes | yes |
 | `HealthService.ListAlerts`, `GetChecks`, `GetDoctor` | yes | yes | yes |
+| `RouterService.GetRouter` | yes | yes | yes |
 | `UserService.ListUsers`, `UserService.GetUser` | yes | yes | yes |
 | `GroupService.ListGroups` | yes | yes | yes |
 | `ProfileService.ListProfiles`, `ProfileService.GetProfile` (secrets masked) | yes | yes | yes |
@@ -246,6 +249,7 @@ A profile acts as an admin role: **Read only** as read-only, **Operator** as hel
 | `UpdateService.GetUpdates`, `GetOsUpdates` | yes | yes | yes |
 | `UserService.CreateUser`, `UpdateUser`, `SetUsersEnabled`, `ExtendUsers`, `ResetUserTraffic`, `RevokeDevice` | no | yes | yes |
 | `HealthService.MuteAlert`, `DismissAlert`, `RunChecksNow`, `RunDoctor` | no | yes | yes |
+| `RouterService.SendRouterCommand` | no | yes | yes |
 | `AuthService.ListAudit` | no | no | yes |
 | `HealthService.ApplyFix` | no | no | only through an approved MCP plan |
 | `UpdateService.StartRollout`, `PauseRollout`, `ResumeRollout`, `CancelRollout`, `RollbackNode` | no | no | only through an approved MCP plan |

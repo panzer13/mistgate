@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -724,6 +723,14 @@ func systemctlRecorder(calls *[][]string, hook func(args []string) (string, erro
 	}
 }
 
+// withoutRecoveryUnit drops the call that enables the recovery unit before the panel stops; there is none on Windows.
+func withoutRecoveryUnit(calls [][]string) [][]string {
+	if len(calls) > 0 && calls[0][0] == "enable" {
+		return calls[1:]
+	}
+	return calls
+}
+
 func helperEnv(t *testing.T) (dataDir, target string) {
 	t.Helper()
 	root := t.TempDir()
@@ -791,6 +798,7 @@ func TestRootHelperInstallsTheConfirmedSignedRelease(t *testing.T) {
 	if err != nil || string(got) != "previous" {
 		t.Fatalf("previous binary = %q, %v", got, err)
 	}
+	calls = withoutRecoveryUnit(calls)
 	if len(calls) == 0 || strings.Join(calls[0], " ") != "stop mistgate.service" {
 		t.Fatalf("systemctl calls = %#v", calls)
 	}
@@ -1061,6 +1069,7 @@ func TestApplyPanelUpdateReplacesBinaryAndKeepsPreviousCopy(t *testing.T) {
 	if err := applyPanelUpdate(dataDir, target, "mistgate.service", digest, "amd64", systemctlRecorder(&calls, nil)); err != nil {
 		t.Fatal(err)
 	}
+	calls = withoutRecoveryUnit(calls)
 	got, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(got, minimalELF(elf.EM_X86_64)) {
 		t.Fatalf("updated executable = %x, %v", got, err)
@@ -1525,12 +1534,6 @@ func TestRestoreJournalRollbackRecoversAnInterruptedFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	previousExchange, previousHook := restoreRenameExchange, restoreJournalHook
-	restoreRenameExchange = func(string, string) error {
-		if runtime.GOOS == "linux" {
-			return syscall.EINVAL
-		}
-		return errors.ErrUnsupported
-	}
 	restoreJournalHook = func(phase string) error {
 		if phase == "rolling-back" {
 			return errors.New("simulated process death during rollback")
@@ -1554,7 +1557,7 @@ func TestRestoreJournalRollbackRecoversAnInterruptedFallback(t *testing.T) {
 	if !errors.Is(err, errRestoreJournalInterruption) {
 		t.Fatalf("restore rollback interruption = %v", err)
 	}
-	restoreRenameExchange, restoreJournalHook = previousExchange, nil
+	restoreRenameExchange, restoreJournalHook = unsupportedExchange, nil
 	if err := recoverPanelRestoreJournal(dataDir, "mistgate.service", systemctlRecorder(&calls, panelDown())); err != nil {
 		t.Fatal(err)
 	}

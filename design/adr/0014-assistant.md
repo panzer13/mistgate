@@ -100,6 +100,41 @@ assistant act, a chat that reaches anything its human cannot.
 - Conversations and notes are sealed at rest (vault, associated data = their id), private to their admin (the owner can
   delete everyone's, not read them). Conversations are kept 90 days by default (owner setting: 7 to 365, or until
   deleted); notes are durable facts the admin sees and edits, and stay until deleted. The owner's panel notes are sealed too.
+- **The new memory** (December 2026, in steps; the notes above stay in use until it is switched on). A second, tool-less model
+  call beside the answer decides what is worth keeping, and quipu-embed, a WebAssembly core run in the panel by wazero, checks
+  what it proposes. Everything of an admin is one sealed record (`assistant_memory_state`, associated data = the admin's id):
+  the notes, and the changes of the last day for an undo. A save names the revision it read, so of two conversations that learn
+  at once the later one reads again; revisions are random, never counted up, so a writer from before "Forget everything" cannot
+  bring notes back. A record that does not open is an error, never an empty memory. So is one that a newer core wrote
+  (`newer`), and a core that does not fit the wrapper (`contract`): the record stays as it is, the answer goes on without the
+  memory. The core and the wrapper are of one release of quipu-embed (0.3.0, record format 1), the core the file attached to
+  it, checked by its SHA-256. `assistant_memory_count` holds numbers only. It is the VPS edition's; the Cloudflare edition
+  has the tables and leaves them empty.
+  - **Who has it:** `assistant_settings.memory_audience`, 1 the owner (the default), 2 everybody the assistant is open to. A turn asks
+    once, and gets the notes, the tools and the learning of one memory, never of both. `memory_save` is not offered with the new one.
+  - **The old notes** come over at the first use, in one import and with their dates. Each old row is then marked with the number its
+    note got (`moved_id`): a stop between the two makes no copies, for the module knows its notes, also the deleted ones, by their
+    words. -1 is a note the module refused (a password, too long): it stays in the old table, the assistant no longer reads it, and the
+    page lists it under "Not carried over". -3 is one that was deleted or corrected there before its row was gone: nobody sees it. -2 is one whose copy the panel took away because the old notes were changed, or one written on the old memory: it comes over even if the new one forgot the same words.
+    What finds no place waits, listed on the page. Notes without a letter (a smile, signs) are one note to the module: the page shows
+    one, the old rows of the others stay until that one is deleted or corrected. When a deletion is taken back and
+    a note that waited has the place by then, that note waits again. What is forgotten or corrected in the new memory is deleted in the old one too, and the other way
+    round, so a switch brings nothing back. "Forget everything" waits for a move under way and empties the old table first. If the
+    move fails, the turn uses the old notes and the next one tries again.
+  - **Beside the answer:** the call uses the turn's provider and model at the lightest effort, for at most 20 seconds. A ready answer
+    waits 3 seconds for it; a later note appears on the page. A direct "remember" or "forget" goes first, and the answer is told what
+    came of it. A stop, a closed tab, a revoked access and the turn's time limit end it. Before the record is written, the access and the
+    switch are read again. Follow-ups, scheduled tasks and read-only admins teach it nothing.
+  - **Budget:** it counts like any call, and it is skipped when it would leave less than the running answers need. An answer that finds
+    the budget held by it waits for its end and asks again.
+  - **Failures** cost the note, never the answer. The log has the module's codes, not the text.
+  - **Undo:** `UndoMemory` takes back one change (a deletion or a correction, by a person, by the model or in the chat) by its number
+    in the admin's own record, while the new memory is on and the hourly cleaning has not erased it (about a day). "Forget everything"
+    erases what waits for an undo too. The old row does not come back. No tool offers an undo: only a person brings a note back.
+  - **With the new memory off** the old one shows a carried note only while its
+    copy is in the new one with the same words: a row that could not be removed does not bring a deleted note back.
+  - **In the chat:** "Remembering…" or "Forgetting…" while a direct request is written, and a line for every note remembered, corrected
+    or forgotten. The lines are part of the sealed conversation, so the text of a forgotten note stays there until it is deleted.
 
 ### Limits
 
@@ -137,6 +172,11 @@ runtime added 17 MB, two below Cloudflare's 64 MiB ceiling for a Worker. So on t
 unavailable feature (`edition.Assistant`, its runtime left out of every `js/wasm` build, the RPCs answer "available on
 the VPS edition", the AI page says so), and it comes together with MCP, in a Worker script of its own (the ADR 0009
 pattern), not in the admin script.
+
+Amended 2026-12-28: its messages stay out too. The admin messages are one Go package, which registers every message it has, so each
+of the Workers carried about 365 KiB of the assistant's. The first line of `assistant.proto` is a build line that the generators
+copy into the Go files; the names of the RPCs, which the Worker needs to refuse them, are strings in `auth/policy.go`, held to the
+generated ones by a test. `scripts/check-edge-sizes.sh` fails when the messages come back.
 
 ### The assistant's credential
 

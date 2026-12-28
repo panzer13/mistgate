@@ -16,9 +16,11 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/errors";
 import { useFmt } from "@/lib/format";
 import { plain, type Plain } from "@/lib/plain";
+import { panelHeld } from "@/lib/updates";
 import { backupTime, formatBytes } from "./backup-format";
 import { BusyButton, CmdRow, ICONS, Pb, Sec, Spin } from "./sx-bits";
 import { SxWindow } from "./sx-dlg";
+import { reveal, veilText } from "@/lib/private";
 
 // Settings -> Backups -> "Restore from a backup" (ADR 0013): the window that checks a backup and then hands it to the restore
 // helper, the result of the last restore, the data kept from before each restore, and the way to restore on a new server.
@@ -29,7 +31,7 @@ type Step = "pick" | "busy" | "confirm" | "restarting" | "back" | "timeout";
 type Summary = Plain<RestoreSummary>;
 
 // The typed confirmation: the name as the summary shows it, whatever the case.
-const sameName = (typed: string, name: string) => typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && name.trim() !== "";
+const sameName = (typed: string, name: string) => reveal(typed).trim().toLocaleLowerCase() === reveal(name).trim().toLocaleLowerCase() && name.trim() !== "";
 
 // The installer's restore on a new server: a command, so it is the same in every language (and its pipe is no plural form).
 export const installerRestore = (archive: string, identity: string) => `curl -fsSL https://mistgate.app/install.sh | sudo bash -s -- --restore ${archive} --identity-file ${identity}`;
@@ -177,9 +179,10 @@ function KeptList() {
 
 /** Which words a refusal of each call gets; the step decides what a code means (FAILED_PRECONDITION of the check is the key). */
 function refusal(e: unknown, step: "upload" | "prepare" | "confirm"): MessageKey | null {
-  const code = ConnectError.from(e).code;
+  const { code, rawMessage } = ConnectError.from(e);
   if (code === Code.Aborted) return "set.backups.rs.err.busy";
   if (code === Code.ResourceExhausted) return "set.backups.rs.err.size";
+  if (code === Code.Unimplemented) return "set.backups.rs.err.swap"; // the server's own check, before the file or the key
   if (step === "prepare") {
     if (code === Code.InvalidArgument) return "set.backups.rs.err.key";
     if (code === Code.FailedPrecondition) return "set.backups.rs.err.open";
@@ -188,7 +191,7 @@ function refusal(e: unknown, step: "upload" | "prepare" | "confirm"): MessageKey
   }
   if (step === "confirm") {
     if (code === Code.NotFound) return "set.backups.rs.err.expired";
-    if (code === Code.FailedPrecondition) return "set.backups.rs.err.helper";
+    if (code === Code.FailedPrecondition) return panelHeld.includes(reveal(rawMessage)) ? "set.backups.rs.err.busy" : "set.backups.rs.err.helper";
   }
   return null;
 }
@@ -235,7 +238,7 @@ export function RestoreDialog({ open, onOpenChange, r2, initialR2, demo }: { ope
     onOpenChange(v);
   };
 
-  const sourceName = source === "file" ? (file?.name ?? demo?.fileName ?? "") : r2Key;
+  const sourceName = source === "file" ? veilText(file?.name ?? demo?.fileName ?? "") : r2Key;
   const ready = (source === "file" ? file !== null : r2Key !== "") && (keyKind === "identity" ? identity !== null : passphrase.length > 0);
 
   async function check() {
@@ -269,7 +272,13 @@ export function RestoreDialog({ open, onOpenChange, r2, initialR2, demo }: { ope
     try {
       await guard(() => backups.confirmRestore({ restoreId: prepared.id, typedPanelName: typed.trim() }));
     } catch (e) {
-      setStep("confirm");
+      // the panel took the checked backup for this try and dropped it: the next one starts from the check, not from an id that is gone
+      const held = panelHeld.includes(reveal(ConnectError.from(e).rawMessage));
+      if (held) {
+        setPrepared(null);
+        setTyped("");
+      }
+      setStep(held ? "pick" : "confirm");
       if (!isStepUpCancelled(e)) setError(refusal(e, "confirm") ?? errorText(e, t));
       return;
     }
@@ -490,7 +499,7 @@ function Choice({ checked, disabled, onPick, title, hint, children }: { checked:
 function FilePick({ label, accept, file, fallback, onFile }: { label: string; accept: string; file: File | null; fallback?: string; onFile: (f: File | null) => void }) {
   const { locale } = useFmt();
   const input = useRef<HTMLInputElement>(null);
-  const name = file?.name ?? fallback;
+  const name = veilText(file?.name ?? fallback ?? "");
   return (
     <div className="sx-pick">
       <input ref={input} type="file" accept={accept} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => onFile(e.target.files?.[0] ?? null)} />

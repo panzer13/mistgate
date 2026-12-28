@@ -49,6 +49,18 @@
   },
   {
     "type": "index",
+    "name": "assistant_memory_count_day",
+    "tbl_name": "assistant_memory_count",
+    "sql": "CREATE INDEX assistant_memory_count_day ON assistant_memory_count(day)"
+  },
+  {
+    "type": "index",
+    "name": "assistant_memory_state_purge",
+    "tbl_name": "assistant_memory_state",
+    "sql": "CREATE INDEX assistant_memory_state_purge ON assistant_memory_state(purge_at) WHERE purge_at \u003e 0"
+  },
+  {
+    "type": "index",
     "name": "assistant_message_admin",
     "tbl_name": "assistant_message",
     "sql": "CREATE INDEX assistant_message_admin ON assistant_message(admin_id, created_at)"
@@ -238,6 +250,12 @@
     "name": "device_key_hash",
     "tbl_name": "device",
     "sql": "CREATE UNIQUE INDEX device_key_hash ON device (key_hash) WHERE key_hash IS NOT NULL"
+  },
+  {
+    "type": "index",
+    "name": "device_parked",
+    "tbl_name": "device",
+    "sql": "CREATE INDEX device_parked ON device (id) WHERE parked_at \u003c\u003e 0"
   },
   {
     "type": "index",
@@ -571,6 +589,36 @@
   },
   {
     "type": "index",
+    "name": "router_command_closed",
+    "tbl_name": "router_command",
+    "sql": "CREATE INDEX router_command_closed ON router_command (device_id, closed_at)"
+  },
+  {
+    "type": "index",
+    "name": "router_command_device",
+    "tbl_name": "router_command",
+    "sql": "CREATE INDEX router_command_device ON router_command (device_id, created_at)"
+  },
+  {
+    "type": "index",
+    "name": "router_command_seq",
+    "tbl_name": "router_command",
+    "sql": "CREATE UNIQUE INDEX router_command_seq ON router_command (device_id, seq) WHERE seq \u003e 0"
+  },
+  {
+    "type": "index",
+    "name": "router_login_device",
+    "tbl_name": "router_login",
+    "sql": "CREATE INDEX router_login_device ON router_login (device_id, created_at)"
+  },
+  {
+    "type": "index",
+    "name": "router_login_open",
+    "tbl_name": "router_login",
+    "sql": "CREATE UNIQUE INDEX router_login_open ON router_login (device_id) WHERE closed_at = 0"
+  },
+  {
+    "type": "index",
     "name": "scheduled_task_due",
     "tbl_name": "scheduled_task",
     "sql": "CREATE INDEX scheduled_task_due ON scheduled_task (enabled, next_run_at)"
@@ -837,7 +885,19 @@
     "type": "table",
     "name": "assistant_memory",
     "tbl_name": "assistant_memory",
-    "sql": "CREATE TABLE assistant_memory ( id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, text_enc BLOB NOT NULL, by_assistant INTEGER NOT NULL DEFAULT 0 CHECK (by_assistant IN (0, 1)), conversation_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT"
+    "sql": "CREATE TABLE assistant_memory ( id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, text_enc BLOB NOT NULL, by_assistant INTEGER NOT NULL DEFAULT 0 CHECK (by_assistant IN (0, 1)), conversation_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL , moved_id INTEGER NOT NULL DEFAULT 0) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "assistant_memory_count",
+    "tbl_name": "assistant_memory_count",
+    "sql": "CREATE TABLE assistant_memory_count ( admin_id TEXT NOT NULL, day TEXT NOT NULL, counter TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (admin_id, day, counter) ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "assistant_memory_state",
+    "tbl_name": "assistant_memory_state",
+    "sql": "CREATE TABLE assistant_memory_state ( admin_id TEXT PRIMARY KEY, state_enc BLOB NOT NULL CHECK (length(state_enc) \u003e 0), rev INTEGER NOT NULL CHECK (rev \u003e 0), purge_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL ) STRICT"
   },
   {
     "type": "table",
@@ -867,7 +927,7 @@
     "type": "table",
     "name": "assistant_settings",
     "tbl_name": "assistant_settings",
-    "sql": "CREATE TABLE assistant_settings ( id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), provider INTEGER NOT NULL DEFAULT 0, effort INTEGER NOT NULL DEFAULT 2, audience INTEGER NOT NULL DEFAULT 1, panel_notes TEXT NOT NULL DEFAULT '', retention_days INTEGER NOT NULL DEFAULT 90, updated_at INTEGER NOT NULL DEFAULT 0 , panel_notes_enc BLOB NOT NULL DEFAULT X'', fallback_provider INTEGER NOT NULL DEFAULT 0) STRICT"
+    "sql": "CREATE TABLE assistant_settings ( id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), provider INTEGER NOT NULL DEFAULT 0, effort INTEGER NOT NULL DEFAULT 2, audience INTEGER NOT NULL DEFAULT 1, panel_notes TEXT NOT NULL DEFAULT '', retention_days INTEGER NOT NULL DEFAULT 90, updated_at INTEGER NOT NULL DEFAULT 0 , panel_notes_enc BLOB NOT NULL DEFAULT X'', fallback_provider INTEGER NOT NULL DEFAULT 0, memory_audience INTEGER NOT NULL DEFAULT 1 CHECK (memory_audience IN (1, 2))) STRICT"
   },
   {
     "type": "table",
@@ -975,7 +1035,7 @@
     "type": "table",
     "name": "device",
     "tbl_name": "device",
-    "sql": "CREATE TABLE device ( id TEXT PRIMARY KEY, -- dev_... user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE, -- sha256 of the client HWID header (Happ etc.). NULL = the implicit per-user device used -- for subscription fetches without a HWID (one shared token, counted as 1 device). hwid_hash BLOB, platform TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', os_version TEXT NOT NULL DEFAULT '', first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER -- soft delete: stats of a revoked device must still resolve , kind TEXT NOT NULL DEFAULT 'link' CHECK (kind IN ('link', 'key')), client TEXT NOT NULL DEFAULT '', blocked_at INTEGER, used_bytes INTEGER NOT NULL DEFAULT 0, key_hash BLOB CHECK (key_hash IS NULL OR length(key_hash) = 32), enrol_token_hash BLOB CHECK (enrol_token_hash IS NULL OR length(enrol_token_hash) = 32), last_connected_at INTEGER NOT NULL DEFAULT 0, awg_route TEXT NOT NULL DEFAULT '' CHECK (awg_route IN ('', 'ru-direct')), app_notify TEXT NOT NULL DEFAULT '' CHECK (app_notify IN ('', 'on', 'off')), app_notify_at INTEGER NOT NULL DEFAULT 0) STRICT"
+    "sql": "CREATE TABLE device ( id TEXT PRIMARY KEY, -- dev_... user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE, -- sha256 of the client HWID header (Happ etc.). NULL = the implicit per-user device used -- for subscription fetches without a HWID (one shared token, counted as 1 device). hwid_hash BLOB, platform TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', os_version TEXT NOT NULL DEFAULT '', first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER -- soft delete: stats of a revoked device must still resolve , kind TEXT NOT NULL DEFAULT 'link' CHECK (kind IN ('link', 'key')), client TEXT NOT NULL DEFAULT '', blocked_at INTEGER, used_bytes INTEGER NOT NULL DEFAULT 0, key_hash BLOB CHECK (key_hash IS NULL OR length(key_hash) = 32), enrol_token_hash BLOB CHECK (enrol_token_hash IS NULL OR length(enrol_token_hash) = 32), last_connected_at INTEGER NOT NULL DEFAULT 0, awg_route TEXT NOT NULL DEFAULT '' CHECK (awg_route IN ('', 'ru-direct')), app_notify TEXT NOT NULL DEFAULT '' CHECK (app_notify IN ('', 'on', 'off')), app_notify_at INTEGER NOT NULL DEFAULT 0, parked_at INTEGER NOT NULL DEFAULT 0, last_try_at INTEGER NOT NULL DEFAULT 0, sub_format TEXT NOT NULL DEFAULT '') STRICT"
   },
   {
     "type": "table",
@@ -1047,13 +1107,13 @@
     "type": "table",
     "name": "inbound",
     "tbl_name": "inbound",
-    "sql": "CREATE TABLE inbound ( id TEXT PRIMARY KEY, -- inb_... profile_id TEXT NOT NULL REFERENCES profile (id) ON DELETE RESTRICT, node_id TEXT NOT NULL REFERENCES node (id) ON DELETE RESTRICT, port_override INTEGER CHECK (port_override BETWEEN 1 AND 65535), tls_server_name_override TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)), spec_version INTEGER NOT NULL DEFAULT 1, -- goes into InboundSpec.spec_version; bumped with profile.version and overrides state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'failed', 'disabled')), last_error TEXT NOT NULL DEFAULT '', applied_spec_hash TEXT NOT NULL DEFAULT '', -- InboundResult.spec_hash cert_pin_sha256 TEXT NOT NULL DEFAULT '', -- InboundResult, for pinSHA256 in subscriptions cert_not_after INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, plugin_state_enc BLOB, plugin_public_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(plugin_public_json)), awg_health_json TEXT NOT NULL DEFAULT '' CHECK (awg_health_json = '' OR json_valid(awg_health_json)), awg_health_at INTEGER NOT NULL DEFAULT 0, direct_in_subscriptions INTEGER NOT NULL DEFAULT 1 CHECK (direct_in_subscriptions IN (0, 1)), reality_target_override TEXT NOT NULL DEFAULT '', public_port INTEGER NOT NULL DEFAULT 0 CHECK (public_port BETWEEN 0 AND 65535), dns_check_json TEXT, UNIQUE (profile_id, node_id) ) STRICT"
+    "sql": "CREATE TABLE inbound ( id TEXT PRIMARY KEY, -- inb_... profile_id TEXT NOT NULL REFERENCES profile (id) ON DELETE RESTRICT, node_id TEXT NOT NULL REFERENCES node (id) ON DELETE RESTRICT, port_override INTEGER CHECK (port_override BETWEEN 1 AND 65535), tls_server_name_override TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)), spec_version INTEGER NOT NULL DEFAULT 1, -- goes into InboundSpec.spec_version; bumped with profile.version and overrides state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'failed', 'disabled')), last_error TEXT NOT NULL DEFAULT '', applied_spec_hash TEXT NOT NULL DEFAULT '', -- InboundResult.spec_hash cert_pin_sha256 TEXT NOT NULL DEFAULT '', -- InboundResult, for pinSHA256 in subscriptions cert_not_after INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, plugin_state_enc BLOB, plugin_public_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(plugin_public_json)), awg_health_json TEXT NOT NULL DEFAULT '' CHECK (awg_health_json = '' OR json_valid(awg_health_json)), awg_health_at INTEGER NOT NULL DEFAULT 0, direct_in_subscriptions INTEGER NOT NULL DEFAULT 1 CHECK (direct_in_subscriptions IN (0, 1)), reality_target_override TEXT NOT NULL DEFAULT '', public_port INTEGER NOT NULL DEFAULT 0 CHECK (public_port BETWEEN 0 AND 65535), dns_check_json TEXT, enabled_at INTEGER NOT NULL DEFAULT 0, UNIQUE (profile_id, node_id) ) STRICT"
   },
   {
     "type": "table",
     "name": "inbound_traffic",
     "tbl_name": "inbound_traffic",
-    "sql": "CREATE TABLE inbound_traffic ( inbound_id TEXT PRIMARY KEY REFERENCES inbound (id) ON DELETE CASCADE, bytes_up INTEGER NOT NULL DEFAULT 0 CHECK (bytes_up \u003e= 0), bytes_down INTEGER NOT NULL DEFAULT 0 CHECK (bytes_down \u003e= 0) ) STRICT, WITHOUT ROWID"
+    "sql": "CREATE TABLE inbound_traffic ( inbound_id TEXT PRIMARY KEY REFERENCES inbound (id) ON DELETE CASCADE, bytes_up INTEGER NOT NULL DEFAULT 0 CHECK (bytes_up \u003e= 0), bytes_down INTEGER NOT NULL DEFAULT 0 CHECK (bytes_down \u003e= 0) , used_at INTEGER NOT NULL DEFAULT 0, blind_at INTEGER NOT NULL DEFAULT 0) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",
@@ -1095,7 +1155,7 @@
     "type": "table",
     "name": "node",
     "tbl_name": "node",
-    "sql": "CREATE TABLE \"node\" ( id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, address TEXT NOT NULL, country_code TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', dns_resolvers TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(dns_resolvers)), liveness_timeout_s INTEGER NOT NULL DEFAULT 90 CHECK (liveness_timeout_s BETWEEN 15 AND 3600), apply_timeout_s INTEGER NOT NULL DEFAULT 120 CHECK (apply_timeout_s BETWEEN 10 AND 3600), dial_timeout_s INTEGER NOT NULL DEFAULT 15 CHECK (dial_timeout_s BETWEEN 5 AND 120), state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'retired')), cert_serial TEXT, agent_version TEXT NOT NULL DEFAULT '', api_version INTEGER NOT NULL DEFAULT 0, boot_at INTEGER NOT NULL DEFAULT 0, last_seen_at INTEGER NOT NULL DEFAULT 0, last_connected_at INTEGER NOT NULL DEFAULT 0, last_disconnected_at INTEGER NOT NULL DEFAULT 0, agent_instance_id TEXT NOT NULL DEFAULT '', last_seq INTEGER NOT NULL DEFAULT 0, desired_revision INTEGER NOT NULL DEFAULT 0, desired_hash TEXT NOT NULL DEFAULT '', applied_revision INTEGER NOT NULL DEFAULT 0, applied_hash TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, retired_at INTEGER, agent_built INTEGER NOT NULL DEFAULT 0, agent_caps TEXT NOT NULL DEFAULT '', last_update_json TEXT NOT NULL DEFAULT '' CHECK (last_update_json = '' OR json_valid(last_update_json)), awg_backend TEXT NOT NULL DEFAULT 'auto' CHECK (awg_backend IN ('auto', 'kernel', 'userspace')), awg_prepare_json TEXT NOT NULL DEFAULT '' CHECK (awg_prepare_json = '' OR json_valid(awg_prepare_json)) , torrent_blocker_enabled INTEGER NOT NULL DEFAULT 0 CHECK (torrent_blocker_enabled IN (0, 1)), bandwidth_mbps INTEGER NOT NULL DEFAULT 0 CHECK (bandwidth_mbps BETWEEN 0 AND 1000000), client_ipv6 INTEGER NOT NULL DEFAULT 1 CHECK (client_ipv6 IN (0, 1)), decoy_mode TEXT NOT NULL DEFAULT 'builtin' CHECK (decoy_mode IN ('builtin', 'panel', 'own')), decoy_bundle_hash TEXT NOT NULL DEFAULT '', decoy_agent_mode TEXT NOT NULL DEFAULT '', decoy_agent_hash TEXT NOT NULL DEFAULT '', ipv6_entry TEXT NOT NULL DEFAULT '', ipv6_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(ipv6_json)), udp_filtered_at INTEGER NOT NULL DEFAULT 0, udp_filtered_sender TEXT NOT NULL DEFAULT '', udp_filtered_checked_at INTEGER NOT NULL DEFAULT 0, networks_db_sha256 TEXT NOT NULL DEFAULT '', public_label TEXT NOT NULL DEFAULT '' CHECK (length(public_label) \u003c= 40), link_sealed INTEGER NOT NULL DEFAULT 0 CHECK (link_sealed IN (0, 1)), bridge_port INTEGER NOT NULL DEFAULT 0 CHECK (bridge_port BETWEEN 0 AND 65535), bridge_path TEXT NOT NULL DEFAULT '', decoy_site_id TEXT NOT NULL DEFAULT '', hold_new_groups INTEGER NOT NULL DEFAULT 0 CHECK (hold_new_groups IN (0, 1)), share_changed_at INTEGER NOT NULL DEFAULT 0, node_resolver INTEGER NOT NULL DEFAULT 0 CHECK (node_resolver IN (0, 1)), resolver_given_unix INTEGER NOT NULL DEFAULT 0) STRICT"
+    "sql": "CREATE TABLE \"node\" ( id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, address TEXT NOT NULL, country_code TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', dns_resolvers TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(dns_resolvers)), liveness_timeout_s INTEGER NOT NULL DEFAULT 90 CHECK (liveness_timeout_s BETWEEN 15 AND 3600), apply_timeout_s INTEGER NOT NULL DEFAULT 120 CHECK (apply_timeout_s BETWEEN 10 AND 3600), dial_timeout_s INTEGER NOT NULL DEFAULT 15 CHECK (dial_timeout_s BETWEEN 5 AND 120), state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'retired')), cert_serial TEXT, agent_version TEXT NOT NULL DEFAULT '', api_version INTEGER NOT NULL DEFAULT 0, boot_at INTEGER NOT NULL DEFAULT 0, last_seen_at INTEGER NOT NULL DEFAULT 0, last_connected_at INTEGER NOT NULL DEFAULT 0, last_disconnected_at INTEGER NOT NULL DEFAULT 0, agent_instance_id TEXT NOT NULL DEFAULT '', last_seq INTEGER NOT NULL DEFAULT 0, desired_revision INTEGER NOT NULL DEFAULT 0, desired_hash TEXT NOT NULL DEFAULT '', applied_revision INTEGER NOT NULL DEFAULT 0, applied_hash TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, retired_at INTEGER, agent_built INTEGER NOT NULL DEFAULT 0, agent_caps TEXT NOT NULL DEFAULT '', last_update_json TEXT NOT NULL DEFAULT '' CHECK (last_update_json = '' OR json_valid(last_update_json)), awg_backend TEXT NOT NULL DEFAULT 'auto' CHECK (awg_backend IN ('auto', 'kernel', 'userspace')), awg_prepare_json TEXT NOT NULL DEFAULT '' CHECK (awg_prepare_json = '' OR json_valid(awg_prepare_json)) , torrent_blocker_enabled INTEGER NOT NULL DEFAULT 0 CHECK (torrent_blocker_enabled IN (0, 1)), bandwidth_mbps INTEGER NOT NULL DEFAULT 0 CHECK (bandwidth_mbps BETWEEN 0 AND 1000000), client_ipv6 INTEGER NOT NULL DEFAULT 1 CHECK (client_ipv6 IN (0, 1)), decoy_mode TEXT NOT NULL DEFAULT 'builtin' CHECK (decoy_mode IN ('builtin', 'panel', 'own')), decoy_bundle_hash TEXT NOT NULL DEFAULT '', decoy_agent_mode TEXT NOT NULL DEFAULT '', decoy_agent_hash TEXT NOT NULL DEFAULT '', ipv6_entry TEXT NOT NULL DEFAULT '', ipv6_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(ipv6_json)), udp_filtered_at INTEGER NOT NULL DEFAULT 0, udp_filtered_sender TEXT NOT NULL DEFAULT '', udp_filtered_checked_at INTEGER NOT NULL DEFAULT 0, networks_db_sha256 TEXT NOT NULL DEFAULT '', public_label TEXT NOT NULL DEFAULT '' CHECK (length(public_label) \u003c= 40), link_sealed INTEGER NOT NULL DEFAULT 0 CHECK (link_sealed IN (0, 1)), bridge_port INTEGER NOT NULL DEFAULT 0 CHECK (bridge_port BETWEEN 0 AND 65535), bridge_path TEXT NOT NULL DEFAULT '', decoy_site_id TEXT NOT NULL DEFAULT '', hold_new_groups INTEGER NOT NULL DEFAULT 0 CHECK (hold_new_groups IN (0, 1)), share_changed_at INTEGER NOT NULL DEFAULT 0, node_resolver INTEGER NOT NULL DEFAULT 0 CHECK (node_resolver IN (0, 1)), resolver_given_unix INTEGER NOT NULL DEFAULT 0, stats_at INTEGER NOT NULL DEFAULT 0, stats_gap_at INTEGER NOT NULL DEFAULT 0, stats_blind_at INTEGER NOT NULL DEFAULT 0) STRICT"
   },
   {
     "type": "table",
@@ -1354,6 +1414,30 @@
     "name": "relay",
     "tbl_name": "relay",
     "sql": "CREATE TABLE relay ( id TEXT PRIMARY KEY, inbound_id TEXT NOT NULL REFERENCES inbound (id) ON DELETE CASCADE, via_node_id TEXT NOT NULL REFERENCES node (id) ON DELETE CASCADE, network TEXT NOT NULL CHECK (network IN ('tcp', 'udp')), port INTEGER NOT NULL CHECK (port = 443 OR port BETWEEN 1024 AND 65535), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'active', 'failed')), last_error TEXT NOT NULL DEFAULT '', to_ip TEXT NOT NULL DEFAULT '', applied_at INTEGER NOT NULL DEFAULT 0, check_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(check_json)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, mode TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto', 'dnat', 'reverse')), active_mode TEXT NOT NULL DEFAULT 'dnat' CHECK (active_mode IN ('dnat', 'reverse')), mode_changed_at INTEGER NOT NULL DEFAULT 0, mode_reason TEXT NOT NULL DEFAULT '', leg TEXT NOT NULL DEFAULT 'auto' CHECK (leg IN ('auto', 'ipv4', 'ipv6')), active_leg TEXT NOT NULL DEFAULT '4' CHECK (active_leg IN ('4', '6')), leg_return INTEGER NOT NULL DEFAULT 0 CHECK (leg_return IN (0, 1)), leg_moved_at INTEGER NOT NULL DEFAULT 0, UNIQUE (inbound_id, via_node_id), UNIQUE (via_node_id, network, port) ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "router",
+    "tbl_name": "router",
+    "sql": "CREATE TABLE router ( device_id TEXT PRIMARY KEY, device_key_hash BLOB NOT NULL CHECK (length(device_key_hash) = 32), public_key BLOB NOT NULL CHECK (length(public_key) = 32), bound_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, last_seq INTEGER NOT NULL DEFAULT 0, trusted INTEGER NOT NULL DEFAULT 1 CHECK (trusted IN (0, 1)), level TEXT NOT NULL DEFAULT 'unset' CHECK (level IN ('full', 'consent', 'subscription', 'unset')), remote_login INTEGER NOT NULL DEFAULT 0 CHECK (remote_login IN (0, 1)), acme_account TEXT NOT NULL DEFAULT '', state_json TEXT NOT NULL DEFAULT '' CHECK (state_json = '' OR json_valid(state_json)), state_at INTEGER NOT NULL DEFAULT 0, watch_until INTEGER NOT NULL DEFAULT 0 ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "router_command",
+    "tbl_name": "router_command",
+    "sql": "CREATE TABLE router_command ( id TEXT PRIMARY KEY, device_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, act TEXT NOT NULL, args_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(args_json)), actor TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'given', 'waiting', 'started', 'done', 'failed', 'expired', 'cancelled', 'unknown')), code TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, taken_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0 ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "router_gate",
+    "tbl_name": "router_gate",
+    "sql": "CREATE TABLE router_gate ( one INTEGER PRIMARY KEY CHECK (one = 1), node_id TEXT NOT NULL, domain TEXT NOT NULL, caa_required INTEGER NOT NULL CHECK (caa_required IN (0, 1)), set_at INTEGER NOT NULL, status_error TEXT NOT NULL DEFAULT '', pin_sha256 TEXT NOT NULL DEFAULT '', routers INTEGER NOT NULL DEFAULT 0, browsers INTEGER NOT NULL DEFAULT 0, status_at INTEGER NOT NULL DEFAULT 0 ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "router_login",
+    "tbl_name": "router_login",
+    "sql": "CREATE TABLE router_login ( id TEXT PRIMARY KEY, device_id TEXT NOT NULL, public_key BLOB NOT NULL CHECK (length(public_key) = 32), command_id TEXT NOT NULL, addrs_json TEXT NOT NULL CHECK (json_valid(addrs_json)), actor TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'preparing' CHECK (state IN ('preparing', 'asking', 'waiting_consent', 'connecting', 'certificate', 'ready', 'active', 'closed')), code TEXT NOT NULL DEFAULT '', caa_present INTEGER NOT NULL DEFAULT 0 CHECK (caa_present IN (0, 1)), created_at INTEGER NOT NULL, asked_at INTEGER NOT NULL DEFAULT 0, ready_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0 ) STRICT"
   },
   {
     "type": "table",

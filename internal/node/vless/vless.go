@@ -202,7 +202,7 @@ func (e *eng) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plugin
 
 	in := &inbound{
 		e: e, spec: spec, specHash: sh, generation: generations.Add(1), cfg: cfg, creds: creds,
-		state: plugin.RunStarting, since: e.now(), unknownKeys: e.unknownKeyTracker(spec.ID),
+		state: plugin.RunStarting, since: time.Now(), unknownKeys: e.unknownKeyTracker(spec.ID),
 	}
 	in.ctx, in.cancel = context.WithCancel(context.Background())
 	in.idx.Store(ix)
@@ -376,7 +376,7 @@ func (in *inbound) start(ctx context.Context) error {
 	}
 	started = true
 	in.mu.Lock()
-	in.state, in.detail, in.since, in.everServe = plugin.RunRunning, "", in.e.now(), true
+	in.state, in.detail, in.since, in.everServe = plugin.RunRunning, "", time.Now(), true
 	in.mu.Unlock()
 	if in.cfg.reality.self {
 		// The node's own site is local and always up: there is nothing to probe, but REALITY cannot measure it (see
@@ -500,7 +500,7 @@ func (in *inbound) stop(releaseCert bool) {
 		in.releaseCert()
 	}
 	in.mu.Lock()
-	in.state, in.since = plugin.RunStopped, in.e.now()
+	in.state, in.since = plugin.RunStopped, time.Now()
 	in.mu.Unlock()
 }
 
@@ -518,7 +518,7 @@ func (in *inbound) serving() bool {
 
 func (in *inbound) setState(state plugin.RunState, detail string) {
 	in.mu.Lock()
-	in.state, in.detail, in.since = state, detail, in.e.now()
+	in.state, in.detail, in.since = state, detail, time.Now()
 	in.mu.Unlock()
 }
 
@@ -587,16 +587,13 @@ func (e *eng) Collect(context.Context) (engine.Collected, error) {
 			}
 		}
 	}
-	keep := e.retired[:0]
-	for _, cs := range e.retired {
+	e.retired = engine.DrainRetired(e.retired, func(cs *credState) bool {
+		_, open := cs.session()
+		return open || cs.copies.Load() > 0 // in this order: a copy begins only while its link is open
+	}, func(cs *credState) {
 		flush(cs)
 		links(cs.takeLinkStats())
-		_, open := cs.session()
-		if open || cs.up.Load() != 0 || cs.down.Load() != 0 {
-			keep = append(keep, cs)
-		}
-	}
-	e.retired = keep
+	})
 	e.unknownMu.Lock()
 	rows := make(map[string]plugin.LinkStat, len(e.handshakes))
 	for inboundID, counters := range e.handshakes {

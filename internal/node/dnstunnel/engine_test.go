@@ -16,6 +16,7 @@ import (
 
 	"github.com/mistgate/mistgate/internal/node/egress"
 	"github.com/mistgate/mistgate/internal/node/engine"
+	"github.com/mistgate/mistgate/internal/node/engine/enginetest"
 	"github.com/mistgate/mistgate/internal/plugin"
 )
 
@@ -51,6 +52,7 @@ func TestEchoThroughFacadeClient(t *testing.T) {
 	if len(c.Sessions) != 1 || c.Sessions[0].CredID != "alice" || c.Sessions[0].InboundID != "dns1" {
 		t.Fatalf("sessions = %+v, want alice's one", c.Sessions)
 	}
+	enginetest.HostClock(t, h.e)
 	up, down := totals(c)
 	// the echo's bytes, plus the DNS query up and its answer down
 	if up < uint64(len(payload)) || down < uint64(len(payload)) || up > uint64(len(payload))+64 || down > uint64(len(payload))+128 {
@@ -170,8 +172,12 @@ func TestCollectTotalsAddUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	take()
-	take() // nothing new: the deltas were handed out once
+	// The writer of a chunk counts it after the write, when the reader may already have it: wait for the last ones.
 	const sent = 3000 + 1700 + 900
+	for end := time.Now().Add(5 * time.Second); (up < sent || down < sent || h.echo.sent.Load() < sent) && time.Now().Before(end); take() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	take() // nothing new: the deltas were handed out once
 	if up != sent || down != sent {
 		t.Fatalf("Collect summed to up/down = %d/%d, want %d/%d (what crossed the egress: %d received, %d sent)", up, down, sent, sent, h.echo.received.Load(), h.echo.sent.Load())
 	}
@@ -474,6 +480,38 @@ func TestBadCredentialsAreSkipped(t *testing.T) {
 		}
 	}
 	roundTrip(t, dial(t, h.client(alice)), []byte("ok"))
+}
+
+// The look at the addresses changes the note only: a later start time tells the panel that the inbound was started again.
+func TestRescanKeepsTheStartTime(t *testing.T) {
+	h := newHarness(t)
+	h.apply()
+	in := h.e.inbounds["dns1"]
+	in.mu.Lock()
+	since := in.since.Add(-time.Hour)
+	in.since = since
+	in.mu.Unlock()
+	busy := netip.MustParseAddr("192.0.2.1")
+	old := Addrs
+	defer func() { Addrs = old }()
+	Addrs = func() ([]netip.Addr, error) {
+		list, err := old()
+		return append(list, busy), err
+	}
+	in.socks.mu.Lock()
+	in.socks.busy[busy] = true
+	in.socks.mu.Unlock()
+	in.socks.rescan()
+	if got := h.e.Health()[0]; got.State != plugin.RunRunning || !got.Since.Equal(since) || !strings.Contains(got.Detail, "busy on 1 of 2") {
+		t.Fatalf("health = %+v, want the note and the start at %v", got, since)
+	}
+	// one that is stopped is left as it is
+	in.setState(plugin.RunStopped, "")
+	in.socks.rescan()
+	if got := h.e.Health()[0]; got.State != plugin.RunStopped || got.Detail != "" {
+		t.Fatalf("health of a stopped inbound = %+v", got)
+	}
+	in.setState(plugin.RunRunning, "")
 }
 
 // The sockets follow the node's addresses: a vanished one is closed, a new one opened.

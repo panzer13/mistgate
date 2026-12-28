@@ -25,6 +25,7 @@ import (
 	"github.com/mistgate/mistgate/internal/panel/httpserver"
 	"github.com/mistgate/mistgate/internal/panel/mirror"
 	nodeprovision "github.com/mistgate/mistgate/internal/panel/provision"
+	"github.com/mistgate/mistgate/internal/panel/routergate"
 	"github.com/mistgate/mistgate/internal/panel/securitylimit"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/panel/telegram"
@@ -115,6 +116,8 @@ type BackgroundJob struct {
 
 type assistantRetention interface {
 	Retention(context.Context, time.Time) error
+	// RunMemory cleans the assistant's memory until ctx ends, then closes it.
+	RunMemory(context.Context)
 }
 
 type assistantRPC interface {
@@ -180,6 +183,9 @@ type Config struct {
 	// SubMirrorAPI is the SubscriptionMirrorService of the admin API (internal/panel/mirror/mirrorrpc.Handler), plugged in for the
 	// same reason. Build and BuildAdmin refuse a Config without it.
 	SubMirrorAPI func(mirror.Admin) (string, http.Handler)
+	// RouterGateAPI is the RouterGateService of the admin API (internal/panel/routergate/routergaterpc.Handler), plugged in for the
+	// same reason. Build and BuildAdmin refuse a Config without it.
+	RouterGateAPI func(routergate.Admin) (string, http.Handler)
 }
 
 // Panel is the assembled panel: its public HTTP handler, VPS listener adapter and services.

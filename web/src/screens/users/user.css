@@ -667,7 +667,7 @@ a.up-gtag:hover {
 }
 .up-by > div {
   display: grid;
-  grid-template-columns: 20px 44px 140px minmax(0, 1fr) 72px;
+  grid-template-columns: 20px var(--node-name, 44px) 140px minmax(0, 1fr) 72px;
   align-items: center;
   gap: 10px;
   height: 36px;
@@ -885,6 +885,12 @@ a.up-gtag:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.up-dv > div > span.wraps {
+  white-space: normal;
+}
+.up-dv > div > span.warn {
+  color: var(--warning-text);
+}
 .up-dv.anon > .g {
   border: 1px dashed color-mix(in srgb, var(--text) 22%, transparent);
   background: none;
@@ -985,6 +991,15 @@ a.up-gtag:hover {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.up-rtr h3 a {
+  border-radius: 4px;
+  text-decoration: underline transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s var(--e);
+}
+.up-rtr h3 a:hover {
+  text-decoration-color: var(--muted);
+}
 .up-rtr .up-badge {
   margin-inline-start: 0;
 }
@@ -1060,6 +1075,447 @@ a.up-gtag:hover {
   .up-rtr > dl > div:nth-child(n + 3) {
     border-top: 1px solid var(--up-hair);
   }
+}
+/* ---- the page of one router: the head, a note, the tiles of its state ---- */
+.rt .up-h {
+  align-items: flex-start;
+}
+.rt-g {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--tone-mint-bg);
+  color: var(--tone-mint);
+}
+.rt .up-h1 {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.rt .up-h1 h1 {
+  font-family: inherit;
+}
+.rt .up-h1 .up-badge {
+  margin-inline-start: 0;
+}
+.rt .up-meta .font-mono {
+  font-variant-numeric: tabular-nums;
+}
+.up-pill.ask {
+  background: var(--tone-sand-bg);
+  color: var(--tone-sand);
+}
+.rt-note {
+  background: var(--tone-sky-bg);
+}
+.rt-note > .g {
+  color: var(--tone-sky);
+}
+.rt-st {
+  container-type: inline-size;
+  overflow: hidden;
+}
+.rt h2 {
+  margin-inline-end: auto;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.rt .up-chd p {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+}
+/* every tile draws the line above it and before it; the first of a row draws its own under the card's edge */
+.rt-st > dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rt-st > dl[data-n="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rt-st > dl[data-n="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.rt-st > dl[data-n="5"] > :last-child {
+  grid-column: span 2;
+}
+.rt-st > dl > div {
+  position: relative;
+  min-width: 0;
+  min-height: 84px;
+  margin-inline-start: -1px;
+  padding-block: 16px;
+  padding-inline: 76px 16px;
+  border-top: 1px solid var(--up-hair);
+  border-inline-start: 1px solid var(--up-hair);
+}
+.rt-st dt,
+.rt-st dd {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.rt-st dt .g {
+  position: absolute;
+  inset-block-start: 22px;
+  inset-inline-start: 24px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--t-bg, var(--step));
+  color: var(--t-fg, var(--sec));
+}
+.rt-st dt .g.crit {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.rt-st dd {
+  overflow-wrap: anywhere;
+}
+.rt-st dd.v {
+  margin-block: 2px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text);
+}
+.rt-st dd.v .font-mono {
+  font-variant-numeric: tabular-nums;
+}
+.rt-st dd.v.off,
+.rt-st dd.v .off {
+  font-weight: 400;
+  color: var(--muted);
+}
+.rt-st dd .nds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.rt-st dd .nd {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: center;
+  gap: 8px;
+}
+.rt-st dd.alert {
+  color: var(--danger-text);
+}
+/* old figures lose their colour, not their contrast */
+.rt-st.old .up-chd p {
+  color: var(--warning-text);
+}
+.rt-st.old dt .g {
+  background: var(--step);
+  color: var(--muted);
+}
+.rt-st.old dd.v,
+.rt-st.old dd.alert {
+  color: var(--sec);
+}
+.rt-few {
+  padding: 12px 24px;
+  border-top: 1px solid var(--up-hair);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--sec);
+}
+@container (width <= 860px) {
+  .rt-st > dl,
+  .rt-st > dl[data-n="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rt-st > dl[data-n] > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@container (width <= 480px) {
+  .rt-st > dl > div {
+    padding: 16px;
+  }
+  .rt-st dt .g {
+    position: static;
+    margin-bottom: 8px;
+  }
+  .rt-few {
+    padding-inline: 16px;
+  }
+}
+/* what can be asked of the router, and what was sent to it */
+.rt-cmds {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.rt-cmds.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rt-cmds .up-chd {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.rt-cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--up-hair);
+}
+.rt-cmd > .g {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--t-bg);
+  color: var(--t-fg);
+}
+.rt-cmd > div {
+  flex: 1;
+  min-width: 0;
+}
+.rt-cmd b,
+.rt-sent b {
+  font-weight: 500;
+}
+.rt-cmd div > span {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.rt-cmd div > .why {
+  margin-top: 4px;
+  color: var(--sec);
+}
+.rt-sent > ul > li {
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--up-hair);
+}
+.rt-sent > ul > li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+.rt-sent p {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--sec);
+  overflow-wrap: anywhere;
+}
+.rt-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.rt-steps > li {
+  position: relative;
+  padding-top: 16px;
+  padding-inline-end: 8px;
+  overflow-wrap: anywhere;
+}
+.rt-steps > li::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 0;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--dot, var(--muted));
+  border-radius: 50%;
+}
+.rt-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline: 14px 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--up-hair);
+}
+.rt-steps > .on:has(+ .on)::after {
+  background: var(--accent-mark);
+}
+.rt-steps > .on::before,
+.rt-steps > .bad::before,
+.rt-steps > .warn::before,
+.rt-steps > .off::before {
+  background: var(--dot, var(--muted));
+}
+.rt-steps > .on,
+.rt-steps > .run {
+  --dot: var(--accent-mark);
+  color: var(--sec);
+}
+.rt-steps > .hold,
+.rt-steps > .warn {
+  --dot: var(--warning-text);
+  color: var(--warning-text);
+}
+.rt-steps > .bad {
+  --dot: var(--danger-text);
+  color: var(--danger-text);
+}
+.rt-steps time {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+/* remote sign-in to the router's page: one state at a time */
+.rt-login .up-chd {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.rt-login h2:focus {
+  outline: none;
+}
+.rt-login .up-chd .old {
+  color: var(--warning-text);
+}
+.rt-login .rt-cmd div > span {
+  max-width: 640px;
+  color: var(--sec);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.rt-login .rt-cmd > .acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rt-login .rt-steps {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 0;
+  padding: 0 24px 20px;
+}
+.rt-login-recs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 24px 20px;
+}
+.rt-login-recs b {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.rt-login-recs p {
+  margin-top: -8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--sec);
+}
+.rt-login-rec {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px;
+  padding-inline-start: 12px;
+  border: 1px solid var(--up-hair);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.rt-login-rec code {
+  flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.rt-login-caa {
+  display: flex;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--up-hair);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--sec);
+  text-wrap: pretty;
+}
+.rt-login-caa svg {
+  margin-top: 2px;
+  color: var(--warning-text);
+}
+/* how the last sign-in ended */
+.rt-login-end {
+  position: relative;
+  padding-block: 12px;
+  padding-inline: 44px 24px;
+  border-top: 1px solid var(--up-hair);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--sec);
+}
+.rt-login-end::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-start: 24px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--muted));
+}
+.rt-login-end.warn {
+  --dot: var(--warning-text);
+}
+.rt-login-end.bad {
+  --dot: var(--danger-text);
+}
+.rt-login-end b {
+  font-weight: 500;
+  color: var(--text);
+}
+.rt-login-end time {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rt-login-er {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--up-hair);
+}
+.rt-login-er b {
+  font-weight: 500;
+}
+.rt-nosent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 28px 24px 32px;
+  border-top: 1px solid var(--up-hair);
+  text-align: center;
+}
+.rt-nosent span {
+  max-width: 400px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--sec);
+}
+.rt-all {
+  padding: 8px 12px;
+  border-top: 1px solid var(--up-hair);
 }
 /* the row's menu */
 .up-mw {
@@ -1947,7 +2403,7 @@ a.up-gtag:hover {
 }
 .up-nd {
   display: grid;
-  grid-template-columns: 20px 20px 44px minmax(0, 1fr) auto;
+  grid-template-columns: 20px 20px var(--node-name, 44px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -2161,6 +2617,9 @@ a.up-gtag:hover {
   }
 }
 @media (width <= 1040px) {
+  .rt-cmds {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .up-g,
   .up-g2 {
     grid-template-columns: minmax(0, 1fr);
@@ -2208,10 +2667,57 @@ a.up-gtag:hover {
   .up-tg {
     grid-template-columns: 1fr;
   }
+  :root[data-hide] .up-tg {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (width <= 720px) {
   .up-h1 h1 {
     font-size: 24px;
+  }
+  .rt .up-h {
+    gap: 12px;
+  }
+  .rt-cmd {
+    flex-wrap: wrap;
+  }
+  .rt-cmd,
+  .rt-sent > ul > li {
+    padding-inline: 16px;
+  }
+  /* the words need the width: what can be pressed goes under them */
+  .rt-login .rt-cmd > .acts {
+    width: 100%;
+  }
+  .rt-login .rt-cmd > .acts > * {
+    flex: 1;
+  }
+  .rt-login .rt-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 8px 0;
+    padding: 0 16px 16px;
+  }
+  .rt-login-recs {
+    padding: 0 16px 16px;
+  }
+  .rt-login-rec {
+    flex-direction: column;
+  }
+  .rt-login-caa,
+  .rt-login-er {
+    padding-inline: 16px;
+  }
+  .rt-login-end {
+    padding-inline: 36px 16px;
+  }
+  .rt-login-end::before {
+    inset-inline-start: 16px;
+  }
+  .rt-g {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
   }
   .up-ha > * {
     flex: 1;
@@ -2276,7 +2782,7 @@ a.up-gtag:hover {
     display: none;
   }
   .up-by > div {
-    grid-template-columns: 20px 36px minmax(0, 1fr) 64px;
+    grid-template-columns: 20px var(--node-name, 36px) minmax(0, 1fr) 64px;
   }
   .up-by i.b {
     display: none;
@@ -2367,7 +2873,7 @@ a.up-gtag:hover {
     padding: 12px 16px;
   }
   .up-nd {
-    grid-template-columns: 20px 20px 44px minmax(0, 1fr);
+    grid-template-columns: 20px 20px var(--node-name, 44px) minmax(0, 1fr);
     padding: 8px 16px;
     gap: 4px 10px;
   }

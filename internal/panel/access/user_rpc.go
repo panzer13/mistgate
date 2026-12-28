@@ -377,7 +377,7 @@ func (s *Service) CreateUser(ctx context.Context, req *connect.Request[adminv1.C
 	if auth.PrincipalFrom(ctx).Token {
 		return connect.NewResponse(resp), nil
 	}
-	if resp.PagePassword, err = s.pagePassword(ctx, token, 0, false); err != nil {
+	if resp.PagePassword, _, err = s.pagePassword(ctx, token, 0, false); err != nil {
 		return nil, err
 	}
 	resp.SubscriptionUrl = url
@@ -567,7 +567,8 @@ func (s *Service) GetUser(ctx context.Context, req *connect.Request[adminv1.GetU
 	if err != nil {
 		return nil, s.internal("inbounds", err)
 	}
-	// Only plain WireGuard keys: nobody but the owner can tell their person that the file on the device has an old DNS or an old list of Russian services.
+	s.markLeftOut(ctx, u, gs, full, devs, resp.Devices)
+	// Only plain WireGuard keys: no notice goes to the person about them, so the owner sees here that the file on the device has an old DNS or an old list of Russian services.
 	if wgDevs := slices.DeleteFunc(awgDevs, func(d store.AccessAWGDevice) bool { return !wireGuard(d.ProfileSettingsJSON) }); len(wgDevs) > 0 {
 		s.markDNSStale(u, gs, full, s.newNodeDNS(ctx, u.ID), wgDevs)
 		for _, d := range resp.Devices {
@@ -790,6 +791,11 @@ func (s *Service) UpdateUser(ctx context.Context, req *connect.Request[adminv1.U
 		takeBackKeys()
 		return nil, s.internal("update user", err)
 	}
+	// The status comes from the row as it is now: traffic or a reset may have landed since the read above. The edit is saved, so
+	// a failure here does not fail the call; the sweep does it within a minute anyway.
+	if err := s.Recompute(context.WithoutCancel(ctx), []string{u.ID}); err != nil {
+		s.log.Error("access: recompute after an edit", "code", "edit_recompute_failed", "err", err)
+	}
 	if pageAction != "" {
 		if _, err := a.SetPagePassword(ctx, u.ID, pageAction); errors.Is(err, store.ErrNotFound) {
 			return nil, notFound("user")
@@ -809,9 +815,9 @@ func (s *Service) UpdateUser(ctx context.Context, req *connect.Request[adminv1.U
 		}
 	}
 	// No other credentials are issued here: a device gets the ones its apps allow when it fetches the subscription.
-	if u.Status != old.Status || groupsChanged || u.AppHapp != old.AppHapp || u.AppAmnezia != old.AppAmnezia || u.AppTelegram != old.AppTelegram || u.AppTrustTunnel != old.AppTrustTunnel || u.AppMistgateOff != old.AppMistgateOff ||
+	if groupsChanged || u.AppHapp != old.AppHapp || u.AppAmnezia != old.AppAmnezia || u.AppTelegram != old.AppTelegram || u.AppTrustTunnel != old.AppTrustTunnel || u.AppMistgateOff != old.AppMistgateOff ||
 		u.AllNodes != old.AllNodes || !slices.Equal(u.NodeIDs, old.NodeIDs) || u.SpeedLimitBps != old.SpeedLimitBps ||
-		u.DeviceSpeedLimitBps != old.DeviceSpeedLimitBps || !u.ExpiresAt.Equal(old.ExpiresAt) {
+		u.DeviceSpeedLimitBps != old.DeviceSpeedLimitBps || u.DeviceLimit != old.DeviceLimit || !u.ExpiresAt.Equal(old.ExpiresAt) {
 		s.notify.StateChanged()
 	}
 	fields := map[string]any{"user": u.ID, "name": u.Name, "fields": changedUserFields(m)}
@@ -999,6 +1005,8 @@ func (s *Service) SetUsersEnabled(ctx context.Context, req *connect.Request[admi
 		return nil, s.internal("set disabled", err)
 	}
 	reservation.markTouched(asked)
+	// The switch is written: a caller that hangs up now must not leave a person who was switched off connected until the sweep.
+	ctx = context.WithoutCancel(ctx)
 	if err := s.Recompute(ctx, req.Msg.UserIds); err != nil {
 		return nil, s.internal("recompute", err)
 	}
@@ -1189,6 +1197,9 @@ func (s *Service) ResetUserTraffic(ctx context.Context, req *connect.Request[adm
 		status := ComputeStatus(u.Disabled, u.ExpiresAt, u.QuotaBytes, 0, now)
 		if u.UsedBytes > 0 || status != u.Status {
 			if err := a.ResetUserTraffic(ctx, u.ID, status); err != nil {
+				if reset { // the people before this one are changed already, and the sweep would see nothing to tell
+					s.notify.StateChanged()
+				}
 				return nil, s.internal("reset traffic", err)
 			}
 			reservation.markTouched(1)
@@ -1393,22 +1404,25 @@ func (s *Service) GetSubscriptionLink(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	pw, err := s.pagePassword(ctx, token, gen, open)
+	pw, state, err := s.pagePassword(ctx, token, gen, open)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&adminv1.GetSubscriptionLinkResponse{Url: url, PagePassword: pw}), nil
+	return connect.NewResponse(&adminv1.GetSubscriptionLinkResponse{Url: url, PagePassword: pw, PagePasswordState: state}), nil
 }
 
 // pagePassword is the password of the page of a token in a generation, "" when the instance does not ask for one or the person's
-// password was removed (open). It is computed (package pagepass), so a new link or a change of the password is a new one.
-func (s *Service) pagePassword(ctx context.Context, token string, gen int, open bool) (string, error) {
+// password was removed (open); the state says which, the instance first. It is computed (package pagepass), so a new link or a change of the password is a new one.
+func (s *Service) pagePassword(ctx context.Context, token string, gen int, open bool) (string, adminv1.PagePasswordState, error) {
 	set, err := subsettings.Load(ctx, s.st)
 	if err != nil {
-		return "", s.internal("load subscription settings", err)
+		return "", 0, s.internal("load subscription settings", err)
 	}
-	if !subsettings.PagePassword(set) || open {
-		return "", nil
+	switch {
+	case !subsettings.PagePassword(set):
+		return "", adminv1.PagePasswordState_PAGE_PASSWORD_STATE_OFF, nil
+	case open:
+		return "", adminv1.PagePasswordState_PAGE_PASSWORD_STATE_REMOVED, nil
 	}
-	return pagepass.Password(s.vault.Derive(pagepass.KeyLabel), token, gen), nil
+	return pagepass.Password(s.vault.Derive(pagepass.KeyLabel), token, gen), adminv1.PagePasswordState_PAGE_PASSWORD_STATE_SET, nil
 }

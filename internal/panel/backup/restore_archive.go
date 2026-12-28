@@ -83,6 +83,9 @@ func RestoreEncryptedArchiveWithInfo(ctx context.Context, src io.Reader, identit
 	if err := extractEncryptedArchive(ctx, src, identities, stage, &manifest); err != nil {
 		return ArchiveInfo{}, err
 	}
+	if err := update.RemovePanelHelperFiles(stage); err != nil {
+		return ArchiveInfo{}, fmt.Errorf("backup: clean restored data: %w", err)
+	}
 	if err := validateRestoredData(ctx, stage, manifest.AppVersion); err != nil {
 		return ArchiveInfo{}, err
 	}
@@ -248,7 +251,8 @@ func copyContextN(ctx context.Context, dst io.Writer, src io.Reader, limit int64
 }
 
 // validateRestoredData checks the unpacked data before it becomes a data directory: a usable master key, and a database
-// this binary can run (not newer than its migrations; opening it applies those it lacks) that passes an integrity check.
+// this binary can run (not newer than its migrations; opening it applies those it lacks) that passes an integrity check. What the
+// panel was doing to nodes when the backup was made is put on hold there (store.HoldRestoredWork).
 func validateRestoredData(ctx context.Context, root, appVersion string) error {
 	key, err := os.ReadFile(filepath.Join(root, masterKeyName))
 	if err != nil {
@@ -277,6 +281,10 @@ func validateRestoredData(ctx context.Context, root, appVersion string) error {
 	sealedErr := validateSealedDatabaseValues(ctx, st.R, key)
 	var check string
 	queryErr := st.R.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check)
+	var holdErr error
+	if sealedErr == nil && queryErr == nil && check == "ok" {
+		holdErr = st.HoldRestoredWork(ctx, time.Now())
+	}
 	closeErr := st.Close()
 	if sealedErr != nil {
 		return sealedErr
@@ -289,6 +297,9 @@ func validateRestoredData(ctx context.Context, root, appVersion string) error {
 	}
 	if check != "ok" {
 		return errors.New("backup: restored database integrity check failed")
+	}
+	if holdErr != nil {
+		return fmt.Errorf("backup: hold the unfinished work of the restored panel: %w", holdErr)
 	}
 	return nil
 }

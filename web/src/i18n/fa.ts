@@ -43,6 +43,7 @@ import { fa as tcpshareFa } from "./tcpshare";
 import { fa as subhostFa } from "./subhost";
 import { fa as submirrorFa } from "./submirror";
 import { fa as shellFa } from "./shell";
+import { fa as hideFa } from "./hide";
 import { fa as nodesviewFa } from "./nodesview";
 import { fa as nodeswaysFa } from "./nodesways";
 import { fa as userslistFa } from "./userslist";
@@ -63,6 +64,8 @@ import { fa as guardFa } from "./guard";
 import { fa as nodepresetFa } from "./nodepreset";
 import { fa as resolverFa } from "./resolver";
 import { fa as adblockFa } from "./adblock";
+import { fa as routerpageFa } from "./routerpage";
+import { fa as routerloginFa } from "./routerlogin";
 import { fa as overviewFa } from "./overview";
 import { fa as windowsFa } from "./windows";
 import { fa as nodepageFa } from "./nodepage";
@@ -284,6 +287,12 @@ const core: CoreMessages = {
   "err.stale_version": "پروفایل در زبانهٔ دیگری تغییر کرده. صفحه را دوباره بارگذاری کن.",
   "err.stale_inbound": "تنظیمات این سرور همین چند لحظه پیش جای دیگری تغییر کرد. فهرست تازه شد: آن را بررسی کن و تغییر را دوباره انجام بده.",
   "err.stale_user": "این کاربر همین چند لحظه پیش جای دیگری تغییر کرد (خاموش، تمدید یا ویرایش شد). صفحه را دوباره بارگذاری کن، کاربر را بررسی کن و تغییر را دوباره انجام بده.",
+  "err.router_not_linked": "این روتر هنوز از پنل فرمان نخواسته است.",
+  "err.router_untrusted": "روتر هنوز به کلید این پنل اعتماد ندارد. کلید روی خود روتر پذیرفته می‌شود.",
+  "err.router_level": "روی روتر به پنل اجازهٔ این کار داده نشده است. این را فقط روی خود روتر می‌توان عوض کرد.",
+  "err.router_unsupported": "نسخهٔ Mistgate روی این روتر این فرمان را نمی‌شناسد.",
+  "err.router_command_open": "این فرمان قبلاً فرستاده شده است. منتظر نتیجه‌اش بمان.",
+  "err.router_command_given": "روتر این فرمان را گرفته است و دیگر نمی‌توان لغوش کرد.",
   "err.resolver_rule_invalid": "{domain} نام سایت نیست. مثلاً example.com بنویس.",
   "err.resolver_rules_too_many": "در هر فهرست حداکثر ۱۰۰۰ سایت جا می‌گیرد.",
   "err.resolver_rules_stale": "قوانین جای دیگری تغییر کرده. صفحه را دوباره بارگذاری کن.",
@@ -347,4 +356,4 @@ const core: CoreMessages = {
   "field.hysteria2.tls_mode.unsupported": "گواهی Let’s Encrypt برای نشانی IP هنوز در دسترس نیست: دامنه یا گواهی خودامضا را انتخاب کن",
 };
 
-export const fa: Messages = { ...core, ...opsFa, ...usersFa, ...securityFa, ...profilesFa, ...subsFa, ...healthFa, ...updatesFa, ...awgFa, ...warpFa, ...integrationsFa, ...telegramFa, ...portsFa, ...editionFa, ...checksFa, ...decoyFa, ...bulkFa, ...countryFa, ...probesFa, ...connectionsFa, ...journalFa, ...relayFa, ...waysFa, ...tgproxyFa, ...clientcompatFa, ...protocolsFa, ...aiFa, ...graphFa, ...waysgraphFa, ...fleetmapFa, ...observabilityFa, ...debugFa, ...resourcesFa, ...tasksFa, ...followupFa, ...osupdatesFa, ...fleetuiFa, ...clientlogsFa, ...trusttunnelFa, ...dnstunnelFa, ...mistFa,...tcpshareFa, ...subhostFa, ...submirrorFa, ...shellFa, ...overviewFa, ...nodesviewFa, ...windowsFa, ...nodepageFa, ...userslistFa, ...userspageFa, ...usersgroupFa, ...usersextraFa, ...decoysitesFa, ...planwordsFa, ...nodeswaysFa, ...nodewaysFa, ...profilespageFa, ...profileversionsFa, ...healthpageFa, ...reachpageFa, ...profilesrvFa, ...profilenewFa, ...subspnFa, ...subshxFa, ...subsrtFa, ...subsdnsFa, ...updatespageFa, ...settingspageFa, ...aipageFa, ...igpageFa, ...igregFa, ...aspageFa, ...nodeshareFa, ...channelFa, ...countrynowFa, ...sniFa, ...peoplenotifyFa, ...guardFa, ...dnspageFa, ...resolverFa, ...nodepresetFa, ...adblockFa };
+export const fa: Messages = { ...core, ...opsFa, ...usersFa, ...securityFa, ...profilesFa, ...subsFa, ...healthFa, ...updatesFa, ...awgFa, ...warpFa, ...integrationsFa, ...telegramFa, ...portsFa, ...editionFa, ...checksFa, ...decoyFa, ...bulkFa, ...countryFa, ...probesFa, ...connectionsFa, ...journalFa, ...relayFa, ...waysFa, ...tgproxyFa, ...clientcompatFa, ...protocolsFa, ...aiFa, ...graphFa, ...waysgraphFa, ...fleetmapFa, ...observabilityFa, ...debugFa, ...resourcesFa, ...tasksFa, ...followupFa, ...osupdatesFa, ...fleetuiFa, ...clientlogsFa, ...trusttunnelFa, ...dnstunnelFa, ...mistFa,...tcpshareFa, ...subhostFa, ...submirrorFa, ...shellFa, ...hideFa, ...overviewFa, ...nodesviewFa, ...windowsFa, ...nodepageFa, ...userslistFa, ...userspageFa, ...usersgroupFa, ...usersextraFa, ...decoysitesFa, ...planwordsFa, ...nodeswaysFa, ...nodewaysFa, ...profilespageFa, ...profileversionsFa, ...healthpageFa, ...reachpageFa, ...profilesrvFa, ...profilenewFa, ...subspnFa, ...subshxFa, ...subsrtFa, ...subsdnsFa, ...updatespageFa, ...settingspageFa, ...aipageFa, ...igpageFa, ...igregFa, ...aspageFa, ...nodeshareFa, ...channelFa, ...countrynowFa, ...sniFa, ...peoplenotifyFa, ...guardFa, ...dnspageFa, ...resolverFa, ...nodepresetFa, ...adblockFa, ...routerpageFa, ...routerloginFa };

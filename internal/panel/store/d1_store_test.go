@@ -253,7 +253,7 @@ func TestD1AssistantBudgetSettingsAndConversationBehavior(t *testing.T) {
 	if _, err := st.W.ExecContext(ctx, `INSERT INTO assistant_settings(id) VALUES(1)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveAssistantSettings(ctx, nil, true, 2, 2, 1, 0, []byte("sealed-notes"), 30, now); err != nil {
+	if err := st.SaveAssistantSettings(ctx, nil, true, 2, 2, 1, 0, 2, []byte("sealed-notes"), 30, now); err != nil {
 		t.Fatal(err)
 	}
 	var clear string
@@ -927,13 +927,13 @@ func TestD1ResetUserPeriodDoesNotOverwriteANewerPeriod(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := st.Access()
-	if err := a.ResetUserPeriod(ctx, userID, oldPeriod, currentPeriod, "active"); err != nil {
+	if _, err := a.ResetUserPeriod(ctx, userID, oldPeriod, currentPeriod, currentPeriod); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.AddUsage(ctx, userID, 123); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.ResetUserPeriod(ctx, userID, oldPeriod, stalePeriod, "expired"); err != nil {
+	if _, err := a.ResetUserPeriod(ctx, userID, oldPeriod, stalePeriod, stalePeriod); err != nil {
 		t.Fatal(err)
 	}
 	var periodStart, usedBytes int64
@@ -969,7 +969,7 @@ func TestD1AdminTrafficResetDoesNotDependOnStalePeriodStart(t *testing.T) {
 	if err := a.AddUsage(ctx, userID, 123); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.ResetUserPeriod(ctx, userID, oldPeriod, currentPeriod, "expired"); err != nil {
+	if _, err := a.ResetUserPeriod(ctx, userID, oldPeriod, currentPeriod, currentPeriod); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.AddUsage(ctx, userID, 321); err != nil {
@@ -1727,7 +1727,7 @@ func TestD1RewrittenAccessMethods(t *testing.T) {
 				t.Fatalf("SubscriptionData by hash: device %q of %d, %v; want %q", data.Device.ID, len(data.Devices), err, want)
 			}
 		}
-		if err := st.Access().TouchDevice(ctx, "dev_link_b", now.Add(2*time.Hour), now.Add(time.Hour), "18.2", "Happ/4"); err != nil {
+		if err := st.Access().TouchDevice(ctx, "dev_link_b", now.Add(2*time.Hour), now.Add(time.Hour), "18.2", "Happ/4", ""); err != nil {
 			t.Fatal(err)
 		}
 		signals, err := st.HealthSignals(ctx, now)
@@ -1743,6 +1743,7 @@ func TestD1RewrittenAccessMethods(t *testing.T) {
 		if fetched != now.Add(2*time.Hour).Unix() {
 			t.Fatalf("SubscriptionFetchAt = %d, want the touch of the second device %d", fetched, now.Add(2*time.Hour).Unix())
 		}
+		touchFormats(t, st, "dev_link_b", now.Add(2*time.Hour))
 	})
 	t.Run("LinkDeviceBlockAndIdle", func(t *testing.T) {
 		st := openD1Store(t)
@@ -2104,6 +2105,30 @@ func TestD1LinkAWGKeyCountAndRevoke(t *testing.T) {
 	keys, err := st.Access().AWGDevices(ctx, user.ID)
 	if err != nil || len(keys) != 1 || keys[0].ID != "dev_explicit_awg" {
 		t.Fatalf("explicit AmneziaVPN keys = %+v, %v; want the original key", keys, err)
+	}
+
+	// a parked key is not replaced, a released one is
+	rotate := func() error {
+		_, err := st.Access().RotateAWGDevice(ctx, "dev_explicit_awg", now, func(int) (AccessCred, string, error) {
+			return AccessCred{ID: "crd_rotated_awg", Protocol: "awg", SecretEnc: []byte("sealed"), DataJSON: `{}`}, "pub_rotated_awg", nil
+		})
+		return err
+	}
+	if _, err := st.W.ExecContext(ctx, `UPDATE device SET parked_at = 1 WHERE id = 'dev_explicit_awg'`); err != nil {
+		t.Fatal(err)
+	}
+	var limit *AccessLimitError
+	if err := rotate(); !errors.As(err, &limit) || limit.Limit != 5 {
+		t.Fatalf("rotation of a parked key = %v", err)
+	}
+	if keys, err := st.Access().AWGDevices(ctx, user.ID); err != nil || len(keys) != 1 || keys[0].CredID != "crd_explicit_awg" {
+		t.Fatalf("after the refusal: %+v, %v", keys, err)
+	}
+	if _, err := st.W.ExecContext(ctx, `UPDATE device SET parked_at = 0 WHERE id = 'dev_explicit_awg'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rotate(); err != nil {
+		t.Fatalf("rotation of a released key = %v", err)
 	}
 }
 

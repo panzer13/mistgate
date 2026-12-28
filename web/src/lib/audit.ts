@@ -1,6 +1,7 @@
 import type { AuditEntry } from "@/gen/mistgate/admin/v1/auth_pb";
 import type { T } from "@/i18n";
 import { en, type MessageKey } from "@/i18n/en";
+import { reveal } from "./private";
 
 // Audit actions are open-ended strings written by the panel ("login", "node.retire", ...). Known ones get a
 // sentence in the UI language; an unknown one is shown as it is, so a new module never leaves a blank row.
@@ -85,6 +86,12 @@ const keys: Record<string, MessageKey> = {
   device_configs: "audit.device_configs",
   device_rotate: "audit.device_rotate",
   device_revoke: "audit.device_revoke",
+  router_command_sent: "audit.router_command_sent",
+  router_command_cancelled: "audit.router_command_cancelled",
+  router_gate_set: "audit.router_gate_set",
+  router_gate_removed: "audit.router_gate_removed",
+  router_login_opened: "audit.router_login_opened",
+  router_login_closed: "audit.router_login_closed",
   user_reset_traffic: "audit.user_reset_traffic",
   "health.mute_alert": "audit.health.mute_alert",
   "health.dismiss_alert": "audit.health.dismiss_alert",
@@ -167,11 +174,11 @@ function sentenceKey(e: Pick<AuditEntry, "action" | "result">, p: Record<string,
   const failed = isFailure(e.result);
   switch (e.action) {
     case "login":
-      if (!failed) return variant(p.method === "password" ? "password" : "passkey");
-      if (p.method !== "password") return variant("failPasskey", true);
-      return variant(p.login && p.login !== "?" ? "failPassword" : "failPasswordUnknown", true);
+      if (!failed) return variant(reveal(p.method ?? "") === "password" ? "password" : "passkey");
+      if (reveal(p.method ?? "") !== "password") return variant("failPasskey", true);
+      return variant(p.login && reveal(p.login) !== "?" ? "failPassword" : "failPasswordUnknown", true);
     case "lockout":
-      return variant(p.login && p.login !== "?" ? "login" : "source", true);
+      return variant(p.login && reveal(p.login) !== "?" ? "login" : "source", true);
     case "login_password":
     case "captcha":
     case "page_unlock_lockout":
@@ -241,7 +248,7 @@ export function describeAudit(t: T, e: Pick<AuditEntry, "action" | "paramsJson">
   const k = sentenceKey({ action: e.action, result }, p);
   if (!k) return isFailure(result) ? `${e.action} — ${resultText(t, result)}` : e.action;
   if (p.tool !== undefined) p.tool = toolTitle(t, p.tool);
-  if (p.procedure !== undefined) p.procedure = p.procedure.replace(/^\/mistgate\.admin\.v1\./, "");
+  if (p.procedure !== undefined) p.procedure = reveal(p.procedure).replace(/^\/mistgate\.admin\.v1\./, "");
   const text = t(k.key, p).replace(/\s+/g, " ").trim();
   return isFailure(result) && !k.worded ? `${text} — ${resultText(t, result)}` : text;
 }

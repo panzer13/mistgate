@@ -44,6 +44,7 @@ API описан в `proto/mistgate/admin/v1/`. Сгенерированный �
 | `GroupService` | `group.proto` | Группы |
 | `UserService` | `user.proto` | Пользователи, их трафик, устройства и ссылка подписки |
 | `DeviceService` | `device.proto` | Устройства AmneziaWG и их ключи |
+| `RouterService` | `router.proto` | Роутеры с Mistgate: что они сообщили о себе в последний раз, и их команды |
 | `SubscriptionService` | `subscription.proto` | Настройки подписок и правила для приложений |
 | `DnsService` | `dns.proto` | DNS-пресеты, пресеты, которые нода предлагает на странице пользователя, и выборы людей |
 | `HealthService` | `health.proto` | Алерты, проверки глазами клиента, доктор и его исправления |
@@ -57,6 +58,7 @@ API описан в `proto/mistgate/admin/v1/`. Сгенерированный �
 | `UserNotifyService` | `usernotify.proto` (пакет `mistgate.usernotify.v1`) | Отдельный Telegram-бот, который пишет людям об их доступе, и чаты каждого человека: коды привязки, отключение уведомлений, отвязка, лимит чатов (вошедшие админы; бот и лимит — только у владельца, смена и сброс бота требуют повторного подтверждения; закрыт для токенов API и MCP) |
 | `FirewallService` | `firewall.proto` (пакет `mistgate.firewall.v1`) | Firewall сервера узла через UFW: план, включение с взведённым откатом, подтверждение, исключения, выключение, проверка (только владелец, закрыт для токенов API и MCP; включение, выключение и смена исключений требуют повторного подтверждения) |
 | `SubscriptionMirrorService` | `submirror.proto` (пакет `mistgate.submirror.v1`) | Узлы, которые отдают подписки, пока панель недоступна: список с состоянием, проверка узла и имени, выбор, выключение (только владелец; выбор и выключение требуют повторного подтверждения). Токен с профилем «Админ» читает список без адресов зеркал; инструменты MCP меняют зеркало по плану, который одобрил владелец |
+| `RouterGateService` | `routergate.proto` (пакет `mistgate.routergate.v1`) | Удалённый вход на роутеры: нода и домен, записи CAA, открытие и завершение входа (только владелец; сохранение, выключение и открытие требуют повторного подтверждения). Токенам и MCP он недоступен |
 | `ApiTokenService`, `ApprovalService` | `integrations.proto` | API-токены и одобрения владельца |
 | `CheburcheckService`, `BsbordService` | `cheburcheck.proto`, `bsbord.proto` | Источники cheburcheck и bsbord [проверки из страны](../operations/reachability.md): настройки, статус и проверка, а у bsbord ещё список единиц и запрос цены (только владелец; изменение и отключение источника и запрос цены требуют повторного подтверждения; закрыт для токенов API и MCP) |
 
@@ -238,6 +240,7 @@ func main() {
 | `NodeService.ListNodes`, `NodeService.GetNode` | да | да | да |
 | `NodeService.CheckPorts` | нет | да | да |
 | `HealthService.ListAlerts`, `GetChecks`, `GetDoctor` | да | да | да |
+| `RouterService.GetRouter` | да | да | да |
 | `UserService.ListUsers`, `UserService.GetUser` | да | да | да |
 | `GroupService.ListGroups` | да | да | да |
 | `ProfileService.ListProfiles`, `ProfileService.GetProfile` (секреты скрыты) | да | да | да |
@@ -246,6 +249,7 @@ func main() {
 | `UpdateService.GetUpdates`, `GetOsUpdates` | да | да | да |
 | `UserService.CreateUser`, `UpdateUser`, `SetUsersEnabled`, `ExtendUsers`, `ResetUserTraffic`, `RevokeDevice` | нет | да | да |
 | `HealthService.MuteAlert`, `DismissAlert`, `RunChecksNow`, `RunDoctor` | нет | да | да |
+| `RouterService.SendRouterCommand` | нет | да | да |
 | `AuthService.ListAudit` | нет | нет | да |
 | `HealthService.ApplyFix` | нет | нет | только через одобренный план MCP |
 | `UpdateService.StartRollout`, `PauseRollout`, `ResumeRollout`, `CancelRollout`, `RollbackNode` | нет | нет | только через одобренный план MCP |

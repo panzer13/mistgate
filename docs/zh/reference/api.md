@@ -32,6 +32,7 @@ API 定义位于 `proto/mistgate/admin/v1/`。生成的代码也在仓库中：G
 | `GroupService` | `group.proto` | 分组 |
 | `UserService` | `user.proto` | 用户、流量、设备和订阅链接 |
 | `DeviceService` | `device.proto` | AmneziaWG 设备及其密钥 |
+| `RouterService` | `router.proto` | 装有 Mistgate 的路由器：最近一次报告的状态及其命令 |
 | `SubscriptionService` | `subscription.proto` | 订阅设置和应用规则 |
 | `DnsService` | `dns.proto` | DNS 预设、各节点在用户页面提供的预设，以及用户的选择 |
 | `HealthService` | `health.proto` | 告警、客户端视角检测、诊断及其修复 |
@@ -45,6 +46,7 @@ API 定义位于 `proto/mistgate/admin/v1/`。生成的代码也在仓库中：G
 | `UserNotifyService` | `usernotify.proto`（包 `mistgate.usernotify.v1`） | 向用户通知其访问情况的独立 Telegram 机器人，以及每位用户的聊天：绑定码、静音、解绑、聊天上限（已登录的管理员可用；机器人及其上限仅所有者可设置，更换或清除机器人需要再次验证；API 令牌和 MCP 无法访问） |
 | `FirewallService` | `firewall.proto`（包 `mistgate.firewall.v1`） | 通过 UFW 管理节点服务器的防火墙：计划、带已启动回滚的启用、确认、例外、停用、检查（仅所有者；API 令牌和 MCP 无法访问；启用、停用和更改例外需要再次验证） |
 | `SubscriptionMirrorService` | `submirror.proto`（包 `mistgate.submirror.v1`） | 面板无法访问时提供订阅的节点：带状态的列表、检查节点和域名、设置、移除（仅所有者；设置和移除需要再次验证）。管理员配置的令牌可读取列表，但不含镜像地址；MCP 工具只能通过所有者批准的计划更改镜像 |
+| `RouterGateService` | `routergate.proto`（包 `mistgate.routergate.v1`） | 路由器远程登录：节点和域名、CAA 记录、打开和结束登录（仅所有者；保存、关闭和打开需要再次验证）。令牌和 MCP 无法使用 |
 | `ApiTokenService`, `ApprovalService` | `integrations.proto` | API 令牌和所有者审批 |
 | `CheburcheckService`, `BsbordService` | `cheburcheck.proto`, `bsbord.proto` | [国家视角检测](../operations/reachability.md)的 cheburcheck 和 bsbord 来源：设置、状态和测试，bsbord 另有单元列表和价格查询（仅所有者；更改或断开来源以及价格查询需要再次验证；API 令牌和 MCP 无法访问） |
 
@@ -214,6 +216,7 @@ func main() {
 | `NodeService.ListNodes`, `NodeService.GetNode` | 是 | 是 | 是 |
 | `NodeService.CheckPorts` | 否 | 是 | 是 |
 | `HealthService.ListAlerts`, `GetChecks`, `GetDoctor` | 是 | 是 | 是 |
+| `RouterService.GetRouter` | 是 | 是 | 是 |
 | `UserService.ListUsers`, `UserService.GetUser` | 是 | 是 | 是 |
 | `GroupService.ListGroups` | 是 | 是 | 是 |
 | `ProfileService.ListProfiles`, `ProfileService.GetProfile`（密钥已遮蔽） | 是 | 是 | 是 |
@@ -222,6 +225,7 @@ func main() {
 | `UpdateService.GetUpdates`、`GetOsUpdates` | 是 | 是 | 是 |
 | `UserService.CreateUser`, `UpdateUser`, `SetUsersEnabled`, `ExtendUsers`, `ResetUserTraffic`, `RevokeDevice` | 否 | 是 | 是 |
 | `HealthService.MuteAlert`, `DismissAlert`, `RunChecksNow`, `RunDoctor` | 否 | 是 | 是 |
+| `RouterService.SendRouterCommand` | 否 | 是 | 是 |
 | `AuthService.ListAudit` | 否 | 否 | 是 |
 | `HealthService.ApplyFix` | 否 | 否 | 仅可通过已批准的 MCP 计划执行 |
 | `UpdateService.StartRollout`, `PauseRollout`, `ResumeRollout`, `CancelRollout`, `RollbackNode` | 否 | 否 | 仅可通过已批准的 MCP 计划执行 |

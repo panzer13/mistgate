@@ -21,7 +21,7 @@ type FleetTraffic struct {
 	Up, Down          uint64
 }
 
-// FleetSessionRef is one open session of a StatsBatch (used for the hourly peaks and AWG device touches).
+// FleetSessionRef is one open session of a StatsBatch (used for the hourly peaks and device touches).
 type FleetSessionRef struct {
 	CredID, InboundID string
 	ConnectedAt       time.Time
@@ -36,13 +36,20 @@ type FleetInboundCert struct {
 // FleetInboundKey is the public key of the node's static key reported for one DNS tunnel inbound in a StatsBatch.
 type FleetInboundKey struct{ InboundID, Key string }
 
+// FleetRunning is one inbound a StatsBatch reports as running, and since when.
+type FleetRunning struct {
+	InboundID string
+	StartedAt time.Time
+}
+
 // FleetStatsIn is one reliable StatsBatch to commit.
 type FleetStatsIn struct {
 	NodeID, Instance string
 	Session          uint64
 	Seq              uint64
 	Now              time.Time
-	HourStart        int64 // bucket hour (multiple of 3600), already clamped by the caller
+	HourStart        int64     // bucket hour (multiple of 3600), already clamped by the caller
+	UsedAt           time.Time // when the batch was made, clamped by the caller: the use of its devices. Zero or ahead of Now is Now
 	Traffic          []FleetTraffic
 	Links            []FleetLink // connection counters (agent.proto LinkCounters), stored in the same hour bucket
 	Networks         []FleetNetwork
@@ -53,12 +60,15 @@ type FleetStatsIn struct {
 	Sessions         []FleetSessionRef
 	Certs            []FleetInboundCert
 	Keys             []FleetInboundKey
+	Running          []FleetRunning // the caller leaves out a start too far ahead of its clock
 	// Host is the batch's HostMetrics (nil = the agent sent none): folded into node_host_hour in the same batch.
 	Host *HostSample
 	// Resolver is the batch's resolver counters (nil = it has none): folded into node_resolver_hour in the same batch.
 	Resolver *ResolverCounts
 	// Live builds the session projection inside each guarded attempt. It must not mutate captured state.
 	Live func(refs map[string]FleetCredRef) FleetLive
+	// SessionsCut: the caller did not take all the connections and traffic of the batch, so a device that is not in it may still be connected.
+	SessionsCut bool
 	// Span is the interval the node was credited for this batch; with it a credential's speed limit caps its delta
 	// (speedCeiling). 0 = no cap, for callers that do not know it.
 	Span time.Duration
@@ -84,6 +94,8 @@ type FleetCredRef struct {
 	MayUse bool
 	// RateBps is the strictest speed limit of the credential (its device's or its person's), 0 = unlimited.
 	RateBps uint64
+	// Idle: the device filled no place when the batch came, and the limit is on.
+	Idle bool
 }
 
 // nodeUserWindow is how long a user stays "on a node" after the last traffic the panel accepted from it there. It covers
@@ -138,11 +150,13 @@ type FleetStatsOut struct {
 	Duplicate  bool                    // seq already committed: nothing was written
 	Refs       map[string]FleetCredRef // every credential of the batch that resolved
 	InboundIDs []string                // live inbounds currently assigned to this node
+	Healed     []string                // inbounds stored as failed that started again since: active now
 	Skipped    int                     // deltas and link rows dropped: unknown credential, or inbound not on this node
 	OffNode    int                     // deltas dropped: the credential resolves but its user does not belong on this node
 	Clamped    int                     // deltas counted at their credential's speed-limit ceiling instead of the reported size
 	Probe      int                     // deltas and link rows of the health probe system credential, ignored on purpose (not an anomaly)
 	Users      []string                // users whose used_bytes grew (for the access module's status recompute)
+	Returned   bool                    // an idle device is in use again and takes a place, so others may have to be parked (never in the mode that only counts)
 }
 
 type fleetStatsSums struct{ up, down uint64 }
@@ -180,6 +194,13 @@ type fleetStatsInboundWrite struct {
 type fleetStatsDeviceWrite struct {
 	DeviceID string `json:"device_id"`
 	Bytes    int64  `json:"bytes"`
+	// UsedAt moves last_connected_at in the row this write changes anyway; 0 (nothing came from the device) leaves it alone.
+	UsedAt int64 `json:"used_at,omitempty"`
+}
+
+type fleetInboundHealWrite struct {
+	InboundID string `json:"inbound_id"`
+	StartedAt int64  `json:"started_at"`
 }
 
 type fleetInboundCertWrite struct {
@@ -192,18 +213,24 @@ type fleetDeviceTouchWrite struct {
 	DeviceID   string `json:"device_id"`
 	LastSeenAt int64  `json:"last_seen_at"`
 	NotAfter   int64  `json:"not_after"`
-	// ConnectedAt is the newest session a node saw on the device (any protocol); 0 leaves last_connected_at alone. LastSeenAt
-	// moves only where NotAfter is newer than the stored one, so a touch with a zero NotAfter is for last_connected_at only.
+	// ConnectedAt is when a node saw an open session of the device (any protocol); 0 leaves last_connected_at alone. It is written
+	// once per deviceUseEvery, for a session stays open for days and every batch lists it. LastSeenAt moves only where NotAfter is
+	// newer than the stored one, so a touch with a zero NotAfter is for last_connected_at only.
 	ConnectedAt int64 `json:"connected_at,omitempty"`
 	// OSVersion and Client are what a subscription fetch reports about its device; a node's touch leaves them out.
 	OSVersion string `json:"os_version,omitempty"`
 	Client    string `json:"client,omitempty"`
+	SubFormat string `json:"sub_format,omitempty"` // the same, and a change of it is written even while NotAfter is older than the stored time
 }
 
 // IngestStats commits one StatsBatch in one read batch and one guarded write batch together with node.last_seq
 // (agent.proto "RELIABLE MESSAGES"): traffic buckets and hourly peaks, user usage, inbound certificates, device touches, and
 // the connection counters.
 // seq == 0 (not a reliable message) skips the dedup and the counter update.
+//
+// An inbound stored as failed that the batch reports as started after the row was written is active again: only an ApplyResult
+// writes the state, and a node starts an inbound again without one. One that refused a change and runs as before was started
+// earlier, and stays failed.
 func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut, error) {
 	type bucketKey struct{ user, protocol string }
 	var out FleetStatsOut
@@ -215,6 +242,7 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 		liveInboundIDs := map[string]struct{}{}
 		creds := map[string]FleetCredRef{}
 		probes := map[string]bool{}
+		failedAt := map[string]int64{} // enabled inbounds stored as failed -> when the row was written
 
 		credIDs := make([]string, 0, len(in.Traffic)+len(in.Sessions))
 		seenCreds := map[string]bool{}
@@ -243,6 +271,7 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 			}
 		}
 
+		idleSQL, _ := deviceIdleSQL("d", "?4")
 		r := reads{}
 		r.add(func(rows [][]any) error {
 			if len(rows) != 1 {
@@ -252,27 +281,32 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 		}, `SELECT agent_instance_id, last_seq FROM node WHERE id = ?`, in.NodeID)
 		r.add(func(rows [][]any) error {
 			for _, row := range rows {
-				var id, protocol string
-				var live int
-				if err := batchRow(row).Scan(&id, &protocol, &live); err != nil {
+				var id, protocol, state string
+				var live, enabled int
+				var updatedAt int64
+				if err := batchRow(row).Scan(&id, &protocol, &live, &enabled, &state, &updatedAt); err != nil {
 					return err
 				}
 				onNode[id] = protocol
+				if enabled != 0 && state == "failed" {
+					failedAt[id] = updatedAt
+				}
 				if live != 0 {
 					liveInboundIDs[id] = struct{}{}
 				}
 			}
 			return nil
-		}, `SELECT i.id, p.protocol, 1 AS is_live FROM inbound i JOIN profile p ON p.id = i.profile_id WHERE i.node_id = ?
+		}, `SELECT i.id, p.protocol, 1 AS is_live, i.enabled, i.state, i.updated_at FROM inbound i JOIN profile p ON p.id = i.profile_id
+			WHERE i.node_id = ?
 			UNION ALL
-			SELECT t.inbound_id, t.protocol, 0 AS is_live FROM node_inbound_stats_tombstone t
+			SELECT t.inbound_id, t.protocol, 0 AS is_live, 0 AS enabled, '' AS state, 0 AS updated_at FROM node_inbound_stats_tombstone t
 			WHERE t.node_id = ? AND NOT EXISTS (SELECT 1 FROM inbound i WHERE i.id = t.inbound_id AND i.node_id = t.node_id)`, in.NodeID, in.NodeID)
 		r.add(func(rows [][]any) error {
 			for _, row := range rows {
 				var id string
 				var ref FleetCredRef
 				var personBps, deviceBps int64
-				if err := batchRow(row).Scan(&id, &ref.UserID, &ref.DeviceID, &ref.Protocol, &ref.Shown, &personBps, &deviceBps, &ref.OnNode, &ref.MayUse); err != nil {
+				if err := batchRow(row).Scan(&id, &ref.UserID, &ref.DeviceID, &ref.Protocol, &ref.Shown, &personBps, &deviceBps, &ref.OnNode, &ref.MayUse, &ref.Idle); err != nil {
 					return err
 				}
 				ref.RateBps = strictestLimit(uint64(max(personBps, 0)), uint64(max(deviceBps, 0)))
@@ -289,9 +323,10 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 				((u.all_nodes = 1 OR EXISTS (SELECT 1 FROM user_node un WHERE un.user_id = u.id AND un.node_id = ?1))
 				AND EXISTS (SELECT 1 FROM profile p
 					JOIN user_group_profile gp ON gp.profile_id = p.id AND `+accUserInGroup+`
-					WHERE p.protocol = c.protocol AND (c.profile_id IS NULL OR c.profile_id = p.id))) AS may_use
-			FROM device_credential c JOIN user u ON u.id = c.user_id
-			WHERE c.id IN (SELECT value FROM json_each(?3))`, in.NodeID, unix(in.Now)-int64(nodeUserWindow/time.Second), jsonStrings(credIDs))
+					WHERE p.protocol = c.protocol AND (c.profile_id IS NULL OR c.profile_id = p.id))) AS may_use,
+				(`+accLimitOnSQL+` AND `+idleSQL+`) AS idle
+			FROM device_credential c JOIN user u ON u.id = c.user_id JOIN device d ON d.id = c.device_id
+			WHERE c.id IN (SELECT value FROM json_each(?3))`, in.NodeID, unix(in.Now)-int64(nodeUserWindow/time.Second), jsonStrings(credIDs), unix(in.Now))
 		r.add(func(rows [][]any) error {
 			for _, row := range rows {
 				var id string
@@ -330,6 +365,14 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 			return nil, nil
 		}
 		out.Refs = creds
+		var heals []fleetInboundHealWrite
+		for _, run := range in.Running {
+			if at, ok := failedAt[run.InboundID]; ok && run.StartedAt.Unix() > at {
+				heals = append(heals, fleetInboundHealWrite{InboundID: run.InboundID, StartedAt: run.StartedAt.Unix()})
+				out.Healed = append(out.Healed, run.InboundID)
+				delete(failedAt, run.InboundID)
+			}
+		}
 		live := FleetLive{}
 		if in.Live != nil {
 			live = in.Live(creds)
@@ -339,6 +382,12 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 		perProto := map[string]*fleetStatsSums{}
 		perUser := map[string]uint64{}
 		perDevice := map[string]uint64{}
+		usedAt := in.UsedAt
+		if usedAt.IsZero() || usedAt.After(in.Now) {
+			usedAt = in.Now
+		}
+		sent := map[string]bool{} // devices that sent something in this batch
+
 		perInbound := map[string]*fleetStatsSums{} // live inbounds only: a deleted one has no counter to grow
 		for _, d := range in.Traffic {
 			ref, ok := creds[d.CredID]
@@ -381,6 +430,9 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 			perProto[ref.Shown].down = satAdd(perProto[ref.Shown].down, down)
 			perUser[ref.UserID] = satAdd(perUser[ref.UserID], satAdd(up, down))
 			if ref.DeviceID != "" {
+				// Only what comes from the device is its use: the node may keep sending to a phone that is gone.
+				sent[ref.DeviceID] = sent[ref.DeviceID] || d.Up > 0
+				out.Returned = out.Returned || ref.Idle && d.Up > 0
 				perDevice[ref.DeviceID] = satAdd(perDevice[ref.DeviceID], satAdd(up, down))
 			}
 		}
@@ -520,7 +572,11 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 		sort.Strings(deviceIDs)
 		deviceWrites := make([]fleetStatsDeviceWrite, 0, len(deviceIDs))
 		for _, id := range deviceIDs {
-			deviceWrites = append(deviceWrites, fleetStatsDeviceWrite{DeviceID: id, Bytes: i64(perDevice[id])})
+			write := fleetStatsDeviceWrite{DeviceID: id, Bytes: i64(perDevice[id])}
+			if sent[id] {
+				write.UsedAt = unix(usedAt)
+			}
+			deviceWrites = append(deviceWrites, write)
 		}
 		inboundIDs := make([]string, 0, len(perInbound))
 		for id := range perInbound {
@@ -548,29 +604,33 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 			cert := certByInbound[id]
 			certWrites = append(certWrites, fleetInboundCertWrite{InboundID: cert.InboundID, Pin: cert.Pin, NotAfter: fleetUnix(cert.NotAfter)})
 		}
-		// Every session is a use of its device and moves last_connected_at, the evidence the idle rule reads (device_idle.go).
-		// last_seen_at means something else for a link device, its last subscription fetch (the user page says so and the
-		// health check compares it with the traffic), so only a key's own sessions move it: an AmneziaWG key's handshake, a
-		// Telegram key's proxy session.
+		// An open session is a use of its device now, however long ago it began, and moves last_connected_at, the evidence the idle
+		// rule reads (device_idle.go). A device that sent traffic has it in its deviceWrites row already. last_seen_at means
+		// something else for a link device, its last subscription fetch (the user page says so and the health check compares it
+		// with the traffic), so only a key's own sessions move it: an AmneziaWG key's handshake, a Telegram key's proxy session.
 		touchByDevice := make(map[string]fleetDeviceTouchWrite)
 		for _, se := range in.Sessions {
 			ref, ok := creds[se.CredID]
-			if !ok || ref.DeviceID == "" || se.ConnectedAt.Unix() <= 0 {
+			if !ok || ref.DeviceID == "" {
 				continue
 			}
-			touchedAt := se.ConnectedAt
-			if touchedAt.After(in.Now) {
-				touchedAt = in.Now
-			}
-			touchedUnix := unix(touchedAt)
+			out.Returned = out.Returned || ref.Idle
 			touch := touchByDevice[ref.DeviceID]
 			touch.DeviceID = ref.DeviceID
-			touch.ConnectedAt = max(touch.ConnectedAt, touchedUnix)
-			if ref.Protocol == "awg" || ref.Protocol == TelegramProtocol {
-				touch.LastSeenAt = max(touch.LastSeenAt, touchedUnix)
+			if !sent[ref.DeviceID] {
+				touch.ConnectedAt = unix(usedAt)
+			}
+			if (ref.Protocol == "awg" || ref.Protocol == TelegramProtocol) && se.ConnectedAt.Unix() > 0 {
+				seenAt := se.ConnectedAt
+				if seenAt.After(in.Now) {
+					seenAt = in.Now
+				}
+				touch.LastSeenAt = max(touch.LastSeenAt, unix(seenAt))
 				touch.NotAfter = touch.LastSeenAt
 			}
-			touchByDevice[ref.DeviceID] = touch
+			if touch.ConnectedAt != 0 || touch.NotAfter != 0 {
+				touchByDevice[ref.DeviceID] = touch
+			}
 		}
 		touchIDs := make([]string, 0, len(touchByDevice))
 		for id := range touchByDevice {
@@ -582,7 +642,7 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 			touchWrites = append(touchWrites, touchByDevice[id])
 		}
 		stmts, err := fleetStatsWriteStmts(in, instance, last, bucketWrites, hourWrites, userWrites, deviceWrites, inboundWrites, certWrites,
-			touchWrites, linkRows, networkRows, personRows, live)
+			heals, touchWrites, linkRows, networkRows, personRows, live)
 		if err != nil {
 			return nil, err
 		}
@@ -596,7 +656,7 @@ func (s *Store) IngestStats(ctx context.Context, in FleetStatsIn) (FleetStatsOut
 
 func fleetStatsWriteStmts(in FleetStatsIn, instance string, last uint64, buckets []fleetStatsBucketWrite,
 	hours []fleetStatsHourWrite, users []fleetStatsUserWrite, devices []fleetStatsDeviceWrite, inbounds []fleetStatsInboundWrite, certs []fleetInboundCertWrite,
-	touches []fleetDeviceTouchWrite, links []linkRow, networks []FleetNetwork, personNetworks []userNetworkWrite, live FleetLive) ([]Stmt, error) {
+	heals []fleetInboundHealWrite, touches []fleetDeviceTouchWrite, links []linkRow, networks []FleetNetwork, personNetworks []userNetworkWrite, live FleetLive) ([]Stmt, error) {
 	bucketJSON, err := json.Marshal(buckets)
 	if err != nil {
 		return nil, err
@@ -677,23 +737,38 @@ func fleetStatsWriteStmts(in FleetStatsIn, instance string, last uint64, buckets
 			FROM json_each(?1) AS change
 			WHERE user.id = json_extract(change.value, '$.user_id')`, Args: []any{string(userJSON), unix(in.Now), in.NodeID}},
 		{Query: `
-			UPDATE device SET used_bytes = used_bytes + CAST(json_extract(change.value, '$.bytes') AS INTEGER)
+			UPDATE device SET used_bytes = used_bytes + CAST(json_extract(change.value, '$.bytes') AS INTEGER),
+				last_connected_at = max(last_connected_at, coalesce(CAST(json_extract(change.value, '$.used_at') AS INTEGER), 0))
 			FROM json_each(?1) AS change
 			WHERE device.id = json_extract(change.value, '$.device_id')`, Args: []any{string(deviceJSON)}},
 		// The running total of an inbound's booked traffic. The join drops an inbound deleted since it was read (no orphan row).
 		{Query: `
-			INSERT INTO inbound_traffic (inbound_id, bytes_up, bytes_down)
-			SELECT i.id, CAST(json_extract(change.value, '$.bytes_up') AS INTEGER), CAST(json_extract(change.value, '$.bytes_down') AS INTEGER)
+			INSERT INTO inbound_traffic (inbound_id, bytes_up, bytes_down, used_at, blind_at)
+			SELECT i.id, CAST(json_extract(change.value, '$.bytes_up') AS INTEGER), CAST(json_extract(change.value, '$.bytes_down') AS INTEGER),
+				CASE WHEN json_extract(change.value, '$.bytes_up') > 0 THEN ?2 ELSE 0 END, ?2
 			FROM json_each(?1) AS change JOIN inbound i ON i.id = json_extract(change.value, '$.inbound_id')
 			WHERE 1
 			ON CONFLICT (inbound_id) DO UPDATE SET
-				bytes_up = bytes_up + excluded.bytes_up, bytes_down = bytes_down + excluded.bytes_down`, Args: []any{string(inboundJSON)}},
+				bytes_up = bytes_up + excluded.bytes_up, bytes_down = bytes_down + excluded.bytes_down,
+				used_at = CASE WHEN excluded.used_at > 0 THEN excluded.used_at ELSE used_at END,
+				blind_at = CASE WHEN excluded.used_at > 0 AND abs(excluded.used_at - used_at) > ?3 THEN ?2 ELSE min(blind_at, ?2) END`,
+			Args: []any{string(inboundJSON), unix(in.Now), seconds(awgSilence)}},
+	}
+	// Before the certificate and the key: they move updated_at, which says when the failure was written.
+	if len(heals) > 0 {
+		healStmt, err := inboundHealStmt(in.NodeID, in.Now, heals)
+		if err != nil {
+			return nil, err
+		}
+		stmts = append(stmts, healStmt)
+	}
+	stmts = append(stmts,
 		certStmt,
 		touchStmt,
 		linkStmt,
 		journalStmt,
 		liveStmt,
-	}
+	)
 	if len(in.Keys) > 0 {
 		stmts = append(stmts, keyStmt)
 	}
@@ -709,7 +784,7 @@ func fleetStatsWriteStmts(in FleetStatsIn, instance string, last uint64, buckets
 	if len(personNetworks) > 0 && personStmt.Query != "" {
 		stmts = append(stmts, personStmt)
 	}
-	return append(stmts, commitStatsSeqStmt(in.NodeID, in.Instance, in.Seq, in.Now, in.NetworksDBSHA256)), nil
+	return append(stmts, commitStatsSeqStmt(in.NodeID, in.Instance, in.Seq, in.Now, in.NetworksDBSHA256, in.SessionsCut)), nil
 }
 
 func nodeLiveStatsStmt(nodeID string, session uint64, live FleetLive) (Stmt, error) {
@@ -748,6 +823,21 @@ func inboundCertsStmt(nodeID string, now time.Time, certs []fleetInboundCertWrit
 		Args: []any{string(encoded), unix(now), nodeID}}, nil
 }
 
+// inboundHealStmt marks the inbounds that started again as active. It repeats the conditions of the read: the row may have
+// been written since.
+func inboundHealStmt(nodeID string, now time.Time, heals []fleetInboundHealWrite) (Stmt, error) {
+	encoded, err := json.Marshal(heals)
+	if err != nil {
+		return Stmt{}, err
+	}
+	return Stmt{Query: `
+		UPDATE inbound SET state = 'active', last_error = '', updated_at = ?2
+		FROM json_each(?1) AS run
+		WHERE inbound.id = json_extract(run.value, '$.inbound_id') AND inbound.node_id = ?3 AND inbound.enabled = 1
+			AND inbound.state = 'failed' AND inbound.updated_at < CAST(json_extract(run.value, '$.started_at') AS INTEGER)`,
+		Args: []any{string(encoded), unix(now), nodeID}}, nil
+}
+
 // inboundKeysStmt puts the node's public key (DNS tunnel) into the public document of the node's enabled inbounds of that protocol,
 // where the Mistgate app's path settings read it (InboundInput.PluginPublic). Only where it differs, and only a dnstunnel profile's
 // inbound: a node cannot write into the public document of another protocol.
@@ -774,6 +864,10 @@ func inboundKeysStmt(nodeID string, now time.Time, keys []FleetInboundKey) (Stmt
 		Args: []any{string(encoded), unix(now), nodeID}}, nil
 }
 
+// deviceUseEvery is how old last_connected_at gets before an open session without traffic writes it again. The idle rule counts
+// in days, so an hour is exact enough.
+const deviceUseEvery = time.Hour
+
 func deviceTouchStmt(touches []fleetDeviceTouchWrite) (Stmt, error) {
 	encoded, err := json.Marshal(touches)
 	if err != nil {
@@ -785,12 +879,14 @@ func deviceTouchStmt(touches []fleetDeviceTouchWrite) (Stmt, error) {
 				THEN CAST(json_extract(touch.value, '$.last_seen_at') AS INTEGER) ELSE device.last_seen_at END,
 			last_connected_at = max(device.last_connected_at, coalesce(CAST(json_extract(touch.value, '$.connected_at') AS INTEGER), 0)),
 			os_version = coalesce(nullif(json_extract(touch.value, '$.os_version'), ''), os_version),
-			client = coalesce(nullif(json_extract(touch.value, '$.client'), ''), client)
+			client = coalesce(nullif(json_extract(touch.value, '$.client'), ''), client),
+			sub_format = coalesce(json_extract(touch.value, '$.sub_format'), sub_format)
 		FROM json_each(?1) AS touch
 		WHERE device.id = json_extract(touch.value, '$.device_id')
 			AND (device.last_seen_at < CAST(json_extract(touch.value, '$.not_after') AS INTEGER)
-				OR device.last_connected_at < coalesce(CAST(json_extract(touch.value, '$.connected_at') AS INTEGER), 0))`,
-		Args: []any{string(encoded)}}, nil
+				OR device.last_connected_at < coalesce(CAST(json_extract(touch.value, '$.connected_at') AS INTEGER), 0) - ?2
+				OR device.sub_format <> json_extract(touch.value, '$.sub_format'))`,
+		Args: []any{string(encoded), int64(deviceUseEvery / time.Second)}}, nil
 }
 
 func commitSeqStmt(nodeID, instance string, seq uint64, now time.Time) Stmt {
@@ -801,13 +897,19 @@ func commitSeqStmt(nodeID, instance string, seq uint64, now time.Time) Stmt {
 		Args: []any{int64(seq), instance, unix(now), nodeID}}
 }
 
-func commitStatsSeqStmt(nodeID, instance string, seq uint64, now time.Time, networksDBSHA256 string) Stmt {
-	if seq == 0 {
-		return Stmt{Query: `UPDATE node SET last_seen_at = max(last_seen_at, ?), networks_db_sha256 = ? WHERE id = ?`,
-			Args: []any{unix(now), networksDBSHA256, nodeID}}
+// commitStatsSeqStmt also keeps when the panel last heard the node and when it last missed some of its statistics: until enough
+// time has passed since then, the silence of a device proves nothing (device_park.go). A jump of the panel's clock, either way,
+// looks like a gap, and that is right: the times of use before and after it do not compare.
+func commitStatsSeqStmt(nodeID, instance string, seq uint64, now time.Time, networksDBSHA256 string, cut bool) Stmt {
+	query := `UPDATE node SET last_seen_at = max(last_seen_at, ?1), networks_db_sha256 = ?2, stats_at = ?1,
+		stats_gap_at = CASE WHEN abs(?1 - stats_at) > ?4 THEN ?1 ELSE min(stats_gap_at, ?1) END,
+		stats_blind_at = CASE WHEN ?5 OR (stats_at > 0 AND abs(?1 - stats_at) > ?6) THEN ?1 ELSE min(stats_blind_at, ?1) END`
+	args := []any{unix(now), networksDBSHA256, nodeID, seconds(statsBreak), accBool(cut), seconds(statsSettle)}
+	if seq != 0 {
+		query += `, last_seq = ?7, agent_instance_id = ?8`
+		args = append(args, int64(seq), instance)
 	}
-	return Stmt{Query: `UPDATE node SET last_seq = ?, agent_instance_id = ?, last_seen_at = max(last_seen_at, ?), networks_db_sha256 = ? WHERE id = ?`,
-		Args: []any{int64(seq), instance, unix(now), networksDBSHA256, nodeID}}
+	return Stmt{Query: query + ` WHERE id = ?3`, Args: args}
 }
 
 // satAdd adds without wrapping around; i64 converts without turning a huge value negative. The fleet module

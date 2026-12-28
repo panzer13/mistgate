@@ -30,6 +30,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -289,12 +290,22 @@ type Agent struct {
 	// brought back by this process starting (the reason of engine_started). upMarker is the update marker of a new build.
 	warm               bool
 	upMarker           *update.Marker
-	applyMarkers       map[string]string // last process did not return from Apply for these inbound specs
+	applyMarkers       map[string]string // inbound id -> spec hash: inside Apply now
 	applyMarkersLoaded bool
-	crashSkips         map[string]bool // one startup replay skip per marker, consumed by restore or first desired apply
+	crashes            map[string]map[string]int // inbound, spec hash: crashes inside Apply of that spec, until one succeeds
+	crashHeldTill      time.Time                 // the inbounds in crashes are not applied before this
+	crashesUnsaved     bool                      // the last write of crashes failed
+	uncounted          map[string]string         // the mark the last process left, while its crash is not on disk in crashes
+	crashesGone        []string                  // inbounds with crashes that the panel took away, until that is on disk
+	markTry, crashTry  uint64                    // applyMarks.Try on disk: of the mark, and in the file of crashes
+	revivals           map[string]*revival       // inbounds that failed not long ago (revive.go)
+	clock              func() time.Time          // time.Now; the pauses must not follow the panel's time as now() does
 	// exitProbe reads how the previous run ended from systemd and the journals (nil = the real host; tests replace it).
 	exitProbe exitProbe
-	hopRej    map[string]string // inbound id -> why its hop range was refused (F12), rebuilt by every syncHops
+	// prevKilled: the previous run was ended by SIGKILL, so an inbound that was inside Apply then did not crash it.
+	prevKilled bool
+	bootID     string
+	hopRej     map[string]string // inbound id -> why its hop range was refused (F12), rebuilt by every syncHops
 
 	// L3 (l3.go): inbounds that may not run in this reconcile (id -> why), the failures already reported (one event per
 	// distinct message), and whether the tunnel table and the WARP subnet rules were ever installed (their removal is sent once).
@@ -318,9 +329,10 @@ type Agent struct {
 	hostEntry           *nodebridge.Entry // the subscription host's: the panel is its only exit (subhost.go)
 	hostControlEntry    *nodebridge.Entry
 	hostAgentEntry      *nodebridge.Entry
-	hostMu              sync.Mutex // sh, sm
+	hostMu              sync.Mutex // sh, sm, rg
 	sh                  hostState
 	sm                  mirrorHost // the subscription mirror's site (sub_mirror_site.go)
+	rg                  gateHost   // the router gate (router_gate.go)
 	bridgeDialer        *nodebridge.Dialer
 	bridgeSite          *bridgeSiteServer
 	bridgeServeError    string
@@ -547,7 +559,7 @@ func New(cfg Config, engines map[string]engine.Factory, host hostctl.Host) (*Age
 	journal := newJournal()
 	dbg := newDebugState(cfg.Level, time.Now)
 	a := &Agent{
-		cfg: cfg, configLink: configLink, startedAt: time.Now(), ring: ring, journal: journal, debug: dbg, host: host, meta: id.meta,
+		cfg: cfg, configLink: configLink, startedAt: time.Now(), bootID: hostBootID(), ring: ring, journal: journal, debug: dbg, host: host, meta: id.meta,
 		decoySite:     site,
 		nets:          nets.New(0),
 		networkWake:   make(chan struct{}, 1),
@@ -565,6 +577,8 @@ func New(cfg Config, engines map[string]engine.Factory, host hostctl.Host) (*Age
 		jobs:          make(chan job, 256),
 		model:         newModel(),
 		held:          map[string]*held{},
+		revivals:      map[string]*revival{},
+		clock:         time.Now,
 		linkVolumes:   map[linkCounterKey]linkCounterVolume{},
 		linkWindow:    defaultLinkCounterWindow,
 		backoffMin:    time.Second, backoffMax: time.Minute,
@@ -686,6 +700,14 @@ func (a *Agent) offsetNow() int64 {
 	return jumpedOffset(off, wall, mono)
 }
 
+// panelTime puts a time of the host's clock on the panel's clock. The age is by the monotonic clock where t carries it, so
+// neither an offset measured anew nor a step of the host's clock moves it. A handshake of the kernel carries none: one from
+// before a step is off by the step until the next.
+func (a *Agent) panelTime(t time.Time) time.Time {
+	now := time.Now()
+	return now.Add(time.Duration(a.offsetNow())*time.Second - now.Sub(t))
+}
+
 func wallAndMonoSince(at time.Time) (wall, mono time.Duration) {
 	now := time.Now()
 	return now.Round(0).Sub(at.Round(0)), now.Sub(at) // Round(0) drops the monotonic reading: wall difference only
@@ -708,6 +730,7 @@ func (a *Agent) closeEngines() {
 		a.hostMu.Lock()
 		a.stopHost("")
 		a.stopMirror("")
+		a.stopGate("")
 		a.hostMu.Unlock()
 		a.hostTeardown()
 		if a.hostEntry != nil {
@@ -876,6 +899,10 @@ func (a *Agent) persistModel(m *model, retryOnly bool) {
 	}
 	if wasUnsaved {
 		a.log.Info("applied state persisted", "revision", m.revision)
+	}
+	if len(a.crashesGone) != 0 {
+		a.forgetCrash(slices.DeleteFunc(a.crashesGone, func(id string) bool { return m.inbounds[id] != nil })...) // one that came back keeps it
+		a.crashesGone = nil
 	}
 }
 
@@ -1864,11 +1891,13 @@ func (a *Agent) onHelloAck(ack *pb.HelloAck) (reconnect bool) {
 		// inbound hashes match, and the sweep is up to 30 s away. The tunnel firewall follows the switch at once.
 		changed := ack.Settings.GetClientIpv6Disabled() != a.settings.Load().GetClientIpv6Disabled() ||
 			ipv6AddrSettingsChanged(a.settings.Load(), ack.Settings) // the sweep that follows the connect puts the addresses right
+		gateChanged := !proto.Equal(a.settings.Load().GetRouterGate(), ack.Settings.GetRouterGate())
 		a.keepResolverGiven(ack.Settings) // latched before the store: a switch-off that marks the node leaves no moment without DNS
 		a.settings.Store(ack.Settings)
+		a.cutGateLogins(ack.Settings)
 		a.kickResolverHealth()
 		a.configureNetworks(ack.Settings)
-		if a.mirror.set(ack.Settings.SubMirrorKey, ack.Settings.SubMirror) {
+		if a.mirror.set(ack.Settings.SubMirrorKey, ack.Settings.SubMirror) || gateChanged {
 			a.subHostChanged()
 		}
 		if changed {
@@ -1903,6 +1932,7 @@ func (a *Agent) dispatch(s *session, msg *pb.ConnectResponse) {
 		}
 	case *pb.ConnectResponse_DesiredState:
 		a.dsIn.Add(1)
+		a.cutGateLogins(m.DesiredState.GetSettings()) // a login that is gone does not wait for the worker
 		if !a.submit(s, job{ds: m.DesiredState}) {
 			a.dsIn.Add(-1)
 		}
@@ -2262,6 +2292,9 @@ func (a *Agent) handle(ctx context.Context, j job) {
 		a.syncOwnedIPv6(ctx)
 		a.saveResolverSwitch()
 		a.persistModel(nil, true)
+		if a.crashesUnsaved {
+			a.saveApplyMarkers("")
+		}
 		if j.restartResolver { // here, so that the tunnels are without sockets only for as long as the reconcile takes
 			if r, ok := a.host.(hostctl.Retrier); ok {
 				r.RetryNow()

@@ -19,9 +19,10 @@ import { SvSave } from "./server-parts";
 import { WarpCard } from "./warp";
 import { WarpReachCard } from "./warp-reach";
 import "./exit.css";
+import { reveal } from "@/lib/private";
 
 const resolverPattern = /^[0-9a-fA-F.:]{2,45}$/;
-const parseResolvers = (s: string) => s.split(/[\s,]+/).filter(Boolean);
+const parseResolvers = (s: string) => reveal(s).split(/[\s,]+/).filter(Boolean);
 const iconIpv6 = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18";
 const iconTorrent = "M5 5l14 14M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z";
 
@@ -36,7 +37,7 @@ export function ExitTab({ data }: { data: Plain<GetNodeResponse> }) {
     <div className="nx">
       <div className="nx-col">
         <ResolverCard key={node.id} node={node} />
-        <WarpCard nodeId={node.id} nodeName={node.name} retired={false} down={!agentLinked(node.status)} profiles={data.inbounds.length} />
+        <WarpCard nodeId={node.id} nodeName={node.name} country={node.countryCode} retired={false} down={!agentLinked(node.status)} profiles={data.inbounds.length} />
         <WarpReachCard nodeId={node.id} down={!agentLinked(node.status)} />
       </div>
       {/* keyed by the node: switching nodes starts from that node's values */}

@@ -144,7 +144,7 @@ func (e *eng) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plugin
 		return report(false), nil
 	}
 
-	in := &inbound{e: e, spec: spec, specHash: hash, cfg: cfg, creds: accepted, state: plugin.RunStarting, since: e.now()}
+	in := &inbound{e: e, spec: spec, specHash: hash, cfg: cfg, creds: accepted, state: plugin.RunStarting, since: time.Now()}
 	in.idx.Store(next)
 	restarted := false
 	if old != nil {
@@ -231,14 +231,7 @@ func (e *eng) Collect(ctx context.Context) (engine.Collected, error) {
 			}
 		}
 	}
-	kept := e.retired[:0]
-	for _, cs := range e.retired {
-		flush(cs)
-		if cs.conns.Load() > 0 {
-			kept = append(kept, cs)
-		}
-	}
-	e.retired = kept
+	e.retired = engine.DrainRetired(e.retired, func(cs *credState) bool { return cs.held.Load() > 0 }, flush)
 	sort.Slice(out.Traffic, func(i, j int) bool {
 		a, b := out.Traffic[i], out.Traffic[j]
 		return a.InboundID < b.InboundID || (a.InboundID == b.InboundID && a.CredID < b.CredID)

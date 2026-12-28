@@ -41,6 +41,7 @@ import (
 	"github.com/mistgate/mistgate/internal/panel/health"
 	"github.com/mistgate/mistgate/internal/panel/mirror/mirrorrpc"
 	"github.com/mistgate/mistgate/internal/panel/proposal/proposalrpc"
+	"github.com/mistgate/mistgate/internal/panel/routergate/routergaterpc"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/panel/tasks"
 	"github.com/mistgate/mistgate/internal/panel/telegram"
@@ -81,6 +82,7 @@ func TestRestoreValidatesProductionSealedValues(t *testing.T) {
 		UserNotifyAPI: usernotifyrpc.Handler,
 		FirewallAPI:   firewallrpc.Handler,
 		SubMirrorAPI:  mirrorrpc.Handler,
+		RouterGateAPI: routergaterpc.Handler,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +157,10 @@ func TestRestoreValidatesProductionSealedValues(t *testing.T) {
 	if _, err := st.W.ExecContext(ctx, `INSERT INTO assistant_memory(id,admin_id,text_enc,by_assistant,conversation_id,created_at,updated_at) VALUES(?,?,?,1,?,?,?)`,
 		memoryID, owner.ID, vlt.Seal([]byte("golden assistant memory"), assistant.MemoryAAD(memoryID)), conversationID, assistantNow.Unix(), assistantNow.Unix()); err != nil {
 		t.Fatal(err)
+	}
+
+	if ok, err := st.SaveAssistantMemoryState(ctx, owner.ID, vlt.Seal([]byte(`{"golden":"memory record"}`), assistant.MemoryStateAAD(owner.ID)), 0, time.Time{}, assistantNow); err != nil || !ok {
+		t.Fatalf("golden memory record: %v, %v", ok, err)
 	}
 
 	taskID := "tsk_golden"
@@ -505,6 +511,7 @@ func TestRestoreValidatesProductionSealedValues(t *testing.T) {
 		"assistant plan confirmation":      "SELECT count(*) FROM assistant_plan WHERE length(confirm_enc) > 0",
 		"assistant plan card":              "SELECT count(*) FROM assistant_plan WHERE length(card_enc) > 0",
 		"assistant memory note":            "SELECT count(*) FROM assistant_memory WHERE length(text_enc) > 0",
+		"assistant memory record":          "SELECT count(*) FROM assistant_memory_state",
 		"scheduled task prompt":            "SELECT count(*) FROM scheduled_task WHERE length(prompt_enc) > 0",
 		"assistant follow-up note":         "SELECT count(*) FROM assistant_follow_up WHERE length(note_enc) > 0",
 		"Turnstile secret setting":         "SELECT count(*) FROM setting WHERE k = 'turnstile_secret' AND length(v) > 0",

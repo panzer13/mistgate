@@ -30,10 +30,11 @@ import { markFresh } from "@/components/fx/registry";
 import { LossyNotice, lossyRefusal } from "./port-lossy";
 import { tlsHint } from "./reality-target";
 import { AddProfilesList } from "./add-profiles";
+import { reveal } from "@/lib/private";
 
 type Node = NonNullable<Plain<GetNodeResponse>["node"]>;
 
-const isIp = (address: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(address) || address.includes(":");
+const isIp = (address: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(reveal(address)) || reveal(address).includes(":");
 
 /** A profile in the list: its name, and under it the line that tells it apart ("Hysteria2 · UDP 443 · Salamander · Let's Encrypt · exit via WARP"). */
 export function profileLine(t: Tx, p: Pick<ProfileSummary, "protocol" | "summary"> & { awgVersion?: string }): string {
@@ -198,7 +199,7 @@ function AddForm({
         : undefined;
   const sniError = refused?.code === "sni_needs_domain" || refused?.code === "sni_invalid" ? t(`err.${refused.code}`, refused.vars) : undefined;
   const effective = check.state === "ok" ? check.inbound : undefined;
-  const blocking = refused && ["hop_taken", "already_on_node", "node_retired", "sub_host_inbound_unfit", "sub_mirror_inbound_unfit"].includes(refused.code) ? refused : null;
+  const blocking = refused && ["hop_taken", "already_on_node", "node_retired", "sub_host_inbound_unfit", "sub_mirror_inbound_unfit", "router_gate_inbound_unfit"].includes(refused.code) ? refused : null;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3.5">
@@ -388,7 +389,7 @@ function AcmeBlock({ vars, profile, nodeName, onEnter, onSelfSigned }: { vars: R
 
 /** "Все" (made at setup), or the one group there is: where everybody is. */
 export function defaultGroup(groups: readonly Group[]): Group | undefined {
-  return groups.find((g) => /^(все|everyone|all)$/i.test(g.name.trim())) ?? (groups.length === 1 ? groups[0] : undefined);
+  return groups.find((g) => /^(все|everyone|all)$/i.test(reveal(g.name).trim())) ?? (groups.length === 1 ? groups[0] : undefined);
 }
 
 /** name, or name 2, name 3, ... when it is taken. */

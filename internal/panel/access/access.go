@@ -79,7 +79,7 @@ type Config struct {
 	GiveResolver func(ctx context.Context, nodeIDs []string) error
 }
 
-// Service implements ProfileService, UserService, GroupService, DeviceService, AwgService and RelayService (adminv1connect
+// Service implements ProfileService, UserService, GroupService, DeviceService, RouterService, AwgService and RelayService (adminv1connect
 // handler interfaces).
 type Service struct {
 	hostRoles     atomic.Pointer[subHostRoles] // host_guard.go
@@ -96,7 +96,7 @@ type Service struct {
 	afterResponse AfterResponseRunner
 	tokens        tokenIndex // the subscription tokens known to exist (token_index.go)
 
-	touching                  sync.Map // device id -> struct{}: a last_seen_at write is in flight (sub.go)
+	touching                  sync.Map // device id and subscription format -> struct{}: a last_seen_at write is in flight (sub.go)
 	limited                   sync.Map // "lim:<user id>" -> time.Time: when the limit event of the user was last queued (sub.go)
 	touchHookForTest          func(started bool)
 	snapshotHookForTest       func()
@@ -199,6 +199,11 @@ func (s *Service) DeviceHandler() (string, http.Handler) {
 	return adminv1connect.NewDeviceServiceHandler(s, handlerOpts...)
 }
 
+// RouterHandler returns the Connect path and handler of RouterService.
+func (s *Service) RouterHandler() (string, http.Handler) {
+	return adminv1connect.NewRouterServiceHandler(s, handlerOpts...)
+}
+
 // AwgHandler returns the Connect path and handler of AwgService.
 func (s *Service) AwgHandler() (string, http.Handler) {
 	return adminv1connect.NewAwgServiceHandler(s, handlerOpts...)
@@ -212,6 +217,13 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		if _, err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("access: status sweep failed", "err", err)
+		}
+		// A device falls silent, or a node is believed again, with no change that would tell the nodes. On Cloudflare the
+		// StateChanged of every tenth minute does this (app.EdgeTick).
+		if parked, err := s.st.Access().ParkIdleDevices(ctx, s.now()); parked > 0 {
+			s.notify.StateChanged()
+		} else if err != nil && ctx.Err() == nil {
+			s.log.Warn("access: cannot park idle devices", "code", "device_park_failed", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -257,30 +269,33 @@ func (s *Service) recompute(ctx context.Context, userIDs []string) (int, bool, e
 	return changed, true, err
 }
 
+// refresh writes the periods and statuses that are due and returns how many statuses it changed. states only say whom to
+// write: the new status comes from the row at the moment of the write.
 func (s *Service) refresh(ctx context.Context, states []store.AccessUserState) (int, error) {
-	now := s.now()
 	a := s.st.Access()
 	changed := 0
 	for _, u := range states {
+		now := s.now() // of this write: a term may end while a long sweep is still on its way to the person
 		ps, reset := AdvancePeriod(u.QuotaReset, u.PeriodStart, now)
 		used := u.UsedBytes
 		if reset {
 			used = 0
 		}
 		status := ComputeStatus(u.Disabled, u.ExpiresAt, u.QuotaBytes, used, now)
+		var wrote bool
 		var err error
 		switch {
 		case reset:
-			err = a.ResetUserPeriod(ctx, u.ID, u.PeriodStart, ps, status)
+			wrote, err = a.ResetUserPeriod(ctx, u.ID, u.PeriodStart, ps, now)
 		case status != u.Status:
-			err = a.SetUserStatus(ctx, u.ID, status)
+			wrote, err = a.SetUserStatus(ctx, u.ID, now)
 		default:
 			continue
 		}
 		if err != nil {
 			return changed, err
 		}
-		if status != u.Status {
+		if wrote {
 			changed++
 		}
 	}

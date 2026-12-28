@@ -83,6 +83,7 @@ type SessionState struct {
 	SentWithheldShare      []string                  `json:"whs,omitempty"`
 	SentSettingsHash       string                    `json:"ss,omitempty"`
 	SentSubHostMoveReceipt string                    `json:"smr,omitempty"`
+	SentLogins             []string                  `json:"sl,omitempty"` // router sign-ins of the last DesiredState that wait for its ApplyResult
 	OsStatusEnabled        bool                      `json:"os_status,omitempty"`
 	DriftResent            bool                      `json:"dr,omitempty"`
 	Drift                  bool                      `json:"dt,omitempty"`
@@ -97,6 +98,7 @@ type SessionState struct {
 	PeerCertNotAfter       time.Time                 `json:"ce,omitzero"`
 	Pending                map[string]PendingRequest `json:"pr,omitempty"`
 	L3                     l3MemoState               `json:"m,omitzero"`
+	Failing                map[string]failingInbound `json:"fi,omitempty"` // inbounds the statistics reported as failed (inbound_failing.go)
 	Disconnected           bool                      `json:"z,omitempty"`
 	// Seal is a sealed session's keys (agentlink.SealKeys) and SealUp/SealDown the next frame number of the agent's and
 	// the panel's direction. Only the edge keeps them here (Link opens and seals); the VPS keeps them in agentlink.Link.
@@ -387,7 +389,7 @@ func (c *SessionCore) hello(ctx context.Context, tr *coreTransition, event Sessi
 	if !slices.Equal(prev.AgentCaps, info.Caps) {
 		c.f.controlRelaysForNode(ctx, tr.state.NodeID)
 	}
-	settings, err := c.f.settingsFor(ctx, node, info.Caps)
+	settings, _, err := c.f.settingsFor(ctx, node, info.Caps)
 	if err != nil {
 		c.f.log.Error("hello", "code", "node_settings_failed", "node", tr.state.NodeID, "err", err)
 		tr.Close = &SessionClose{Class: CloseInternal, Reason: "internal error"}
@@ -395,6 +397,7 @@ func (c *SessionCore) hello(ctx context.Context, tr *coreTransition, event Sessi
 	}
 	tr.state.OsStatusEnabled = settings.GetOsStatus()
 	tr.state.SentSettingsHash = settingsSig(settings)
+	tr.state.SentLogins = nil // a HelloAck is not acknowledged
 	tr.state.SentSubHostMoveReceipt = subHostMoveReceipt(settings)
 	if autoMeasure {
 		tr.state.AutoBandwidthDeadline = event.At.Add(c.f.measureDelay)
@@ -601,6 +604,7 @@ func (c *SessionCore) subMirrorSync(ctx context.Context, tr *coreTransition, hav
 
 func (c *SessionCore) stats(ctx context.Context, tr *coreTransition, seq uint64, st *agentv1.StatsBatch, now time.Time) {
 	hour, stale := bucketHour(time.Unix(st.IntervalEndUnix, 0), now)
+	usedAt, _ := batchTime(time.Unix(st.IntervalEndUnix, 0), now)
 	var budget statsBudgetLease
 	if tr.state.RetireAt.IsZero() {
 		budget = c.f.lockStatsBudget(tr.state, now)
@@ -612,11 +616,13 @@ func (c *SessionCore) stats(ctx context.Context, tr *coreTransition, seq uint64,
 	if g.rejected > 0 {
 		c.rejectStats(ctx, tr.state, g, now)
 	}
+	trackFailing(tr.state, st.Health, now)
 	projectionState := *tr.state
 	projectionTooLarge := false
 	in := store.FleetStatsIn{NodeID: tr.state.NodeID, Instance: tr.state.InstanceID, Session: tr.state.OwnerGeneration,
-		Seq: seq, Now: now, HourStart: hour, Traffic: g.traffic, Links: g.links, Networks: g.networks, PersonNetworks: g.personNetworks,
-		NetworksDBSHA256: g.networksDBSHA256, Journal: g.journal, JournalSecrets: c.f.cfg.JournalSecrets, Span: g.creditedSpan}
+		Seq: seq, Now: now, UsedAt: usedAt, HourStart: hour, Traffic: g.traffic, Links: g.links, Networks: g.networks, PersonNetworks: g.personNetworks,
+		NetworksDBSHA256: g.networksDBSHA256, Journal: g.journal, JournalSecrets: c.f.cfg.JournalSecrets, Span: g.creditedSpan,
+		SessionsCut: len(st.Sessions) > maxStatsDeltas || g.rejected > 0}
 	in.Live = func(refs map[string]store.FleetCredRef) store.FleetLive {
 		live, _, tooLarge := buildFleetLive(projectionState, st, g.traffic, now, refs)
 		projectionTooLarge = projectionTooLarge || tooLarge
@@ -634,6 +640,7 @@ func (c *SessionCore) stats(ctx context.Context, tr *coreTransition, seq uint64,
 	}
 	in.Certs = certStats(st, now)
 	in.Keys = keyStats(st)
+	in.Running = runningStats(st, now)
 	in.Host = hostSample(st, stale)
 	if st.ResolverCounters != nil && store.CapabilityPresent(tr.state.AgentCaps, agentcap.NodeResolverStandby) {
 		in.Resolver = resolverCounts(st)
@@ -674,6 +681,7 @@ func (c *SessionCore) stats(ctx context.Context, tr *coreTransition, seq uint64,
 		c.l3Stats(ctx, tr.state, st, out.InboundIDs, now)
 		c.resolverStats(ctx, tr.state, st, now)
 		c.subMirrorStats(ctx, tr.state, st, now)
+		c.routerGateStats(ctx, tr.state, st, now)
 		c.f.recordBridgeReports(ctx, tr.state.NodeID, st.Bridges, now)
 		c.f.recordSharedPorts(ctx, tr.state.NodeID, st.SharedPorts, now)
 		c.f.recordSubHost(tr.state.NodeID, st.GetSubHost())
@@ -688,6 +696,12 @@ func (c *SessionCore) stats(ctx context.Context, tr *coreTransition, seq uint64,
 		}
 		if stale {
 			c.f.event(ctx, 2, "stats_stale", tr.state.NodeID, map[string]string{"age_hours": fmt.Sprint(int(now.Sub(time.Unix(st.IntervalEndUnix, 0)).Hours()))})
+		}
+		if out.Returned {
+			c.f.StateChanged() // it took a free place: the devices that lost it are parked before the nodes are told
+		}
+		if len(out.Healed) > 0 {
+			c.relaysHealed(ctx, tr.state.NodeID)
 		}
 		if c.f.cfg.OnUsage != nil && len(out.Users) > 0 {
 			tr.Effects = append(tr.Effects, SessionEffect{Kind: EffectUsage, Users: slices.Clone(out.Users)})
@@ -708,6 +722,8 @@ type liveJSONView struct {
 	Online            []liveJSONOnline  `json:"online"`
 	UserDownBPS       map[string]uint64 `json:"user_down_bps"`
 	UploadBPS         uint64            `json:"upload_bps"`
+	// Inbounds that failed while they ran, or did not long ago (inbound_failing.go).
+	Failing []store.InboundFailing `json:"failing,omitempty"`
 }
 
 type liveJSONMetrics struct {
@@ -791,7 +807,7 @@ func buildFleetLive(state SessionState, st *agentv1.StatsBatch, traffic []store.
 	view := liveJSONView{
 		IntervalEndUnix:   end,
 		LinkViaNodeID:     state.LinkViaNodeID,
-		Health:            make([]liveJSONHealth, 0, min(len(st.Health), 64)),
+		Health:            make([]liveJSONHealth, 0, min(len(st.Health), maxLiveHealth)),
 		RunningInboundIDs: make([]string, 0, min(len(st.Health), maxLiveRunningInbounds)),
 		Online:            make([]liveJSONOnline, 0, min(len(st.Sessions), 2000)),
 		UserDownBPS:       make(map[string]uint64),
@@ -811,9 +827,13 @@ func buildFleetLive(state SessionState, st *agentv1.StatsBatch, traffic []store.
 		projection.CPUPct = int64(math.Round(cpu))
 	}
 	runningInboundIDs := make(map[string]struct{}, min(len(st.Health), maxLiveRunningInbounds))
+	failingWhy := make(map[string]string, len(state.Failing))
 	for _, h := range st.Health {
 		if h == nil {
 			continue
+		}
+		if f, ok := state.Failing[clip(h.InboundId, 64)]; ok && f.Up == 0 {
+			failingWhy[clip(h.InboundId, 64)] = store.CleanClip(h.Detail, 256)
 		}
 		if (h.State == agentv1.InboundRunState_INBOUND_RUN_STATE_RUNNING || h.State == agentv1.InboundRunState_INBOUND_RUN_STATE_STARTING) &&
 			h.InboundId != "" && len(view.RunningInboundIDs) < maxLiveRunningInbounds {
@@ -823,7 +843,7 @@ func buildFleetLive(state SessionState, st *agentv1.StatsBatch, traffic []store.
 				view.RunningInboundIDs = append(view.RunningInboundIDs, id)
 			}
 		}
-		if len(view.Health) < 64 {
+		if len(view.Health) < maxLiveHealth {
 			view.Health = append(view.Health, liveJSONHealth{InboundID: clip(h.InboundId, 64), RunState: runState(h.State), Detail: clip(h.Detail, 256)})
 		}
 	}
@@ -865,6 +885,10 @@ func buildFleetLive(state SessionState, st *agentv1.StatsBatch, traffic []store.
 	}
 	view.UserDownBPS = topRates(view.UserDownBPS, 2000)
 	view.UploadBPS = min(view.UploadBPS, maxRate)
+	for id, f := range state.Failing {
+		view.Failing = append(view.Failing, store.InboundFailing{ID: id, Since: f.Since, Up: f.Up, Detail: failingWhy[id]})
+	}
+	slices.SortFunc(view.Failing, func(a, b store.InboundFailing) int { return cmp.Compare(a.ID, b.ID) })
 	usersJSON, _ := json.Marshal(users)
 	devicesJSON, _ := json.Marshal(devices)
 	encoded, _ := json.Marshal(view)
@@ -877,7 +901,10 @@ func buildFleetLive(state SessionState, st *agentv1.StatsBatch, traffic []store.
 
 const maxFleetLiveJSONBytes = 1_500_000
 
-const maxLiveRunningInbounds = 256
+const (
+	maxLiveRunningInbounds = 256
+	maxLiveHealth          = 64
+)
 
 // maxNodeSentBytes is where the node_sent digest of a node is warned about: under D1's 2 MB per row, with the room a
 // few more devices need. On the VPS edition the row has no such limit and the warning only says how big it has grown.
@@ -1166,7 +1193,8 @@ func (c *SessionCore) warpAttention(ctx context.Context, tr *coreTransition, rea
 		c.f.log.Warn("record warp attention", "code", "warp_attention_failed", "node", tr.state.NodeID, "err", err)
 		return
 	}
-	if reason == warpReasonLadder {
+	if reason == warpReasonLadder && (tr.state.L3.WarpCheck.IsZero() || now.Sub(tr.state.L3.WarpCheck) >= warpCheckGap) {
+		tr.state.L3.WarpCheck = now
 		tr.Effects = append(tr.Effects, SessionEffect{Kind: EffectWarpAttention, WarpReason: reason})
 	}
 }
@@ -1186,6 +1214,9 @@ func (c *SessionCore) applyResult(ctx context.Context, tr *coreTransition, r *ag
 	case agentv1.ApplyStatus_APPLY_STATUS_APPLIED, agentv1.ApplyStatus_APPLY_STATUS_PARTIAL:
 	default:
 		return nil
+	}
+	if tr.state.SentRevision != 0 && r.Revision == tr.state.SentRevision {
+		c.confirmRouterLogins(ctx, tr.state, now)
 	}
 	var in []store.InboundApplied
 	for _, ir := range r.Inbounds {
@@ -1368,12 +1399,13 @@ func (c *SessionCore) applyPreparedDesired(ctx context.Context, tr *coreTransiti
 		return errors.New("prepared desired state has no node state")
 	}
 	state.LivenessNanos = int64(time.Duration(node.LivenessTimeoutS) * c.f.unit)
-	settings, err := c.f.settingsFor(ctx, node, node.AgentCaps)
+	settings, waiting, err := c.f.settingsFor(ctx, node, node.AgentCaps)
 	if err != nil {
 		return err
 	}
 	state.OsStatusEnabled = settings.GetOsStatus()
 	sig := settingsSig(settings)
+	settingsSent := sig == state.SentSettingsHash && !unsentLogin(waiting, state.SentLogins)
 	digest := prepared.digest
 	if !state.FullResendPending && state.SentRevision == 0 {
 		if state.HelloAppliedStateHash != "" && state.HelloAppliedStateHash == want.hash && state.HelloAppliedRevision > 0 {
@@ -1392,7 +1424,7 @@ func (c *SessionCore) applyPreparedDesired(ctx context.Context, tr *coreTransiti
 			if err := c.helloInSync(ctx, node.ID, state); err != nil {
 				return err
 			}
-			if sig == state.SentSettingsHash {
+			if settingsSent {
 				return nil
 			}
 		} else if digest != nil && state.HelloAppliedRevision > 0 &&
@@ -1407,7 +1439,7 @@ func (c *SessionCore) applyPreparedDesired(ctx context.Context, tr *coreTransiti
 	if !full && digest.Warp != "" && want.warp == nil {
 		full = true
 	}
-	if !full && want.hash == digest.Hash && sig == state.SentSettingsHash {
+	if !full && want.hash == digest.Hash && settingsSent {
 		return nil
 	}
 	rev := max(node.DesiredRevision, state.SentRevision) + 1
@@ -1445,6 +1477,7 @@ func (c *SessionCore) applyPreparedDesired(ctx context.Context, tr *coreTransiti
 	state.SentStateHash = want.hash
 	state.SentWithheld, state.SentWithheldShare = slices.Clone(want.withheld), slices.Clone(want.withheldShare)
 	state.SentSettingsHash = sig
+	state.SentLogins = waiting
 	state.SentSubHostMoveReceipt = subHostMoveReceipt(settings)
 	if full {
 		state.FullResendPending = false
@@ -1648,6 +1681,7 @@ func clipWarpHealth(h *agentv1.WarpHealth) {
 	h.Endpoint = clipText(h.Endpoint, 64)
 	h.WarpFlag = clipText(h.WarpFlag, 16)
 	h.Colo = clipText(h.Colo, 16)
+	h.ExitCountry = clipText(h.ExitCountry, 16)
 	h.LastError = store.CleanClip(h.LastError, 128)
 	if h.ProbeCloudflare != nil {
 		h.ProbeCloudflare.FailureCode = clipText(h.ProbeCloudflare.FailureCode, 64)

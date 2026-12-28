@@ -29,6 +29,7 @@ import (
 	mp "github.com/mistgate/mistgate/internal/mtproto"
 	"github.com/mistgate/mistgate/internal/mtproto/mtprototest"
 	"github.com/mistgate/mistgate/internal/node/engine"
+	"github.com/mistgate/mistgate/internal/node/engine/enginetest"
 	"github.com/mistgate/mistgate/internal/node/nets"
 	"github.com/mistgate/mistgate/internal/node/netstest"
 	"github.com/mistgate/mistgate/internal/plugin"
@@ -582,6 +583,13 @@ func TestCollectRacesObserver(t *testing.T) {
 	}
 }
 
+func TestSinceIsOnTheHostClock(t *testing.T) {
+	certs := &fakeCerts{acme: testCert(t, ownDomain), self: testCert(t, ownDomain)}
+	f := newFixture(t, engine.Env{Certs: certs, Now: enginetest.PanelClock}, `{"domains":["de1.example.com"]}`, credential("c1", key(1)))
+	f.client(key(1), ownDomain)
+	enginetest.HostClock(t, f.e)
+}
+
 // TestSessionKeepsItsCredState: a session opened under a key that is then replaced is counted on the state it opened
 // with until it closes, so neither state's count goes wrong and the old one is dropped afterwards.
 func TestSessionKeepsItsCredState(t *testing.T) {
@@ -606,6 +614,33 @@ func TestSessionKeepsItsCredState(t *testing.T) {
 	_, _ = f.e.Collect(context.Background())
 	if r := in.idx.Load().retired; len(r) != 0 {
 		t.Fatalf("a closed state was kept: %v", r)
+	}
+}
+
+// TestCollectWaitsForASessionThatOpens: a session has found its state in the index and not counted itself yet when the key goes and
+// Collect comes. The state stays, or the bytes of that session would be counted on one nobody collects.
+func TestCollectWaitsForASessionThatOpens(t *testing.T) {
+	certs := &fakeCerts{acme: testCert(t, ownDomain), self: testCert(t, ownDomain)}
+	f := newFixture(t, engine.Env{Certs: certs}, `{"domains":["de1.example.com"]}`, credential("c1", key(1)))
+	in := f.inbound()
+	old := in.idx.Load().current["c1"]
+	if _, err := f.e.Apply(context.Background(), f.spec, []plugin.UserCred{credential("c1", key(2))}); err != nil {
+		t.Fatal(err)
+	}
+	in.smu.Lock() // the middle of Opened
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = f.e.Collect(context.Background()) }()
+	for range 100 { // time for a Collect that does not wait
+		if len(in.idx.Load().retired) == 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	old.sessions.Add(1)
+	in.smu.Unlock()
+	<-done
+	if r := in.idx.Load().retired; len(r) != 1 || r[0] != old {
+		t.Fatalf("the state of an opening session was dropped: %v", r)
 	}
 }
 

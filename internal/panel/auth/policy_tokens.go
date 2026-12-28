@@ -50,6 +50,7 @@ var tokenProcedures = map[string]int{
 	adminv1connect.HealthServiceGetDoctorProcedure:                     TokenAccessDirect,
 	adminv1connect.UserServiceListUsersProcedure:                       TokenAccessDirect,
 	adminv1connect.UserServiceGetUserProcedure:                         TokenAccessDirect,
+	adminv1connect.RouterServiceGetRouterProcedure:                     TokenAccessDirect,
 	adminv1connect.GroupServiceListGroupsProcedure:                     TokenAccessDirect,
 	adminv1connect.GroupServiceCreateGroupProcedure:                    TokenAccessDirect,
 	adminv1connect.GroupServiceDeleteGroupProcedure:                    TokenAccessDirect,
@@ -139,11 +140,13 @@ var tokenProcedures = map[string]int{
 	adminv1connect.UserServiceSetUsersNodesProcedure:    TokenAccessDirect, // counted per changed person against the hourly user-change budget
 	adminv1connect.UserServiceResetUserTrafficProcedure: TokenAccessDirect,
 	adminv1connect.UserServiceRevokeDeviceProcedure:     TokenAccessDirect,
-	adminv1connect.HealthServiceMuteAlertProcedure:      TokenAccessDirect,
-	adminv1connect.HealthServiceDismissAlertProcedure:   TokenAccessDirect,
-	adminv1connect.HealthServiceRunChecksNowProcedure:   TokenAccessDirect,
-	adminv1connect.HealthServiceRunDoctorProcedure:      TokenAccessDirect,
-	adminv1connect.NodeServiceCheckPortsProcedure:       TokenAccessDirect,
+	// Only the commands that change nothing at home: a command that does is the owner's and must get a procedure of its own.
+	adminv1connect.RouterServiceSendRouterCommandProcedure: TokenAccessDirect,
+	adminv1connect.HealthServiceMuteAlertProcedure:         TokenAccessDirect,
+	adminv1connect.HealthServiceDismissAlertProcedure:      TokenAccessDirect,
+	adminv1connect.HealthServiceRunChecksNowProcedure:      TokenAccessDirect,
+	adminv1connect.HealthServiceRunDoctorProcedure:         TokenAccessDirect,
+	adminv1connect.NodeServiceCheckPortsProcedure:          TokenAccessDirect,
 	// The outside check of an IPv6 address of a node (node_ipv6_check): test packets between the owner's nodes. Narrowed to the admin
 	// profile by its level; MCP only, because the raw response carries the address that was checked.
 	adminv1connect.NodeServiceCheckIpv6Procedure: TokenAccessPlanning,
@@ -235,6 +238,9 @@ var stepUpProcedures = map[string]bool{
 	FirewallDisableProcedure:                                            true,
 	FirewallSetExceptionsProcedure:                                      true, // removing one closes a port at once
 	SubMirrorSetProcedure:                                               true, // the node reads the subscriptions that pass it
+	RouterGateSetProcedure:                                              true, // the node that carries the sign-ins to people's routers
+	RouterGateRemoveProcedure:                                           true,
+	RouterLoginOpenProcedure:                                            true, // a way into a router at somebody's home
 	SubMirrorRemoveProcedure:                                            true,
 	adminv1connect.ProvisioningServiceRevealNodeServerPasswordProcedure: true,
 	adminv1connect.ProvisioningServiceForgetNodeServerAccessProcedure:   true,
@@ -277,13 +283,13 @@ var stepUpProcedures = map[string]bool{
 	adminv1connect.ClientCompatServiceUpdateClientCompatProcedure:       true,
 
 	// the password + authenticator-code login (credentials.go)
-	adminv1connect.AuthServiceChangePasswordProcedure:                 true,
-	adminv1connect.AuthServiceBeginTotpEnrollmentProcedure:            true,
-	adminv1connect.AuthServiceUpdateSecuritySettingsProcedure:         true, // the login captcha (turnstile.go)
-	adminv1connect.UserServiceDeleteUsersProcedure:                    true,
-	adminv1connect.AssistantServiceSetProviderKeyProcedure:            true,
-	adminv1connect.AssistantServiceRemoveProviderKeyProcedure:         true,
-	adminv1connect.AssistantServiceSetAssistantNodeAddressesProcedure: true,
+	adminv1connect.AuthServiceChangePasswordProcedure:         true,
+	adminv1connect.AuthServiceBeginTotpEnrollmentProcedure:    true,
+	adminv1connect.AuthServiceUpdateSecuritySettingsProcedure: true, // the login captcha (turnstile.go)
+	adminv1connect.UserServiceDeleteUsersProcedure:            true,
+	AssistantSetProviderKeyProcedure:                          true,
+	AssistantRemoveProviderKeyProcedure:                       true,
+	AssistantSetNodeAddressesProcedure:                        true,
 }
 
 // userChangePlanProcedures identifies direct-write procedures whose owner-approved plan may exceed the unattended

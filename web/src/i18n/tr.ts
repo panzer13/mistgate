@@ -43,6 +43,7 @@ import { tr as tcpshareTr } from "./tcpshare";
 import { tr as subhostTr } from "./subhost";
 import { tr as submirrorTr } from "./submirror";
 import { tr as shellTr } from "./shell";
+import { tr as hideTr } from "./hide";
 import { tr as nodesviewTr } from "./nodesview";
 import { tr as nodeswaysTr } from "./nodesways";
 import { tr as userslistTr } from "./userslist";
@@ -63,6 +64,8 @@ import { tr as guardTr } from "./guard";
 import { tr as nodepresetTr } from "./nodepreset";
 import { tr as resolverTr } from "./resolver";
 import { tr as adblockTr } from "./adblock";
+import { tr as routerpageTr } from "./routerpage";
+import { tr as routerloginTr } from "./routerlogin";
 import { tr as overviewTr } from "./overview";
 import { tr as windowsTr } from "./windows";
 import { tr as nodepageTr } from "./nodepage";
@@ -285,6 +288,12 @@ const core: CoreMessages = {
   "err.stale_version": "Profil başka bir sekmede değiştirildi. Sayfayı yenile.",
   "err.stale_inbound": "Sunucunun ayarları az önce başka bir yerde değiştirildi. Liste yenilendi: kontrol et ve değişikliği tekrarla.",
   "err.stale_user": "Bu kişi az önce başka bir yerde değiştirildi (kapatıldı, uzatıldı veya düzenlendi). Sayfayı yenile, kişiyi kontrol et ve değişikliği tekrarla.",
+  "err.router_not_linked": "Bu yönlendirici henüz panelden komut istemedi.",
+  "err.router_untrusted": "Yönlendirici bu panelin anahtarına henüz güvenmiyor. Anahtar yönlendiricinin kendisinde kabul edilir.",
+  "err.router_level": "Yönlendirici panelin bunu yapmasına izin vermiyor. Bu yalnızca yönlendiricide değiştirilebilir.",
+  "err.router_unsupported": "Bu yönlendiricideki Mistgate sürümü bu komutu bilmiyor.",
+  "err.router_command_open": "Bu komut zaten gönderildi. Sonucunu bekle.",
+  "err.router_command_given": "Yönlendirici bu komutu zaten aldı, iptal edilemez.",
   "err.resolver_rule_invalid": "{domain} bir site adı değil. example.com gibi yaz.",
   "err.resolver_rules_too_many": "Bir listede en fazla 1000 site olabilir.",
   "err.resolver_rules_stale": "Kurallar başka bir yerde değiştirildi. Sayfayı yenile.",
@@ -348,4 +357,4 @@ const core: CoreMessages = {
   "field.hysteria2.tls_mode.unsupported": "IP adresi için Let’s Encrypt sertifikası henüz yok: bir alan adı ya da kendi imzalı sertifikayı seç",
 };
 
-export const tr: Messages = { ...core, ...opsTr, ...usersTr, ...securityTr, ...profilesTr, ...subsTr, ...healthTr, ...updatesTr, ...awgTr, ...warpTr, ...integrationsTr, ...telegramTr, ...portsTr, ...editionTr, ...checksTr, ...decoyTr, ...bulkTr, ...countryTr, ...probesTr, ...connectionsTr, ...journalTr, ...relayTr, ...waysTr, ...tgproxyTr, ...clientcompatTr, ...protocolsTr, ...aiTr, ...graphTr, ...waysgraphTr, ...fleetmapTr, ...observabilityTr, ...debugTr, ...resourcesTr, ...tasksTr, ...followupTr, ...osupdatesTr, ...fleetuiTr, ...clientlogsTr, ...trusttunnelTr, ...dnstunnelTr, ...mistTr,...tcpshareTr, ...subhostTr, ...submirrorTr, ...shellTr, ...overviewTr, ...nodesviewTr, ...windowsTr, ...nodepageTr, ...userslistTr, ...userspageTr, ...usersgroupTr, ...usersextraTr, ...decoysitesTr, ...planwordsTr, ...nodeswaysTr, ...nodewaysTr, ...profilespageTr, ...profileversionsTr, ...healthpageTr, ...reachpageTr, ...profilesrvTr, ...profilenewTr, ...subspnTr, ...subshxTr, ...subsrtTr, ...subsdnsTr, ...updatespageTr, ...settingspageTr, ...aipageTr, ...igpageTr, ...igregTr, ...aspageTr, ...nodeshareTr, ...channelTr, ...countrynowTr, ...sniTr, ...peoplenotifyTr, ...guardTr, ...dnspageTr, ...resolverTr, ...nodepresetTr, ...adblockTr };
+export const tr: Messages = { ...core, ...opsTr, ...usersTr, ...securityTr, ...profilesTr, ...subsTr, ...healthTr, ...updatesTr, ...awgTr, ...warpTr, ...integrationsTr, ...telegramTr, ...portsTr, ...editionTr, ...checksTr, ...decoyTr, ...bulkTr, ...countryTr, ...probesTr, ...connectionsTr, ...journalTr, ...relayTr, ...waysTr, ...tgproxyTr, ...clientcompatTr, ...protocolsTr, ...aiTr, ...graphTr, ...waysgraphTr, ...fleetmapTr, ...observabilityTr, ...debugTr, ...resourcesTr, ...tasksTr, ...followupTr, ...osupdatesTr, ...fleetuiTr, ...clientlogsTr, ...trusttunnelTr, ...dnstunnelTr, ...mistTr,...tcpshareTr, ...subhostTr, ...submirrorTr, ...shellTr, ...hideTr, ...overviewTr, ...nodesviewTr, ...windowsTr, ...nodepageTr, ...userslistTr, ...userspageTr, ...usersgroupTr, ...usersextraTr, ...decoysitesTr, ...planwordsTr, ...nodeswaysTr, ...nodewaysTr, ...profilespageTr, ...profileversionsTr, ...healthpageTr, ...reachpageTr, ...profilesrvTr, ...profilenewTr, ...subspnTr, ...subshxTr, ...subsrtTr, ...subsdnsTr, ...updatespageTr, ...settingspageTr, ...aipageTr, ...igpageTr, ...igregTr, ...aspageTr, ...nodeshareTr, ...channelTr, ...countrynowTr, ...sniTr, ...peoplenotifyTr, ...guardTr, ...dnspageTr, ...resolverTr, ...nodepresetTr, ...adblockTr, ...routerpageTr, ...routerloginTr };

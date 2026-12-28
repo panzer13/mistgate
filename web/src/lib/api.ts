@@ -4,6 +4,7 @@ import { AuthService } from "@/gen/mistgate/admin/v1/auth_pb";
 import { BackupService } from "@/gen/mistgate/admin/v1/backup_pb";
 import { BlocklistService } from "@/gen/mistgate/admin/v1/blocklist_pb";
 import { FirewallService } from "@/gen/mistgate/firewall/v1/firewall_pb";
+import { RouterGateService } from "@/gen/mistgate/routergate/v1/routergate_pb";
 import { BsbordService } from "@/gen/mistgate/admin/v1/bsbord_pb";
 import { CheburcheckService } from "@/gen/mistgate/admin/v1/cheburcheck_pb";
 import { ClientApiService } from "@/gen/mistgate/admin/v1/client_api_pb";
@@ -12,6 +13,7 @@ import { ClientProbeService } from "@/gen/mistgate/admin/v1/client_probe_pb";
 import { CountryReachabilityService } from "@/gen/mistgate/admin/v1/country_reachability_pb";
 import { AwgService } from "@/gen/mistgate/admin/v1/awg_pb";
 import { DeviceService } from "@/gen/mistgate/admin/v1/device_pb";
+import { RouterService } from "@/gen/mistgate/admin/v1/router_pb";
 import { DnsService } from "@/gen/mistgate/admin/v1/dns_pb";
 import { FleetService } from "@/gen/mistgate/admin/v1/fleet_pb";
 import { GlobalpingService } from "@/gen/mistgate/admin/v1/globalping_pb";
@@ -42,6 +44,7 @@ import { TasksService } from "@/gen/mistgate/tasks/v1/tasks_pb";
 import { WarpReachService } from "@/gen/mistgate/warpreach/v1/warpreach_pb";
 import { UserNotifyService } from "@/gen/mistgate/usernotify/v1/usernotify_pb";
 import type { MessageKey } from "@/i18n/en";
+import { privateInterceptor, warmWith } from "./private";
 import { versionInterceptor } from "./stale";
 import type { QrBits } from "./qr-path";
 
@@ -52,8 +55,10 @@ export const basepath = new URL(document.baseURI).pathname;
 const transport = createConnectTransport({
   baseUrl: new URL("api", document.baseURI).href,
   useBinaryFormat: false,
-  interceptors: [versionInterceptor],
+  interceptors: [privateInterceptor, versionInterceptor],
 });
+// past the hiding, for the hiding itself: which country each node is in
+warmWith(() => createClient(NodeService, createConnectTransport({ baseUrl: new URL("api", document.baseURI).href, useBinaryFormat: false })).listNodes({}));
 
 export const auth = createClient(AuthService, transport);
 export const backups = createClient(BackupService, transport);
@@ -69,10 +74,13 @@ export const subscriptions = createClient(SubscriptionService, transport);
 export const subHost = createClient(SubscriptionHostService, transport);
 // The nodes that serve subscriptions when the panel cannot be reached (submirror.proto, design/adr/0020-subscription-mirrors.md).
 export const subMirror = createClient(SubscriptionMirrorService, transport);
+// The owner's remote sign-in to the page of a person's router (routergate.proto).
+export const routerGate = createClient(RouterGateService, transport);
 export const dns = createClient(DnsService, transport);
 export const health = createClient(HealthService, transport);
 export const updates = createClient(UpdateService, transport);
 export const devices = createClient(DeviceService, transport);
+export const routers = createClient(RouterService, transport);
 export const awg = createClient(AwgService, transport);
 export const warp = createClient(WarpService, transport);
 export const apiTokens = createClient(ApiTokenService, transport);

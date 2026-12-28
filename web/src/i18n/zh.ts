@@ -43,6 +43,7 @@ import { zh as tcpshareZh } from "./tcpshare";
 import { zh as subhostZh } from "./subhost";
 import { zh as submirrorZh } from "./submirror";
 import { zh as shellZh } from "./shell";
+import { zh as hideZh } from "./hide";
 import { zh as nodesviewZh } from "./nodesview";
 import { zh as nodeswaysZh } from "./nodesways";
 import { zh as userslistZh } from "./userslist";
@@ -63,6 +64,8 @@ import { zh as guardZh } from "./guard";
 import { zh as nodepresetZh } from "./nodepreset";
 import { zh as resolverZh } from "./resolver";
 import { zh as adblockZh } from "./adblock";
+import { zh as routerpageZh } from "./routerpage";
+import { zh as routerloginZh } from "./routerlogin";
 import { zh as overviewZh } from "./overview";
 import { zh as windowsZh } from "./windows";
 import { zh as nodepageZh } from "./nodepage";
@@ -286,6 +289,12 @@ const core: CoreMessages = {
   "err.stale_version": "此协议配置已在另一个标签页中被修改。请刷新页面。",
   "err.stale_inbound": "此服务器的设置刚刚在别处被修改。列表已刷新：请检查后再重复这次修改。",
   "err.stale_user": "此用户刚刚在别处被修改（已停用、已延期或已编辑）。请刷新页面，检查后再重复这次修改。",
+  "err.router_not_linked": "此路由器尚未向面板请求过命令。",
+  "err.router_untrusted": "路由器尚未信任此面板的密钥。需要在路由器上接受该密钥。",
+  "err.router_level": "路由器未允许面板执行此操作。只能在路由器上更改。",
+  "err.router_unsupported": "此路由器上的 Mistgate 版本不支持该命令。",
+  "err.router_command_open": "该命令已发出，请等待结果。",
+  "err.router_command_given": "路由器已收到该命令，无法取消。",
   "err.resolver_rule_invalid": "{domain} 不是网站域名。请按 example.com 这样填写。",
   "err.resolver_rules_too_many": "每个列表最多 1000 个网站。",
   "err.resolver_rules_stale": "规则已在别处被修改。请刷新页面。",
@@ -350,4 +359,4 @@ const core: CoreMessages = {
   "field.hysteria2.tls_mode.unsupported": "暂不支持为 IP 地址申请 Let’s Encrypt 证书：请使用域名或自签名证书",
 };
 
-export const zh: Messages = { ...core, ...opsZh, ...usersZh, ...securityZh, ...profilesZh, ...subsZh, ...healthZh, ...updatesZh, ...awgZh, ...warpZh, ...integrationsZh, ...telegramZh, ...portsZh, ...editionZh, ...checksZh, ...decoyZh, ...bulkZh, ...countryZh, ...probesZh, ...connectionsZh, ...journalZh, ...relayZh, ...waysZh, ...tgproxyZh, ...clientcompatZh, ...protocolsZh, ...aiZh, ...graphZh, ...waysgraphZh, ...fleetmapZh, ...observabilityZh, ...debugZh, ...resourcesZh, ...tasksZh, ...followupZh, ...osupdatesZh, ...fleetuiZh, ...clientlogsZh, ...trusttunnelZh, ...dnstunnelZh, ...mistZh,...tcpshareZh, ...subhostZh, ...submirrorZh, ...shellZh, ...overviewZh, ...nodesviewZh, ...windowsZh, ...nodepageZh, ...userslistZh, ...userspageZh, ...usersgroupZh, ...usersextraZh, ...decoysitesZh, ...planwordsZh, ...nodeswaysZh, ...nodewaysZh, ...profilespageZh, ...profileversionsZh, ...healthpageZh, ...reachpageZh, ...profilesrvZh, ...profilenewZh, ...subspnZh, ...subshxZh, ...subsrtZh, ...subsdnsZh, ...updatespageZh, ...settingspageZh, ...aipageZh, ...igpageZh, ...igregZh, ...aspageZh, ...nodeshareZh, ...channelZh, ...countrynowZh, ...sniZh, ...peoplenotifyZh, ...guardZh, ...dnspageZh, ...resolverZh, ...nodepresetZh, ...adblockZh };
+export const zh: Messages = { ...core, ...opsZh, ...usersZh, ...securityZh, ...profilesZh, ...subsZh, ...healthZh, ...updatesZh, ...awgZh, ...warpZh, ...integrationsZh, ...telegramZh, ...portsZh, ...editionZh, ...checksZh, ...decoyZh, ...bulkZh, ...countryZh, ...probesZh, ...connectionsZh, ...journalZh, ...relayZh, ...waysZh, ...tgproxyZh, ...clientcompatZh, ...protocolsZh, ...aiZh, ...graphZh, ...waysgraphZh, ...fleetmapZh, ...observabilityZh, ...debugZh, ...resourcesZh, ...tasksZh, ...followupZh, ...osupdatesZh, ...fleetuiZh, ...clientlogsZh, ...trusttunnelZh, ...dnstunnelZh, ...mistZh,...tcpshareZh, ...subhostZh, ...submirrorZh, ...shellZh, ...hideZh, ...overviewZh, ...nodesviewZh, ...windowsZh, ...nodepageZh, ...userslistZh, ...userspageZh, ...usersgroupZh, ...usersextraZh, ...decoysitesZh, ...planwordsZh, ...nodeswaysZh, ...nodewaysZh, ...profilespageZh, ...profileversionsZh, ...healthpageZh, ...reachpageZh, ...profilesrvZh, ...profilenewZh, ...subspnZh, ...subshxZh, ...subsrtZh, ...subsdnsZh, ...updatespageZh, ...settingspageZh, ...aipageZh, ...igpageZh, ...igregZh, ...aspageZh, ...nodeshareZh, ...channelZh, ...countrynowZh, ...sniZh, ...peoplenotifyZh, ...guardZh, ...dnspageZh, ...resolverZh, ...nodepresetZh, ...adblockZh, ...routerpageZh, ...routerloginZh };

@@ -21,6 +21,7 @@ import (
 	"github.com/mistgate/mistgate/internal/panel/health"
 	"github.com/mistgate/mistgate/internal/panel/mirror/mirrorrpc"
 	"github.com/mistgate/mistgate/internal/panel/proposal/proposalrpc"
+	"github.com/mistgate/mistgate/internal/panel/routergate/routergaterpc"
 	"github.com/mistgate/mistgate/internal/panel/store"
 	"github.com/mistgate/mistgate/internal/panel/telegram/usernotifyrpc"
 	"github.com/mistgate/mistgate/internal/panel/vault"
@@ -106,6 +107,7 @@ func TestCronOpRunsEdgeTickAndReleasesFanout(t *testing.T) {
 		UserNotifyAPI: usernotifyrpc.Handler,
 		FirewallAPI:   firewallrpc.Handler,
 		SubMirrorAPI:  mirrorrpc.Handler,
+		RouterGateAPI: routergaterpc.Handler,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -143,9 +145,10 @@ func TestCronOpRunsEdgeTickAndReleasesFanout(t *testing.T) {
 	// Telegram adds five reads (a link code waiting, a chat of a person for the status notices, a draft waiting for the owner or a card open, a notice to render for the app, a notice to a person due) and updates one, the empty-owner watcher adds one, and
 	// cheburcheck and bsbord each read their settings once while off. The proposals work adds one read (the proposals that apply: none) and, with none, no lease.
 	// The rest is the four sweeps, two country settings and eight evaluator calls on an empty fleet. The evaluator pass reads
-	// both external-source settings in one batched call, even while those sources are off.
-	if got := counts.Get("sequentialQueries").Int(); got != 26 {
-		t.Fatalf("cron used %d sequential D1 calls, want 26 (6 tick + updates read + Telegram code check + Telegram people's chat check + Telegram incident work check + Telegram drafts check + Telegram app texts check + Telegram people's notices check + empty-owner watcher + one cheburcheck and one bsbord settings read + 8 evaluator on an empty fleet + one batched external settings read per evaluator pass + the proposals read)", got)
+	// both external-source settings in one batched call, even while those sources are off. The fan-out of minute 10 parks the
+	// idle devices of people whose places are all taken first (one batch).
+	if got := counts.Get("sequentialQueries").Int(); got != 27 {
+		t.Fatalf("cron used %d sequential D1 calls, want 27 (6 tick + the idle devices of full people + updates read + Telegram code check + Telegram people's chat check + Telegram incident work check + Telegram drafts check + Telegram app texts check + Telegram people's notices check + empty-owner watcher + one cheburcheck and one bsbord settings read + 8 evaluator on an empty fleet + one batched external settings read per evaluator pass + the proposals read)", got)
 	}
 	if got := remote.pokeCount(); got != 1 {
 		t.Fatalf("minute 10 remote fan-outs = %d, want 1", got)
@@ -174,14 +177,14 @@ func TestCronOpRunsEdgeTickAndReleasesFanout(t *testing.T) {
 	// the signal batch, the active alerts, the interval setting, the update rollout and the country settings. Telegram's pending
 	// code check adds one read on every tick, and so do the check for a chat of a person, the check for a draft that waits for the owner (or a card that is open) and the check for a notice to a person that is due. The updates job adds the active rollout read, and its history prune at minute 17.
 	// The evaluator pass reads both external-source settings in one batched call, even while those sources are off. The proposals
-	// work adds its read of the proposals that apply, and the retention one prune of the proposals that ended 90 days ago and one of the resolver counters older than 48 hours.
-	if got := retentionCounts.Get("sequentialQueries").Int(); got != 45 {
-		t.Fatalf("minute 17 cron used %d sequential D1 calls, want 45 (5 tick + 2 updates + Telegram code check + people's chat check + incident work check + drafts check + app texts check + people's notices check + one cheburcheck and one bsbord settings read + 22 retention (the batched retention settings read, the two hourly traffic prunes, the orphan AWG path count, the proposals prune and the resolver counters prune included) + 6 evaluator + one batched external settings read + the proposals read)", got)
+	// work adds its read of the proposals that apply, and the retention one prune of the proposals that ended 90 days ago and one of the resolver counters older than 48 hours, and one batch for the routers of devices that are gone and their old commands.
+	if got := retentionCounts.Get("sequentialQueries").Int(); got != 46 {
+		t.Fatalf("minute 17 cron used %d sequential D1 calls, want 46 (5 tick + 2 updates + Telegram code check + people's chat check + incident work check + drafts check + app texts check + people's notices check + one cheburcheck and one bsbord settings read + 23 retention (the batched retention settings read, the two hourly traffic prunes, the orphan AWG path count, the proposals prune, the routers prune and the resolver counters prune included) + 6 evaluator + one batched external settings read + the proposals read)", got)
 	}
-	// Three batches: the node-down sweep's live read (every tick), the evaluator's signal batch and the daily rollup; the
-	// prunes are single statements.
-	if got := retentionCounts.Get("batchCalls").Int(); got != 3 {
-		t.Fatalf("minute 17 cron used %d D1 batches, want 3 (the live read, the signals and the rollup)", got)
+	// Four batches: the node-down sweep's live read (every tick), the evaluator's signal batch, the daily rollup and the prunes of
+	// the routers; the other prunes are single statements.
+	if got := retentionCounts.Get("batchCalls").Int(); got != 4 {
+		t.Fatalf("minute 17 cron used %d D1 batches, want 4 (the live read, the signals, the rollup and the routers)", got)
 	}
 
 	if _, err := st.W.ExecContext(ctx, `DROP TABLE user`); err != nil {
@@ -266,6 +269,7 @@ func TestCronConcurrentTicksShareOneCountryRound(t *testing.T) {
 		UserNotifyAPI: usernotifyrpc.Handler,
 		FirewallAPI:   firewallrpc.Handler,
 		SubMirrorAPI:  mirrorrpc.Handler,
+		RouterGateAPI: routergaterpc.Handler,
 	})
 	if err != nil {
 		t.Fatal(err)

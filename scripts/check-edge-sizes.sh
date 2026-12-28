@@ -49,7 +49,9 @@ entries=(
   # public Worker, revoking it of the jobs Worker, each within its own limit below.
   # 55 with the sealed sync of the Mistgate client through a mirror (54.0 MiB measured, 3 KiB over 54): it is the public Worker's code,
   # which stays within its own limit below; this entry is the sum and ships nowhere.
-  "mistgate-edge:55"
+  # 56 with the remote sign-in to the routers (55.07 MiB measured, 67 KiB over 55): the admin Worker's code, see its limit below;
+  # this entry is the sum and ships nowhere.
+  "mistgate-edge:56"
   # Hot path: subscriptions, the person's page, devices. Measured 24.7 MiB (fleet + access + subs, no auth service).
   # 29 MiB with the reverse relay (28.23 MiB measured with TrustTunnel and own probes also in, 28.03 MiB for the relay alone):
   # the agent contract grew by the bridge messages, and every Worker that builds an agent's desired state or reads its reports
@@ -119,7 +121,10 @@ entries=(
   # owner's rules (GetResolverRules, SetResolverRules: about 93 KiB) and the state of the resolvers with its counters
   # (GetResolverFleet: about 52 KiB), with the preset and the domain check still to come. All are owner RPCs with their adminv1
   # messages, which is this Worker's job.
-  "mistgate-edge-admin:52"
+  # 53 MiB with the remote sign-in to the routers (52.40 MiB measured, 414 KiB over 52, 610 left): seven owner RPCs with their
+  # messages (about 50 KiB each), the checks of the gate's domain and node, and the role of the gate. The owner's session alone
+  # may call them, so they belong to this Worker; no other one links the messages.
+  "mistgate-edge-admin:53"
   # The Provisioner: wireCore plus the SSH client. Measured 29.4 MiB; 31.9 MiB in November 2026 with the panel's SSH key, the
   # authorized_keys management and the login by an own private key, which need that SSH client and so cannot live elsewhere.
   # 36 MiB in December 2026 (35.0 MiB measured, 1.6 KiB over 35, with 3 KiB left before this change; the limit had not been raised
@@ -131,6 +136,14 @@ entries=(
 )
 
 status=0
+# The assistant's messages are the VPS edition's only: a Worker links every message of the package, used or not, and these are about
+# 365 KiB in each. The build line at the top of assistant.proto keeps their files out.
+files="$(GOOS=js GOARCH=wasm go list -f '{{range .GoFiles}}{{$.ImportPath}}/{{.}}{{"\n"}}{{end}}' ./gen/mistgate/admin/v1/...)"
+grep -q '/user\.pb\.go$' <<<"$files" || { echo "::error::the files of the admin messages were not listed"; status=1; }
+if grep -E '/assistant\.[a-z.]+$' <<<"$files"; then
+  echo "::error::the Workers would carry the assistant's messages; see the comment above this check"
+  status=1
+fi
 for entry in "${entries[@]}"; do
   name="${entry%%:*}"
   limit=$(( ${entry##*:} * 1048576 ))
@@ -153,6 +166,12 @@ for entry in "${entries[@]}"; do
   # !js files (internal/panel/subhost), and a Worker that linked it would carry a TLS stack it can never use.
   if GOOS=js GOARCH=wasm go list -deps "./cmd/$name" | grep -Ex 'github.com/refraction-networking/utls|github.com/mistgate/mistgate/internal/node/(bridge|subhost)'; then
     echo "::error::cmd/$name links the node bridge or uTLS; see the comment above this check"
+    status=1
+  fi
+  # The assistant and its memory (a WebAssembly core and the wazero that runs it) are the VPS edition's only.
+  deps="$(GOOS=js GOARCH=wasm go list -deps "./cmd/$name")"
+  if grep -E '^(github.com/limeflash/quipu-embed|github.com/tetratelabs/wazero)(/|$)|/assistant/memorycore$' <<<"$deps"; then
+    echo "::error::cmd/$name links the assistant's memory; see the comment above this check"
     status=1
   fi
 done

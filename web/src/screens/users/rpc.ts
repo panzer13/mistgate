@@ -1,8 +1,10 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { queryOptions } from "@tanstack/react-query";
 import { FieldErrorSchema, type FieldError } from "@/gen/mistgate/admin/v1/profile_pb";
-import { groups, profiles } from "@/lib/api";
+import { groups, profiles, routerGate, routers, users } from "@/lib/api";
+import { plain } from "@/lib/plain";
 import { pollMs } from "@/lib/queries";
+import { detailN } from "./model";
 
 // Query keys: "users" and "nodes" are shared with the shell (sidebar counts, palette search), so invalidating
 // ["users"] after a change refreshes them too. Everything of ours sits under a second key to stay apart from them.
@@ -11,6 +13,45 @@ export const groupsQuery = queryOptions({
   queryFn: async ({ signal }) => (await groups.listGroups({}, { signal })).groups,
   staleTime: 15_000,
 });
+
+/** One person with everything their page shows. */
+export const userDetailQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["users", "detail", id],
+    queryFn: ({ signal }) => users.getUser({ userId: id }, { signal }).then(detailN),
+    refetchInterval: pollMs,
+  });
+
+/**
+ * What a router said of itself last (null: it has never talked to the panel this way) and the commands sent to it, newest first. Under "users",
+ * so a change to a device reads it anew. A command that is not finished is followed closer.
+ */
+export const routerQuery = (deviceId: string) =>
+  queryOptions({
+    queryKey: ["users", "router", deviceId],
+    queryFn: async ({ signal }) => {
+      const { router, commands } = plain(await routers.getRouter({ deviceId }, { signal }));
+      return { router: router ?? null, commands };
+    },
+    refetchInterval: (q) => (q.state.data?.commands.some((c) => c.closedUnix === 0) ? 10_000 : 30_000),
+  });
+
+/** Whether a sign-in is on its way or open. */
+export const loginOpen = (login: { state: string } | undefined) => !!login && login.state !== "closed";
+
+/**
+ * The remote sign-in to a router: whether one can be opened, and the open or the last one. The answer can hold a link that signs in, so it is
+ * dropped as soon as nobody looks at it. A failed read is not repeated: the next one comes by itself, and meanwhile nothing old passes for new.
+ */
+export const routerLoginQuery = (deviceId: string) =>
+  queryOptions({
+    queryKey: ["users", "routerLogin", deviceId],
+    queryFn: async ({ signal }) => plain(await routerGate.getRouterLogin({ deviceId }, { signal })),
+    refetchInterval: (q) => (loginOpen(q.state.data?.login) ? 3_000 : 30_000),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
 
 /** A set as it stands now with a form's own changes on top: what was taken out is left out, what was put in is in once. */
 export const withChanges = (now: readonly string[], add: readonly string[], remove: readonly string[]) => [...now.filter((id) => !remove.includes(id)), ...add.filter((id) => !now.includes(id))];

@@ -222,7 +222,7 @@ func (e *eng) Apply(ctx context.Context, spec plugin.InboundSpec, creds []plugin
 	// New inbound, changed spec, or a retry of one that failed: (re)build it.
 	in := &inbound{
 		e: e, spec: spec, specHash: sh, torrentVersion: e.torrentVersion, cfg: cfg, creds: creds,
-		sessions: map[*quic.Conn]*session{}, legacySessions: map[string]*session{}, state: plugin.RunStarting, since: e.now(),
+		sessions: map[*quic.Conn]*session{}, legacySessions: map[string]*session{}, state: plugin.RunStarting, since: time.Now(),
 	}
 	in.ctx, in.cancel = context.WithCancel(context.Background())
 	in.idx.Store(ix)
@@ -299,7 +299,7 @@ func (in *inbound) serving() bool {
 
 func (in *inbound) setState(s plugin.RunState, detail string) {
 	in.mu.Lock()
-	in.state, in.detail, in.since = s, detail, in.e.now()
+	in.state, in.detail, in.since = s, detail, time.Now()
 	in.mu.Unlock()
 }
 
@@ -376,7 +376,7 @@ func (in *inbound) start(ctx context.Context) error {
 		in.mu.Lock()
 		defer in.mu.Unlock()
 		if !in.stopping {
-			in.state, in.detail, in.since = plugin.RunFailed, fmt.Sprintf("serve: %v", err), in.e.now()
+			in.state, in.detail, in.since = plugin.RunFailed, fmt.Sprintf("serve: %v", err), time.Now()
 			in.e.log.Error("hysteria2 inbound stopped unexpectedly", "inbound", spec.ID, "err", err)
 		}
 	}()
@@ -519,7 +519,7 @@ func (in *inbound) stop(releaseCert bool) {
 		in.certHeld = false
 	}
 	in.mu.Lock()
-	in.state, in.since = plugin.RunStopped, in.e.now()
+	in.state, in.since = plugin.RunStopped, time.Now()
 	in.mu.Unlock()
 }
 
@@ -582,15 +582,12 @@ func (e *eng) Collect(ctx context.Context) (engine.Collected, error) {
 		}
 		links(in.takeLinkStats())
 	}
-	kept := e.retired[:0]
-	for _, cs := range e.retired {
+	e.retired = engine.DrainRetired(e.retired, func(cs *credState) bool {
+		return cs.conns.Load() > 0 || cs.inflight.Load() > 0 // in this order: callbacks begin while the connection is open
+	}, func(cs *credState) {
 		flush(cs)
 		links(cs.takeLinkStats())
-		if cs.inflight.Load() > 0 || cs.conns.Load() > 0 { // callbacks or open sessions can still add counters
-			kept = append(kept, cs)
-		}
-	}
-	e.retired = kept
+	})
 	for _, in := range e.retiredInbounds {
 		links(in.takeLinkStats())
 	}
