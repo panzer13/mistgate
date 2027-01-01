@@ -3,24 +3,25 @@ title: Status and roadmap
 description: What Mistgate releases already do, what is being tested now, what comes next and what 1.0 needs, and the known limits of the current release.
 meta:
   Stage: beta
-  Current release: v0.2.3
+  Current release: v0.2.4
   Before 1.0: the API and the node protocol may change
 ---
 
-Mistgate is in **beta**; the current release is `v0.2.3`. It runs in production, but the API, the stored settings and the node protocol may still change before 1.0. The rest of these docs describe only what the code does today; the plans are on this page. The plans have no dates: "Next" and "Later" give the order, not a schedule.
+Mistgate is in **beta**; the current release is `v0.2.4`. It runs in production, but the API, the stored settings and the node protocol may still change before 1.0. The rest of these docs describe only what the code does today; the plans are on this page. The plans have no dates: "Next" and "Later" give the order, not a schedule.
 
 ```roadmap
 - status: released
   title: Released
-  meta: v0.1.0 – v0.2.3
+  meta: v0.1.0 – v0.2.4
   lead: Everything below is in a release and in the docs. First what the current release brought, then the rest by admin section.
   cards:
     - title: New in the current release
       icon: tag
-      release: v0.2.3
+      release: v0.2.4
       tag: 0.2.x
       current: true
       points:
+        - "**Fix in v0.2.4.** Certain requests to a VLESS server over XHTTP no longer stop the node's agent. Update the nodes that have such a profile; updating only the panel is not enough."
         - "**New in v0.2.3: node checks.** Every node has a **Checks** tab: the country and reputation of its address and what people get from it, which sites open and the step where a site stops, whether Russia sees the node's ports, a latency map and packet loss, and a weekly speed check to your own node in Russia; **Nodes → Checks** compares the whole fleet. Once a day each node contacts about twenty outside services. See [Node check tools](../reference/mcp/checks.md)."
         - "**Mist and the DNS tunnel (both experimental).** Mist is Mistgate's own protocol: open downloads carry on when the network or the relay changes; its profile is made in the ordinary wizard, and only the Mistgate app connects with it. The DNS tunnel is an emergency channel inside DNS queries, now set up in the admin, with a check of its records. See [Profiles](../guide/profiles.md) and [DNS tunnel](../guide/dns-tunnel.md)."
         - "**A new subscription page.** Announcements, \"What's new\", an FAQ in five languages, for each server what opens on it and how it works from Russia, and a server picker for YouTube, Discord and others; the page no longer shows node addresses. See [User page](../guide/user-page.md)."
@@ -90,7 +91,7 @@ Mistgate is in **beta**; the current release is `v0.2.3`. It runs in production,
         - "[Response time through an open tunnel and connect time apart from it](../operations/health/checks.md#what-the-numbers-mean), and a [notice when the panel's host loses UDP](../operations/health/checks.md#when-the-panels-server-loses-udp)."
         - "[Alerts](../operations/health/alerts.md) in the admin and in Telegram."
         - "The [panel watcher](../operations/panel-watcher.md): a Cloudflare Worker checks the panel every minute and writes to Telegram when it does not answer."
-        - "[Closing an alert](../operations/health/alerts.md#closing) until its problem goes away, and the doctor's [25 checks](../operations/health/doctor.md#the-checks) (26 in the trial v0.2.4-dev.4), among them CPU steal, connection tracking and the agent's open files."
+        - "[Closing an alert](../operations/health/alerts.md#closing) until its problem goes away, and the doctor's [25 checks](../operations/health/doctor.md#the-checks) (26 in the trial v0.2.5-dev.3), among them CPU steal, connection tracking and the agent's open files."
     - title: Updates
       section: updates
       points:
@@ -122,30 +123,23 @@ Mistgate is in **beta**; the current release is `v0.2.3`. It runs in production,
         - "[Panel logs, retention, export and metrics](../operations/troubleshooting.md#panel-logs-retention-export-and-metrics) for the owner, and the reveal animation (on by default, switched off per device in **Settings → Interface**)."
 - status: now
   title: Now
-  meta: v0.1.34 – v0.2.4-dev.4
+  meta: v0.1.34 – v0.2.5-dev.3
   lead: "Released, and still being proven: first the trial release of the panel (not for production panels) and the trial versions of the Windows app, then what is new in v0.2.3, the experimental parts of v0.2.0 and the Windows app (a separate project), then what earlier releases added."
   cards:
     - title: Trial release of the panel
       section: updates
-      release: v0.2.4-dev.4
+      release: v0.2.5-dev.3
       tag: Trial release
-      text: "Not for a production panel. Update the panel first, then the nodes, and make a backup before: the database migrations only go forward, and an older panel may not work with the new database. This is what the trial release has on top of v0.2.3. Before you update, read the notes of [v0.2.4-dev.2](https://github.com/Mistgate/mistgate/releases/tag/v0.2.4-dev.2): they name a file to check on the panel's server."
+      text: "Not for a production panel. Update the panel first, then the nodes, and make a backup before: the database migrations only go forward, and an older panel may not work with the new database. Once it is installed, stay on the Development channel: the stable v0.2.4 does not know this database. Below is the main part of what the trial release has on top of the stable one. If you update from the stable version, read the notes of [all the trial releases](https://github.com/Mistgate/mistgate/releases), starting with v0.2.4-dev.1: they say what will work differently, and those of [v0.2.4-dev.2](https://github.com/Mistgate/mistgate/releases/tag/v0.2.4-dev.2) also name a file to check on the panel's server."
       points:
-        - "**Plain WireGuard** for routers, NAS and TV boxes: a profile of its own, a `.conf` file or a QR code per device; only the owner and helpers issue the keys. Not yet tried on a live panel or on real devices. See [WireGuard](../guide/wireguard.md)."
-        - "**Subscription mirrors** are switched on in **Settings → Domains**, and the person's card has a second link. The panel refuses a change to a node that would stop the mirror on it. See [Subscription mirrors](../guide/subscriptions/link.md#subscription-mirrors)."
-        - "**A person's link and QR code** are in one window; the page password is changed and removed from the menu of its block."
-        - "**Inactive devices.** In **Limit** and **Strict**, the keys of a long silent device do not work while every place of the person is taken; an open connection and traffic from the device count as use. See [Device limit](../guide/subscriptions/apps.md#device-limit-for-apps-on-the-link)."
-        - "**Updates and restore.** A refusal says its reason in the language of the admin; an OS update with a job still on a node holds other updates also after a pause or a cancel; an interrupted restore from a backup says how it ended; where a restore cannot be done safely, the panel refuses in advance. See [Backups](../operations/backups.md)."
-        - "**Profiles.** The list shows which version of Hysteria, Xray or Mist a profile's nodes run; a **What to fix** block gathers what needs attention; the new-profile wizard asks what the profile is for. See [Profiles](../guide/profiles.md)."
-        - "**Several exits through one entry.** The entry node's page makes the relays in one step (**Carry more nodes…**): you pick the exits, and the app's Auto group still chooses the fastest path. Requested in [#47](https://github.com/Mistgate/mistgate/issues/47). See [Relays](../guide/relays.md)."
-        - "**Forged DNS answers.** A node asks again over TCP when told there is no such site, and Mihomo and sing-box subscriptions look up the node's own address over TCP or through the preset's DoH."
-        - "**The node's own DNS resolver.** Off on every node by default. When on, it also looks up the site names that apps send; the addresses for manual setup are shown in the panel. In Russia it is switched on only on a node with an agent of v0.2.4-dev.4 or newer. It is now being tried on one live node, so do not give it to people yet. See [DNS](../guide/dns.md#mistgate-resolver)."
-        - "**The person's page and the subscription.** Devices are grouped by kind of key, a TrustTunnel key has its own window, the owner can show a node's name and address (off by default); the link list is compressed for apps that accept it. See [User page](../guide/user-page.md)."
-        - "**The AmneziaWG key \"Russian services direct\"** keeps to the DNS you chose. People who already have such a key should download it and import it again."
-        - "**API tokens do not see node addresses** until the owner allows it; the assistant has a switch of its own. The outside sources of node checks can be switched off one by one. See [API](../reference/api.md)."
-        - "**Nodes and reliability.** Fixes on the nodes; alerts wait out a Telegram outage; backups work for databases over 2 GiB; Mist holds up to 256 connections per device when the app asks for them (the Windows app since 0.1.14)."
-        - "**A subscription host** gets its certificate with port 80 closed too. See [Subscription host](../guide/subscription-host.md)."
-        - "**A Keenetic router** has a card of its own among a person's devices. The client for Keenetic is still in trial and is not published."
+        - "**Fixes in v0.2.5-dev.3.** VLESS behind a CDN works with a Let's Encrypt certificate, not only a self-signed one (checked on a stand, not yet with a real CDN); a server that stopped while it ran is shown as not working on the profile's page and in the list too; people on Mist and the DNS tunnel are counted. Update the nodes as well."
+        - "**The XHTTP fix.** The same as in the stable v0.2.4. The trial v0.2.4-dev builds do not have it: if you run one of them, update the nodes with a VLESS profile over XHTTP."
+        - "**Plain WireGuard** for routers, NAS and TV boxes: a profile of its own, a `.conf` file or a QR code for each device. Only the owner and helpers give out the keys; a person sees their own on their page. Not yet tried on a live panel or real devices."
+        - "**Subscription mirrors.** A node answers for the subscription when the panel cannot be reached. They are turned on in **Settings → Domains**; apps do not switch to a mirror by themselves, and the second link is in the person's card."
+        - "**\"Why it doesn't work\" on a person's page.** The panel names the cause when it knows it, says \"it looks like\" when it is not sure, and shows what it did not check."
+        - "**A new memory of the assistant.** It decides by itself what to remember from a conversation, shows it and lets you undo it. If the assistant is on, the owner has it right after the update, and every message costs one more short paid request to the model. Not yet checked with a real provider."
+        - "**Remote sign-in to a router** with Mistgate, through one of the nodes. Off by default. Checked only in tests, not yet on a real router, and Mistgate for routers itself is not published."
+        - "**From the earlier trial releases.** The **What to fix** block in [profiles](../guide/profiles.md), several exits through one entry in [relays](../guide/relays.md), and [the node's own DNS resolver](../guide/dns.md#mistgate-resolver): it is off by default, do not give it to people yet."
     - title: Trial versions of the Windows app
       section: settings
       release: "0.1.15"
@@ -153,7 +147,7 @@ Mistgate is in **beta**; the current release is `v0.2.3`. It runs in production,
       text: "Versions 0.1.13, 0.1.14 and 0.1.15 of the Mistgate app are published as trial releases; the stable version is 0.1.12."
       points:
         - "**0.1.13: against DNS spoofing.** **Bypass** ignores a forged \"no such site\"; when the system DNS cannot find the subscription or server address, the app asks over DoH and DNS over TCP; the network check shows spoofing and firewall rules that did not take. Not checked on a network that really spoofs DNS yet."
-        - "**0.1.14.** The app refreshes the subscription before connecting; a Mist session holds up to 64 connections instead of 16 with a v0.2.4-dev.2 node and up to 256 with a v0.2.4-dev.3 node; with a stable v0.2.3 node it stays at 16; **Bypass** works better with Discord and QUIC; disconnecting from a silent Hysteria2 server no longer hangs."
+        - "**0.1.14.** The app refreshes the subscription before connecting; a Mist session holds up to 64 connections instead of 16 with a v0.2.4-dev.2 node and up to 256 with a v0.2.4-dev.3 node; with a stable v0.2.4 node it stays at 16; **Bypass** works better with Discord and QUIC; disconnecting from a silent Hysteria2 server no longer hangs."
         - "**0.1.15: the VPN comes back by itself.** After the subscription is renewed the app connects on its own, unless you had disconnected; the renew button and the plan cards open the subscription page; the admin can ask for diagnostics, and nothing goes out until you press **Send**."
         - "**0.1.15: reliability.** Fast downloads no longer break off or get damaged; the service no longer crashes under a heavy UDP stream; when the kill switch has closed the network, the app says so, and one button brings the internet back."
         - "**Known in 0.1.15.** If a download takes the whole processor, new connections can open more slowly than in 0.1.14; Discord voice is not fixed in **Bypass**; a real restart of the PC, and **Bypass** on a network that blocks these services, are not tested. The full list is in the [release notes](https://github.com/Mistgate/mistgate-client/releases/tag/v0.1.15)."

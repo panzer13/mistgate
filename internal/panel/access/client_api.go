@@ -61,17 +61,14 @@ func (s *Service) ClientSubscription(ctx context.Context, dev store.AccessDevice
 	if err != nil {
 		return SubView{}, err
 	}
-	off := u.AppMistgateOff
-	if off {
+	if u.AppMistgateOff {
 		// The person's Mistgate app is switched off, as an app of theirs can be: with no app allowed nothing is usable, so the device
 		// is served no server and nothing is issued to it. What it holds is kept (the nodes stop taking it, see store.DesiredCreds)
 		// and works again when the switch is on. The status and the plan are the person's own and are still told.
 		u.AppHapp, u.AppAmnezia, u.AppTelegram, u.AppTrustTunnel = false, false, false, false
 	}
-	v, err := s.subView(ctx, u, true, SubOptions{Format: plugin.FormatMistgate, Device: hint, EnrolledDevice: &dev, Capabilities: caps,
+	return s.subView(ctx, u, true, SubOptions{Format: plugin.FormatMistgate, Device: hint, EnrolledDevice: &dev, Capabilities: caps,
 		NoPageData: true, IncludeEffectiveDNS: true})
-	v.AppMistgateOff = off
-	return v, err
 }
 
 // ClientLeaveDevice removes the device the key belongs to: the same operation as the person removing it on the page (its
@@ -131,6 +128,11 @@ func (s *Service) ReenrolLinkDevice(ctx context.Context, userID, deviceID, token
 	changed, err := s.st.Access().SetLinkDeviceKeyHash(ctx, userID, deviceID, expectedKeyHash, keyHash, hashToken(token))
 	if err != nil || !changed {
 		return false, err
+	}
+	// A router is bound to the key it had: its open remote sign-in is over, and the gate's node has to cut it. Unread, the nodes are
+	// told all the same: such a router is no member of the gate any more.
+	if ended, err := s.st.SweepRouterLogins(ctx, deviceID, s.now()); ended || err != nil {
+		s.notify.StateChanged()
 	}
 	s.auditClientEnrolment(ctx, userID, deviceID, "client_device_reenrolled")
 	return true, nil

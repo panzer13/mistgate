@@ -1,4 +1,4 @@
-// What "Hide personal data" does with each text of an API answer (lib/private.ts). Every string field of every answer is here,
+// What "Hide personal info" does with each text of an API answer (lib/private.ts). Every string field of every answer is here,
 // by its name or, where one name means different things, as "Message.field"; private-fields.test.ts reads the contract and fails
 // for a field that is not. A field nobody listed is hidden as text, so a new screen shows dots, never a name.
 
@@ -47,7 +47,7 @@ export const fieldKinds: ReadonlyMap<string, Kind> = new Map([
     updateBlock rebootBlock updateBlockAll updateChannel updateDownloadSources updatedNodeIds userId userMessageId variant verdict version versions
     viaCountry viaNodeId virt vpn warpFlag whyKey titleKey worstLossGroup zh ipv6Verdict senderVerdict tspuVantageId tspuVerdict 
     unknownRunningInboundIds dns serving dark probeNodeId
-    attentionReason resolution followUpCancelled undoId `,
+    attentionReason resolution followUpCancelled undoId because deviceIds noCause what `,
   ),
   ...by(
     "code",
@@ -74,7 +74,7 @@ export const fieldKinds: ReadonlyMap<string, Kind> = new Map([
     deviceModel displayName distDir dnsExpected dnsFound dnsResolvers dnsZone dohUrl domain domains domesticDns dotHost downloadBase downloadUrl
     effectiveTitle endpoint endpointV4 endpointV6 entry excerpt exitIp expected fallbackUrl fileName filename fingerprint fingerprints foreign
     found gateName geoipAddress geositeAddress hint host hostname html installCommand ip ipv4 ipv6 keyHint last lastUsedIp login matches message name nodes note notes
-    nsName pagePassword pages panelKeyFingerprint panelName panelNotes password path paths peerPublicKey pendingPassword previousSiteName probeName
+    nsName oldFingerprint pagePassword pages panelKeyFingerprint panelName panelNotes password path paths peerPublicKey pendingPassword previousSiteName probeName
     problemSummary prompt publicKey publicLabel publicUrl cdnProvider cdnRegion questions range referenceBlocked referenceOpen remoteDns secret
     seen server serverCommand serverDetail serverNameTemplate siteName nextSiteName sourceLabel src sshHost sshProbe storedJson subscriptionBase subscriptionName
     subscriptionUrl suffixes supportUrl tag tcp text texts title titles tlsServerName tlsServerNameOverride to toIp token tokenName tosAcceptedBy

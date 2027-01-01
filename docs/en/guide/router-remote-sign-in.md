@@ -31,7 +31,9 @@ A node that was broken into could ask for a certificate for the name of a router
 
 - Every router has a record of its own, and all of them stand on the domain itself (`r.example.com`). The panel shows each with a copy button once the router has made its account.
 - **Remove extra records.** The record of a router that was removed, blocked or linked anew, another certificate authority, or a record without an account lets somebody else get a certificate. While there is one, the sign-in stays closed to every router, and the panel shows the text of the records to remove.
-- **Require a CAA record** can be turned off. Then a sign-in opens without protection from a broken-into node, and the page says so.
+- **Leave the names under the domain alone.** The asterisk has to be an A record. If it has CAA records of its own, or is a CNAME to a name that has them, the authority goes by those and not by the domain's, and the sign-in stays closed.
+- **Do not take a router's record away for a while.** The node knows the name of a router after its first sign-in and could get a certificate in the meantime. If it happened, turn remote sign-in off and set it up again: the routers get new names.
+- **Require a CAA record** can be turned off. Then a sign-in opens without protection from a broken-into node, and the page says so. Turning it on again ends the open sign-ins and gives the routers new names.
 
 ## Opening a sign-in
 
@@ -42,6 +44,8 @@ A node that was broken into could ask for a certificate for the name of a router
 5. The **Open** button appears. The link works once and for 5 minutes. It is a secret: do not send it to anybody.
 
 A sign-in ends after 15 minutes with nothing done, and after 4 hours in any case. **End** closes it at once, at any step. It can also be ended at home.
+
+All sign-ins you opened end when you sign out of the panel, end another session, change your password or authenticator app, remove a passkey, or reset the login with `mistgate auth reset-login`. This includes a sign-in opened from your current session: open it again. A new link for a person also ends the sign-in to their router, and so does linking the router again.
 
 ## When it does not open
 

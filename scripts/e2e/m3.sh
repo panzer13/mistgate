@@ -153,6 +153,7 @@ m3_build() {
   fi
   if [ -n "$M3_VLESS" ]; then
     go build -trimpath -o "$BIN/tlsdest" ./scripts/e2e/tlsdest
+    go build -trimpath -o "$BIN/cdnfront" ./scripts/e2e/cdnfront
     XRAY=$(xray_bin)
     say "xray client $(basename "$XRAY") and the REALITY target scripts/e2e/tlsdest ($M3_CACHE)"
   fi
@@ -695,9 +696,71 @@ c.close()
 PY
 }
 
+# open_page <link> <page password> <name>: unlocks the person's page and reads it -> $WORK/<name>.jar, .html, .json (its data)
+open_page() {
+  local f=$WORK/$3
+  [ -n "$2" ] || die "CreateUser returned no page password"
+  [ "$(curl -sk -m 10 -c "$f.jar" -o /dev/null -w '%{http_code}' -X POST "$1/unlock" -H 'Content-Type: application/json' -d "$(jq -nc --arg p "$2" '{password:$p}')")" = 200 ] \
+    || die "the page password did not unlock the page"
+  read_page "$1" "$3"
+}
+read_page() { # <link> <name>: the page again, with the cookie of open_page
+  local f=$WORK/$2
+  curl -sk -m 15 -b "$f.jar" -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' "$1" -o "$f.html" || die "the user page did not answer"
+  python3 -c 'import re, sys; sys.stdout.buffer.write(re.search(rb"id=\"mg-data\">(.*?)</script>", open(sys.argv[1], "rb").read(), re.S).group(1))' "$f.html" >"$f.json" \
+    || die "the user page holds no data block"
+}
+page_call() { # <link> <name> <path> <body>: a call of the page -> its HTTP code, the answer in $WORK/<name>.answer
+  curl -sk -m 20 -b "$WORK/$2.jar" -o "$WORK/$2.answer" -w '%{http_code}' -X POST "$1/$3" -H 'Content-Type: application/json' -d "$4"
+}
+# wg_page_checks <link> <page password> <another person's link> <their page password> <profile> <key id> <its .conf> <new label>: what
+# a person may do with the plain WireGuard key the owner gave them (internal/panel/subs/wg_test.go): see it, get its file, rename it.
+# Not make one or replace it, and nobody else finds it. A call that must not work answers 404; the public site gives every 404 the
+# decoy's page (swapErrors), so the code is all there is to read.
+wg_page_checks() {
+  local url=$1 other=$3 profile=$5 dev=$6 conf=$7 label=$8 priv psk act body code k
+  priv=$(conf_get "$conf" PrivateKey) psk=$(conf_get "$conf" PresharedKey)
+  open_page "$url" "$2" wg-page
+  open_page "$other" "$4" wg-other
+  (umask 077; printf '%s\n' "$priv" "$psk" "$profile" >"$WORK/wg-page.needles")
+  ! grep -qF -f "$WORK/wg-page.needles" "$WORK/wg-page.html" "$WORK/wg-other.html" || die "the page itself carries the WireGuard key or names its profile"
+  jq -e --arg d "$dev" '.locked == false and .user.devices_used == 1 and ([.wireguard[].id] == [$d]) and (.devices | length) == 0
+    and ((.amnezia.devices // []) | length) == 0 and ((.amnezia.profiles // []) | length) == 0' "$WORK/wg-page.json" >/dev/null \
+    || die "the page: want the WireGuard key counted and listed under WireGuard alone, no WireGuard profile: $(jq -c '{locked, used: .user.devices_used, wireguard: [.wireguard[]?.id], devices: [.devices[].id], amnezia: (.amnezia | {devices: [.devices[]?.id], profiles: [.profiles[]?.id]})}' "$WORK/wg-page.json")"
+  jq -e --arg d "$dev" 'del(.wireguard) | tostring | contains($d) | not' "$WORK/wg-page.json" >/dev/null || die "the page names the WireGuard key outside its WireGuard list"
+  jq -e '.locked == false and (has("wireguard") | not)' "$WORK/wg-other.json" >/dev/null && ! grep -qF "$dev" "$WORK/wg-other.html" || die "another person's page has the WireGuard key"
+
+  for act in configs rotate revoke rename; do
+    body='{}'
+    [ "$act" != rename ] || body='{"label":"x"}'
+    code=$(page_call "$other" wg-other "devices/$dev/$act" "$body")
+    [ "$code" = 404 ] || die "the page call '$act' on another person's WireGuard key: HTTP $code, want 404"
+  done
+  code=$(page_call "$url" wg-page "devices/$dev/rotate" '{}')
+  [ "$code" = 404 ] || die "the page call 'rotate' on the WireGuard key: HTTP $code, want 404"
+  code=$(page_call "$url" wg-page devices "{\"profile_id\":\"$profile\",\"platform\":\"linux\",\"label\":\"mine\"}")
+  [ "$code" = 404 ] || die "the page call 'add' on the WireGuard profile: HTTP $code, want 404"
+
+  code=$(page_call "$url" wg-page "devices/$dev/configs" '{}')
+  [ "$code" = 200 ] || die "the page call 'configs' on the person's WireGuard key: HTTP $code, want 200"
+  jq -e '(.configs | length) == 1 and (.configs[0] | .vpn_key == "" and .qr != null and (.filename | endswith(".conf")))' "$WORK/wg-page.answer" >/dev/null \
+    || die "the page call 'configs': want one file, a QR code and no vpn:// key"
+  (umask 077; jq -r '.configs[0].conf' "$WORK/wg-page.answer" >"$WORK/wg-page.conf")
+  for k in PrivateKey PresharedKey PublicKey Address Endpoint AllowedIPs; do
+    [ -n "$(conf_get "$conf" "$k")" ] && [ "$(conf_get "$WORK/wg-page.conf" "$k")" = "$(conf_get "$conf" "$k")" ] || die "the file from the page has another $k than the owner's"
+  done
+  rm -f "$WORK/wg-page.answer" "$WORK/wg-page.conf"
+  code=$(page_call "$url" wg-page "devices/$dev/rename" "$(jq -nc --arg l "$label" '{label:$l}')")
+  [ "$code" = 200 ] || die "the page call 'rename' on the person's WireGuard key: HTTP $code, want 200"
+  read_page "$url" wg-page
+  jq -e --arg d "$dev" --arg l "$label" '[.wireguard[] | {id, label}] == [{id: $d, label: $l}]' "$WORK/wg-page.json" >/dev/null || die "the page does not show the key under its new name: $(jq -c '[.wireguard[]? | {id, label}]' "$WORK/wg-page.json")"
+  ! grep -qF -f "$WORK/wg-page.needles" "$WORK/wg-page.html" || die "the page itself carries the WireGuard key or names its profile after the new name"
+  rm -f "$WORK/wg-page.needles"
+}
+
 m3_wireguard() {
-  step "tunnels.3c plain WireGuard: a profile of version wg, a key from the admin, the kernel's own client, nothing of it on the person's page or link, revoke"
-  local port profile inbound group uid url pw dev ins links out f gw got src priv psk
+  step "tunnels.3c plain WireGuard: a profile of version wg, a key from the admin, the kernel's own client, the person's page lists the key and their link does not, revoke"
+  local port profile inbound group uid url pw dev ins links out f gw got src priv psk other
   mk_ns cli8 198.18.58
   mk_ns cli9 198.18.59
   ins=$(api NodeService/GetNode "{\"nodeId\":\"$NODE_ID\"}" | jq '.inbounds | length')
@@ -739,26 +802,11 @@ m3_wireguard() {
   wait_for 40 "the transfer in the panel" wg_counted || die "the panel does not show the WireGuard traffic: $(user_of "$uid" | jq -c '{used: .user.usedBytes, nodeTraffic, devices: [.devices[] | {id, online, lastHandshakeUnix}]}')"
   pass "the kernel's WireGuard client with that file: handshake, 20 MB to the fake internet, seen by it as the node; the panel books it as wg and shows the key online"
 
-  # ---- the person's page and link: the key counts in the limit, and is neither listed nor given out. Before any app fetches the link
-  # (that would add a device of its own).
-  [ -n "$pw" ] || die "CreateUser returned no page password"
-  [ "$(curl -sk -m 10 -c "$WORK/wg.jar" -o /dev/null -w '%{http_code}' -X POST "$url/unlock" -H 'Content-Type: application/json' -d "$(jq -nc --arg p "$pw" '{password:$p}')")" = 200 ] \
-    || die "the page password did not unlock the page"
-  curl -sk -m 15 -b "$WORK/wg.jar" -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' "$url" -o "$WORK/wg-page.html" || die "the user page did not answer"
-  python3 -c 'import re, sys; print(re.search(r"id=\"mg-data\">(.*?)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S).group(1))' "$WORK/wg-page.html" >"$WORK/wg-page.json" \
-    || die "the user page holds no data block"
-  jq -e '.locked == false and .user.devices_used == 1 and (.devices | length) == 0 and ((.amnezia.devices // []) | length) == 0 and ((.amnezia.profiles // []) | length) == 0' "$WORK/wg-page.json" >/dev/null \
-    || die "the page: want the WireGuard key counted and not listed, no WireGuard profile: $(jq -c '{locked, used: .user.devices_used, devices: [.devices[].id], amnezia: (.amnezia | {devices: [.devices[]?.id], profiles: [.profiles[]?.id]})}' "$WORK/wg-page.json")"
-  local act body code
-  for act in configs rotate revoke rename add; do
-    body='{}'
-    [ "$act" != rename ] || body='{"label":"x"}'
-    out=$url/devices/$dev/$act
-    [ "$act" != add ] || { out=$url/devices body="{\"profile_id\":\"$profile\",\"platform\":\"linux\",\"label\":\"mine\"}"; }
-    # the public site gives every 404 the decoy's page (swapErrors), so the code is all there is to read
-    code=$(curl -sk -m 20 -b "$WORK/wg.jar" -o /dev/null -w '%{http_code}' -X POST "$out" -H 'Content-Type: application/json' -d "$body")
-    [ "$code" = 404 ] || die "the page call '$act' on the WireGuard key or profile: HTTP $code, want 404"
-  done
+  # ---- the person's page and link: the key counts in the limit, the page lists it, the link does not. Before any app fetches the
+  # link (that would add a device of its own).
+  new_user walter "$group"
+  other=$U_ID
+  wg_page_checks "$url" "$pw" "$U_URL" "$U_PW" "$profile" "$dev" "$f" wendy-home-router
   wg_line() { curl -sk -m 15 -A 'Happ/3.0' "$url" | base64 -d 2>/dev/null | grep -q '^hysteria2://'; }
   wait_for 40 "wendy's hysteria2 line" wg_line || die "the subscription has no hysteria2 line: the checks of what it leaves out would prove nothing"
   curl -sk -m 15 -A 'Happ/3.0' "$url" -o "$WORK/wg-sub.uris" || die "the subscription did not answer"
@@ -766,12 +814,13 @@ m3_wireguard() {
   curl -sk -m 15 -A 'mihomo/1.19.33' "$url" -o "$WORK/wg-sub.yaml" && grep -q 'hysteria2' "$WORK/wg-sub.yaml" || die "the Mihomo profile did not answer with the hysteria2 server"
   curl -sk -m 15 "$url?format=xray-json" -o "$WORK/wg-sub.xray" && jq -e . "$WORK/wg-sub.xray" >/dev/null || die "the Xray JSON did not answer"
   curl -sk -m 15 "$url?format=sing-box" -o "$WORK/wg-sub.singbox" && jq -e . "$WORK/wg-sub.singbox" >/dev/null || die "the sing-box profile did not answer"
-  printf '%s\n' "$priv" "$psk" "$profile" "$dev" e2e-plain-wg >"$WORK/wg.needles"
-  ! grep -qF -f "$WORK/wg.needles" "$WORK"/wg-sub.* "$WORK/wg-page.html" || die "the page or a subscription format names or carries the WireGuard key"
+  printf '%s\n' "$priv" "$psk" "$profile" "$dev" e2e-plain-wg wendy-home-router >"$WORK/wg.needles"
+  ! grep -qF -f "$WORK/wg.needles" "$WORK"/wg-sub.* || die "a subscription format names or carries the WireGuard key"
+  ! grep -qF e2e-plain-wg "$WORK/wg-page.html" || die "the page names the WireGuard profile"
   ! grep -qE 'vpn://|PrivateKey|private-key|wireguard://|type: *wireguard|"(type|protocol)": *"wireguard"' "$WORK"/wg-sub.* "$WORK/wg-page.json" || die "the page data or a subscription format carries a WireGuard or vpn:// entry"
-  rm -f "$WORK/wg.needles" "$WORK/wg.jar"
+  rm -f "$WORK/wg.needles"
   [ "$(panel_sql 'SELECT count(*) FROM device_credential WHERE profile_id = ? AND revoked_at IS NULL' "$profile")" = 1 ] || die "a fetch or a page call issued another key on the WireGuard profile"
-  pass "the person's page counts the key but does not list it, its calls answer 404; URI list, Mihomo, Xray JSON and sing-box carry neither the key nor the profile, no vpn://"
+  pass "the person's page counts and lists the key, gives its file and a new name; making or replacing one and another person's calls answer 404; URI list, Mihomo, Xray JSON and sing-box carry neither the key nor the profile, no vpn://"
 
   # ---- the same file again, and it works when the first client is gone
   out=$(api DeviceService/GetDeviceConfigs "{\"deviceId\":\"$dev\"}")
@@ -793,9 +842,26 @@ m3_wireguard() {
   wait_for 30 "the revoked WireGuard key to stop" wg_cut || die "after RevokeDevice the WireGuard client still passes traffic"
   [ -z "$(who_from "$cli9_PID" wg-revoked)" ] || die "after RevokeDevice the WireGuard client still reaches the fake internet"
   pass "RevokeDevice: the WireGuard client gets nothing any more"
-
   cns "$cli9_PID" ip link del mg3wg9 || die "could not remove the second WireGuard client"
-  mutate UserService/DeleteUsers "{\"userIds\":[\"$uid\"]}" >/dev/null || die "could not delete wendy"
+
+  # ---- the person removes a key of their own, the last call on the page
+  add_device "$uid" "$profile" wg2 || die "CreateAwgDevice for the second WireGuard key failed"
+  dev=$D_ID
+  start_wg_client "$cli9_PID" mg3wg9 "$WORK/dev-wg2.conf" "$cli9_GW:$port" || die "the third WireGuard client did not take the .conf"
+  wait_for 40 "a ping with the second key" ping_ok "$cli9_PID" "$gw" || die "the second WireGuard key does not connect"
+  # a subshell: a die inside ends one try, not the whole run in silence
+  wg_listed() ( read_page "$url" wg-page && jq -e --arg d "$dev" '[.wireguard[]?.id] == [$d]' "$WORK/wg-page.json" )
+  wait_for 40 "the second key on the page" wg_listed || die "the page does not list the second WireGuard key: $(jq -c '[.wireguard[]? | {id, label}]' "$WORK/wg-page.json")"
+  got=$(page_call "$url" wg-page "devices/$dev/revoke" '{}')
+  [ "$got" = 200 ] || die "the page call 'revoke' on the person's WireGuard key: HTTP $got, want 200"
+  wait_for 30 "the removed WireGuard key to stop" wg_cut || die "after the person removed the key the WireGuard client still passes traffic"
+  read_page "$url" wg-page
+  jq -e '.locked == false and (has("wireguard") | not)' "$WORK/wg-page.json" >/dev/null || die "the page still lists the removed WireGuard key"
+  rm -f "$WORK"/wg-page.* "$WORK"/wg-other.*
+  pass "the person removes a WireGuard key on their page: the client is cut off and the list is empty"
+
+  cns "$cli9_PID" ip link del mg3wg9 || die "could not remove the third WireGuard client"
+  mutate UserService/DeleteUsers "{\"userIds\":[\"$uid\",\"$other\"]}" >/dev/null || die "could not delete wendy and walter"
   api GroupService/DeleteGroup "{\"groupId\":\"$group\"}" >/dev/null || die "could not delete the WireGuard group"
   api ProfileService/DeleteInbound "{\"inboundId\":\"$inbound\"}" >/dev/null || die "DeleteInbound of the WireGuard inbound failed"
   api ProfileService/DeleteProfile "{\"profileId\":\"$profile\"}" >/dev/null || die "DeleteProfile of the WireGuard profile failed"
@@ -1769,6 +1835,90 @@ m3_vless() {
   # ---- the old clients: apps that cannot send a post-quantum share keep working against this node. Last, because it adds ~90 users
   # (the memory budget above is the node's with the users of the steps before)
   m3_vless_oldclients "$px" "$pt"
+}
+
+# cert_name_at <port> <server name>: the names of the certificate a TLS listener shows for a server name ("" = handshake refused)
+cert_name_at() {
+  timeout 10 openssl s_client -connect "127.0.0.1:$1" -servername "$2" </dev/null 2>/dev/null \
+    | openssl x509 -noout -ext subjectAltName 2>/dev/null | sed -n 's/^ *DNS://p' || true
+}
+
+# m3_vless_cdn: a CDN of its own process (scripts/e2e/cdnfront) in front of two inbounds whose certificate is a Let's Encrypt one.
+# A CDN asks the origin for the CDN host, a name the node holds no certificate of and must not order one for. The stand has no
+# ACME server: the certificate of the node's name waits in the agent's ACME cache, as if it had been issued earlier.
+# Runs after m3_vless (its client converter) and takes its inbounds away again.
+m3_vless_cdn() {
+  step "tunnels.6b VLESS over TLS behind a CDN with a Let's Encrypt certificate: XHTTP packet-up and WebSocket through a proxy that asks the node for the CDN host"
+  local origin=acme-origin.edge.test host=cdn.edge.test cache=$NODE_STATE/certs/acme
+  local t l i sp uuid label out src want kinds=(xhttp ws)
+  local -A nport cport prof cport_of conf pid
+  mkdir -p "$cache"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 90 -subj "/CN=$origin" -addext "subjectAltName=DNS:$origin" \
+    -keyout "$WORK/acme-origin.key" -out "$WORK/acme-origin.pem" 2>/dev/null || die "openssl made no certificate for $origin"
+  (umask 077; cat "$WORK/acme-origin.key" "$WORK/acme-origin.pem" >"$cache/$origin") # autocert's entry: the key, then the chain
+
+  want=$(($(api NodeService/GetNode "{\"nodeId\":\"$NODE_ID\"}" | jq '.inbounds | length') + 2))
+  for t in "${kinds[@]}"; do
+    nport[$t]=$(free_port tcp) cport[$t]=$(free_port tcp)
+    prof[$t]=$(make_profile vless "e2e-vless-acme-$t" "$(vless_tls_settings "${nport[$t]}" "$t" \
+      ".tls_mode = \"acme_domain\" | .sni = \"$origin\" | .cdn.port = ${cport[$t]}")")
+    [ -n "${prof[$t]}" ] && [ "${prof[$t]}" != null ] || die "CreateProfile(vless, acme_domain, $t) returned no id"
+    make_inbound "${prof[$t]}"
+  done
+  wait_for 90 "the two Let's Encrypt inbounds ACTIVE" inbounds_active "$want" \
+    || die "the Let's Encrypt inbounds did not become ACTIVE: $(api NodeService/GetNode "{\"nodeId\":\"$NODE_ID\"}" | jq -c '.inbounds[] | select(.state != "INBOUND_STATE_ACTIVE") | {protocol, port, state, lastError}')"
+
+  # ---- what the node shows for a name
+  for t in "${kinds[@]}"; do
+    for i in "$origin" "$host"; do
+      out=$(cert_name_at "${nport[$t]}" "$i")
+      [ "$out" = "$origin" ] || die "$t: for the server name $i the node shows a certificate of '$out', want $origin"
+    done
+    out=$(cert_name_at "${nport[$t]}" third.edge.test)
+    [ -z "$out" ] || die "$t: the node answered the server name third.edge.test with a certificate of '$out', want a refusal"
+  done
+  pass "the node shows the certificate of its own name for that name and for the CDN host, and refuses a third name"
+
+  # ---- the CDN, one listener per inbound
+  for t in "${kinds[@]}"; do
+    spawn "$BIN/cdnfront" -listen "127.0.0.1:${cport[$t]}" -host "$host" -origin "127.0.0.1:${nport[$t]}" -origin-name "$origin" \
+      -origin-ca "$WORK/acme-origin.pem" >"$WORK/cdnfront-$t.log" 2>&1
+    pid[cdn-$t]=$LAST_PID
+    wait_for 10 "the CDN ($t)" listening "${cport[$t]}" && alive "$LAST_PID" || die "cdnfront ($t) did not start: $(cat "$WORK/cdnfront-$t.log")"
+  done
+
+  # ---- a user, two lines that lead to the CDN, a real xray client for each
+  local lines url
+  new_user ruth "$(make_group e2e-vless-acme "$(jq -nc --arg a "${prof[xhttp]}" --arg b "${prof[ws]}" '[$a, $b]')")"
+  url=$U_URL
+  cdn_lines() { curl -sk -m 15 -A 'Happ/3.0' "$url" | base64 -d 2>/dev/null | grep '^vless://' || true; }
+  two_lines() { [ "$(cdn_lines | wc -l)" = 2 ]; }
+  wait_for 40 "two vless:// lines in the subscription" two_lines || die "the subscription has $(cdn_lines | wc -l) vless:// lines, want 2"
+  lines=$(cdn_lines)
+  while IFS= read -r l; do
+    sp=$(free_port tcp)
+    read -r label uuid < <(python3 "$WORK/vless2xray.py" "$l" "$sp" "$WORK/xray-c$sp.json") || die "cannot convert a vless:// line to an xray config"
+    SECRETS+=("$uuid")
+    cport_of[$label]=$sp conf[$label]=$WORK/xray-c$sp.json
+  done <<<"$lines"
+  [ -n "${cport_of[tls-xhttp-packet-up]:-}" ] && [ -n "${cport_of[tls-ws]:-}" ] || die "the lines are not XHTTP packet-up and WebSocket: ${!cport_of[*]}"
+  for l in tls-xhttp-packet-up tls-ws; do
+    start_xray "acme-$l" "${conf[$l]}" "${cport_of[$l]}" || { tail -n 8 "$WORK/client-xray-acme-$l.log" | redact; die "the xray client ($l) did not start"; }
+    pid[$l]=$LAST_PID
+    src=$(curl -s -m 30 --socks5-hostname "127.0.0.1:${cport_of[$l]}" "http://$WHOAMI/vless-cdn-$l" | tr -d '\n' || true)
+    [ "$src" = "$DIRECT_SRC" ] || { cat "$WORK"/cdnfront-*.log | tail -n 5; die "$l behind the CDN: the fake internet saw '$src', expected the node $DIRECT_SRC"; }
+    out=$(VL_T=120 vl_get "${cport_of[$l]}" bytes/5000000 -w '%{size_download} %{time_total}')
+    [ "${out%% *}" = 5000000 ] || { cat "$WORK"/cdnfront-*.log | tail -n 5; die "5 MB through $l behind the CDN: got '$out'"; }
+    pass "$l behind the CDN: the fake internet sees the node, 5 MB in ${out#* } s"
+  done
+  ! grep -q 'X-Forwarded-For' "$WORK/node.log" || die "the node logs the X-Forwarded-For of the CDN: $(grep -c 'X-Forwarded-For' "$WORK/node.log") lines"
+  pass "no line about the CDN's X-Forwarded-For in the node's log"
+
+  for i in "${pid[@]}"; do stop_pid "$i"; done
+  for t in "${kinds[@]}"; do
+    api ProfileService/DeleteInbound "{\"inboundId\":\"$(inbound_of "${prof[$t]}" | jq -r .id)\"}" >/dev/null || die "DeleteInbound of the $t inbound failed"
+  done
+  wait_for 60 "the inbounds ACTIVE after the two are gone" inbounds_active "$((want - 2))" || die "the inbounds are not ACTIVE after the Let's Encrypt ones were deleted"
 }
 
 # ================================================================ old clients against the upgraded node

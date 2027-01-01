@@ -2,8 +2,9 @@ import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 import type { DescField, DescMessage } from "@bufbuild/protobuf";
 import { currentLang, dictionaries, fill, intlLocaleOf, setVeil } from "@/i18n";
 import { kindOf, paramKinds, type Kind } from "./private-fields";
+import { reloadPage } from "./unsaved";
 
-// "Hide personal data": the admin without people and addresses, for a screenshot. Everything the admin shows comes through the one
+// "Hide personal info": the admin without people and addresses, for a screenshot. Everything the admin shows comes through the one
 // transport of lib/api.ts, so this is where names, addresses and free text are replaced, before any screen has them: a screen
 // cannot show a name past it. What to do with which field is lib/private-fields.ts.
 //
@@ -11,6 +12,7 @@ import { kindOf, paramKinds, type Kind } from "./private-fields";
 // it, a request sends it. Nothing is changed on the server and nothing hidden can be saved in place of the real text.
 //
 // The mode belongs to this tab and ends with it. Turning it on or off loads the page again: no screen keeps what it had read before.
+// The pages before the sign-in have read nothing of the panel, and hold what a reload would lose: there it ends in place (endHere).
 
 const KEY = "mg-hide-personal";
 const read = () => {
@@ -21,17 +23,35 @@ const read = () => {
   }
 };
 
-/** Is personal data hidden in this tab? Fixed for the life of the page. */
+/** Is personal data hidden in this tab? Fixed for the life of the page, but for endHere. */
 export let hidden = read();
 
 export function setHidden(on: boolean) {
   try {
-    if (on) sessionStorage.setItem(KEY, "1");
-    else sessionStorage.removeItem(KEY);
+    sessionStorage.getItem(KEY);
   } catch {
     return; // no storage: the page would come back as it was
   }
-  window.location.reload();
+  // written only when the page is left: with "Stay" to the browser's question the next loading of it, of any cause, finds the mode as it is
+  reloadPage(() => (on ? sessionStorage.setItem(KEY, "1") : sessionStorage.removeItem(KEY)));
+}
+
+const watchers = new Set<() => void>();
+export const onHidden = (f: () => void) => {
+  watchers.add(f);
+  return () => void watchers.delete(f);
+};
+
+/** The mode ends with no loading. Only for a page that keeps no answers of the panel, or drops them: see showSignIn. */
+export function endHere() {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // no storage: it ends on this page alone
+  }
+  hidden = false;
+  delete document.documentElement.dataset.hide;
+  watchers.forEach((f) => f());
 }
 
 /** Tests and the dev kit only. */
@@ -54,17 +74,17 @@ const tail = (n: number) => MARK + [...n.toString(4)].map((d) => DIGITS[Number(d
 const TAIL = new RegExp(`${MARK}([${DIGITS}]+)`, "g");
 
 const tokens = new Map<string, string>(); // kind + real value -> what is shown
-const reals: { real: string; shown: string }[] = [];
+const reals: { real: string; shown: string; short?: string }[] = []; // short: a node without the word "Node"
 const counts = new Map<string, number>();
 const countryOf = new Map<string, string>(); // a node's name -> its country
 
-function token(space: string, real: string, label: () => string): string {
+function token(space: string, real: string, label: () => string, short?: (shown: string) => string): string {
   const key = `${space}\n${real}`;
   let out = tokens.get(key);
   if (out === undefined) {
     const shown = label();
     out = shown + tail(reals.length);
-    reals.push({ real, shown });
+    reals.push({ real, shown, short: short?.(shown) });
     tokens.set(key, out);
   }
   return out;
@@ -82,10 +102,13 @@ const person = (v: string) => (v === "" ? v : token("person", v, () => word("hid
 const group = (v: string) => (v === "" ? v : token("group", v, () => word("hide.group", { n: next("group") })));
 function node(v: string) {
   if (v === "") return v;
-  return token("node", v, () => {
-    const cc = countryOf.get(v);
-    return cc ? word("hide.nodeIn", { cc, n: next(`node ${cc}`) }) : word("hide.node", { n: next("node") });
-  });
+  const cc = countryOf.get(v);
+  return token(
+    "node",
+    v,
+    () => (cc ? word("hide.nodeIn", { cc, n: next(`node ${cc}`) }) : word("hide.node", { n: next("node") })),
+    (shown) => (cc ? shown.slice(shown.indexOf(cc)) : /\d+/.exec(shown)![0]),
+  );
 }
 function place(v: string, cc: string) {
   if (v === "" || !cc) return text(v);
@@ -289,6 +312,27 @@ export function reveal(v: string): string {
   return out + v.slice(from);
 }
 
+const nodeBefore = /(?:\bnodes?|(?<!\p{L})нод\p{L}*|节点|نود\p{L}*)[\s\u2066-\u2069]*$/iu; // Persian sets a name apart with invisible marks
+const nodeAfter = /^\s*düğüm/iu;
+/**
+ * A finished sentence with its hidden nodes named shortly: "Node DE 1" as "DE 1", so that "Node {node}" does not say the word twice. A node
+ * of no known country is a bare number then: it loses the word only next to the sentence's own. For reading alone: the real name is not
+ * behind a short one.
+ */
+export function shortNodes(v: string): string {
+  let out = "";
+  let from = 0;
+  for (const m of v.matchAll(TAIL)) {
+    const r = reals[parseInt([...m[1]!].map((d) => DIGITS.indexOf(d)).join(""), 4)];
+    const before = v.slice(from, m.index);
+    const end = m.index + m[0].length;
+    const lead = r?.short && before.endsWith(r.shown) ? before.slice(0, -r.shown.length) : undefined;
+    out += lead !== undefined && (/\D/.test(r!.short!) || nodeBefore.test(lead) || nodeAfter.test(v.slice(end))) ? lead + r!.short! : before + m[0];
+    from = end;
+  }
+  return out + v.slice(from);
+}
+
 /** A request with the real values in it. A hidden value this page cannot name is never sent. */
 export function revealDeep<V>(v: V): V {
   if (typeof v === "string") {
@@ -342,7 +386,8 @@ function warmed() {
 
 /** The one place names pass on their way to the screens: the first interceptor of the transport (the outermost). */
 export const privateInterceptor: Interceptor = (call) => async (req) => {
-  if (!hidden) return call(req);
+  // the mode has ended in place: what the page was given before that still goes out as the real text
+  if (!hidden) return call(reals.length && !req.stream ? { ...req, message: revealDeep(req.message) } : req);
   if (req.service.typeName !== "mistgate.admin.v1.AuthService") await warmed();
   try {
     if (req.stream) {
@@ -372,10 +417,10 @@ export const privateInterceptor: Interceptor = (call) => async (req) => {
       };
     }
     const res = await call({ ...req, message: revealDeep(req.message) });
-    if (!res.stream) hideMessage(req.method.output, res.message as unknown as Obj);
+    if (!res.stream && hidden) hideMessage(req.method.output, res.message as unknown as Obj);
     return res;
   } catch (e) {
-    throw hideError(e);
+    throw hidden ? hideError(e) : e;
   }
 };
 

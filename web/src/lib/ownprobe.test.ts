@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 import { AlertKind, AlertSeverity, CountryVerdict } from "@/gen/mistgate/admin/v1/health_pb";
 import { dictionaries, fill, langs, pickForm, type T } from "@/i18n";
@@ -7,6 +8,7 @@ import { alertWhy, countryLook, probeReason, probeWhy, type Alert, type CountryC
 import {
   hostOf,
   isOutdated,
+  ownProbeErrorText,
   probeLook,
   probesState,
   sortProbes,
@@ -116,10 +118,18 @@ describe("a probe is Outdated", () => {
   });
 });
 
+describe("a refusal of the panel", () => {
+  it("to take a probe out of the list that is not revoked says what to do first, in every language", () => {
+    const refused = new ConnectError("probe is not revoked", Code.FailedPrecondition);
+    for (const lang of langs) expect(ownProbeErrorText(refused, tOf(lang)), lang).toBe((dictionaries[lang] as Record<string, string>)["pr.err.notRevoked"]);
+    expect(ownProbeErrorText(refused, t)).toBe("The probe is not revoked yet: revoke it first.");
+  });
+});
+
 describe("the commands for the device", () => {
   it("to remove a probe are the system's own paths; the install and update commands are the panel's, never made here", () => {
     expect(uninstallCommand("keenetic")).toBe("sh /opt/sbin/mistgate-probe uninstall");
-    expect(uninstallCommand("server")).toBe("sh /usr/local/sbin/mistgate-probe uninstall");
+    expect(uninstallCommand("server")).toBe("sudo sh /usr/local/sbin/mistgate-probe uninstall");
   });
 
   it("go to a router for a home or mobile probe and to a server for a data centre one", () => {

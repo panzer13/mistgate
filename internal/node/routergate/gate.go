@@ -5,6 +5,7 @@
 package routergate
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -31,7 +32,8 @@ const (
 )
 
 const (
-	maxBrowsers = 16 // of one router at once; the router announces a limit of its own, which may be lower
+	maxBrowsers = 16              // of one router at once; the router announces a limit of its own, which may be lower
+	maxEnding   = 4 * maxBrowsers // that one router is done with and that still read its last bytes
 	// Every browser connection but one may stop reading: what waits for them must leave room for the last on the router's connection.
 	streamWindow = 32 << 10
 	linkWindow   = maxBrowsers * streamWindow
@@ -66,7 +68,7 @@ type Login struct {
 
 // Stats are the gate's counters.
 type Stats struct {
-	Routers, Browsers uint32 // now
+	Routers, Browsers uint32 // now; a browser counts until its connection is closed
 	Refused           uint64 // upgrade requests turned away
 }
 
@@ -284,6 +286,7 @@ type link struct {
 	r      io.Reader // conn behind what the HTTP server had read already
 	cc     *http2.ClientConn
 	open   atomic.Int32    // browser connections, also those the router has not answered yet
+	ending atomic.Int32    // browser connections the router is done with
 	ctx    context.Context // done when the connection is closed
 	cancel context.CancelFunc
 	mu     sync.Mutex
@@ -384,17 +387,20 @@ func (g *Gate) carry(conn net.Conn, name string) bool {
 	}
 	ctx, cancel := context.WithCancel(k.ctx)
 	defer cancel()
-	up, body := io.Pipe()
+	pr, body := io.Pipe()
+	up := &upload{PipeReader: pr, over: make(chan struct{})}
 	req, err := http.NewRequestWithContext(ctx, http.MethodConnect, "https://"+name+":443", up)
 	from := g.source(conn.RemoteAddr())
 	if err != nil || !k.enter(from) {
 		return false
 	}
-	defer k.leave(from)
+	leave := sync.OnceFunc(func() { k.leave(from) })
+	defer leave()
 	if ok, _ := g.rate.Allow(from); !ok {
 		return false
 	}
-	defer k.open.Add(-1)
+	free := sync.OnceFunc(func() { k.open.Add(-1) })
+	defer free()
 	if k.open.Add(1) > maxBrowsers || !k.cc.ReserveNewRequest() {
 		return false
 	}
@@ -423,10 +429,45 @@ func (g *Gate) carry(conn net.Conn, name string) bool {
 	// The transport ends the streams of a router that is gone, but a browser that does not read holds the copy to it. One
 	// that reads still gets the end of an answer the router had finished.
 	defer context.AfterFunc(k.ctx, func() { _ = conn.SetWriteDeadline(time.Now().Add(g.timing.lastBytes)) })()
-	var bytes atomic.Int64
+
+	// The router is done with this browser: its place is free, whether the browser reads its last bytes or not.
+	finished := false
+	finish := sync.OnceValue(func() bool {
+		finished = true
+		leave()
+		free()
+		return k.ending.Add(1) <= maxEnding
+	})
+	down := &download{body: resp.Body}
+	// The copy to a browser that does not read never comes to the end of the router's stream, so the end is watched for too.
+	returned, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		select {
+		case <-up.over:
+			down.drain() // before another browser has the place: what waits for this one takes of the window they share
+			rest := g.timing.write
+			if !finish() {
+				rest = g.timing.lastBytes
+			}
+			if k.ctx.Err() == nil { // a router that is gone has set less
+				_ = conn.SetWriteDeadline(time.Now().Add(rest))
+			}
+		case <-returned:
+		}
+	}()
+	defer func() {
+		close(returned)
+		<-watched
+		if finished {
+			k.ending.Add(-1)
+		}
+	}()
+
+	var total atomic.Int64
 	count := func(n int) error {
 		idle.Reset(g.timing.idle)
-		if bytes.Add(int64(n)) > g.maxBytes {
+		if total.Add(int64(n)) > g.maxBytes {
 			return errTooMuch
 		}
 		return nil
@@ -440,7 +481,7 @@ func (g *Gate) carry(conn net.Conn, name string) bool {
 		}
 		_ = body.Close() // the router may still send
 	}()
-	if err := pipe(conn, resp.Body, count); err != nil {
+	if err := pipe(conn, down, count); err != nil {
 		abort(err)
 		<-sent
 		return true
@@ -448,6 +489,12 @@ func (g *Gate) carry(conn net.Conn, name string) bool {
 	// The router ended the stream, which ends both ways. Closing with the browser's bytes unread would reset the connection
 	// and could take the router's last bytes with it.
 	_ = resp.Body.Close()
+	if !finish() { // a crowd that does not close gets no such time
+		_ = body.CloseWithError(errRefused)
+		_ = conn.Close()
+		<-sent
+		return true
+	}
 	if c, ok := conn.(interface{ CloseWrite() error }); ok {
 		_ = c.CloseWrite()
 	}
@@ -464,6 +511,47 @@ var (
 	errIdle    = errors.New("routergate: idle")
 	errTooMuch = errors.New("routergate: the connection carried too much")
 )
+
+// upload is what the browser sends, as the body of the stream's request. The transport closes it when the stream is over both ways, or
+// the router gave it up.
+type upload struct {
+	*io.PipeReader
+	once sync.Once
+	over chan struct{}
+}
+
+func (u *upload) Close() error {
+	u.once.Do(func() { close(u.over) })
+	return u.PipeReader.Close()
+}
+
+// download is what the router sends to a browser.
+type download struct {
+	mu   sync.Mutex
+	body io.Reader
+}
+
+func (d *download) Read(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.body.Read(p)
+}
+
+// drain takes the rest of a stream that is over, at most a streamWindow, off the router's connection.
+func (d *download) drain() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rest, err := io.ReadAll(d.body)
+	if err == nil {
+		err = io.EOF
+	}
+	d.body = io.MultiReader(bytes.NewReader(rest), failed{err})
+}
+
+// failed is a reader at its end, with the reason.
+type failed struct{ error }
+
+func (f failed) Read([]byte) (int, error) { return 0, f.error }
 
 // pipe copies until src ends; count sees every chunk and can stop it.
 func pipe(dst io.Writer, src io.Reader, count func(int) error) error {

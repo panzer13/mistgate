@@ -280,6 +280,9 @@ type SubOptions struct {
 	EnrolledDevice *store.AccessDevice
 	// Capabilities are the parsed X-Mistgate-Caps values used only by the Mistgate settings renderer.
 	Capabilities []string
+	// MaskSecrets renders the servers without a secret, whether the person has a credential for them or not: for a caller that only
+	// wants to know which servers there are. With NoTouch.
+	MaskSecrets bool
 
 	// ttLinks: the view shows TrustTunnel links to be taken (the person's page, the admin's card), and no app fetches them later:
 	// so the mark of their nodes is stored here, as for an app's fetch. It is written once in the life of a node.
@@ -463,7 +466,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 	v := SubView{
 		UserID: u.ID, GroupID: u.GroupID, UserName: u.Name, SubscriptionName: u.SubscriptionName, Status: status,
 		Total: u.QuotaBytes, Expires: u.ExpiresAt, QuotaReset: u.QuotaReset, NextReset: NextReset(u.QuotaReset, u.PeriodStart),
-		DeviceLimit: u.DeviceLimit, AppAmnezia: u.AppAmnezia, AppTelegram: u.AppTelegram, AppTrustTunnel: u.AppTrustTunnel,
+		DeviceLimit: u.DeviceLimit, AppAmnezia: u.AppAmnezia, AppTelegram: u.AppTelegram, AppTrustTunnel: u.AppTrustTunnel, AppMistgateOff: u.AppMistgateOff,
 		Page: PageState{Gen: u.PagePassGen, Open: u.PageOpen},
 	}
 	var hash []byte // the request's device: its HWID, hashed with the user; nil = the shared device
@@ -760,6 +763,9 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		if telegram {
 			secret = telegramSecret // the person's key, not a link device's: without it there is no link
 		}
+		if opt.MaskSecrets {
+			secret = protocols.MaskedSecret
+		}
 		if secret == "" {
 			continue
 		}
@@ -783,7 +789,7 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 		in := protocols.RenderInput{
 			Format: format, Capabilities: opt.Capabilities, Settings: merged, Inbound: inboundView(nodeView(f.Node), spec, f.Inbound.CertPinSHA256),
 			UserID: u.ID, UserName: u.Name, DeviceID: rd.dev.ID, Secret: secret,
-			InboundPublic: json.RawMessage(f.Inbound.PluginPublicJSON),
+			InboundPublic: json.RawMessage(f.Inbound.PluginPublicJSON), MaskSecrets: opt.MaskSecrets,
 		}
 		in.Inbound.Port = cmp.Or(f.Inbound.PublicPort, in.Inbound.Port)
 		in.NoIPv6Egress = !srv.IPv6Egress
@@ -794,6 +800,9 @@ func (s *Service) subView(ctx context.Context, u store.AccessUser, touch bool, o
 				dnsServers, _ = dnsOf().awg(ctx, f.Node)
 			}
 			in.Peer, in.DNS, in.NodeAddr = json.RawMessage(secret), dnsServers, f.Node.Address
+			if opt.MaskSecrets {
+				in.Peer = json.RawMessage("{}") // a peer is a document, not one word: the preview's, with no key in it
+			}
 		}
 		if opt.Name != nil {
 			in.DisplayName = opt.Name(srv)

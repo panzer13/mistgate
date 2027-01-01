@@ -157,7 +157,9 @@ func (s *Service) RemovePasskey(ctx context.Context, req *connect.Request[adminv
 	if err := s.RequireStepUp(ctx); err != nil {
 		return nil, err
 	}
-	switch err := s.st.DeletePasskey(ctx, admin.ID, req.Msg.Id); {
+	// A removed passkey is what the owner does after losing a device: sessions it opened must not outlive it.
+	ended, err := s.st.DeletePasskey(ctx, admin.ID, req.Msg.Id, s.currentHash(req), s.now())
+	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such passkey"))
 	case errors.Is(err, store.ErrLastMethod):
@@ -166,14 +168,9 @@ func (s *Service) RemovePasskey(ctx context.Context, req *connect.Request[adminv
 		s.log.Error("delete passkey", "err", err)
 		return nil, errInternal(err)
 	}
-	// A removed passkey is what the owner does after losing a device: sessions it opened must not outlive it.
-	ended, err := s.st.DeleteOtherSessions(ctx, admin.ID, s.currentHash(req))
-	if err != nil {
-		s.log.Error("end other sessions", "code", "passkey_remove_end_sessions_failed", "err", err)
-		return nil, errInternal(err)
-	}
 	ip := s.clientIP(req)
-	s.audit(ctx, admin.ID, "passkey_remove", "ok", ip, map[string]any{"passkey": req.Msg.Id, "sessions_ended": ended})
+	s.audit(ctx, admin.ID, "passkey_remove", "ok", ip, map[string]any{"passkey": req.Msg.Id, "sessions_ended": ended.Count})
+	s.routerLoginsClosed(ctx, admin.ID, ip, ended.RouterLogins)
 	s.emit(Event{Kind: EventPasskeyRemoved, AdminID: admin.ID, Method: "passkey", IP: ip.String()})
 	return connect.NewResponse(&adminv1.RemovePasskeyResponse{}), nil
 }
@@ -220,25 +217,29 @@ func (s *Service) EndSession(ctx context.Context, req *connect.Request[adminv1.E
 	if err != nil || len(h) != len(hashToken("")) {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such session"))
 	}
-	if !bytes.Equal(h, s.currentHash(req)) { // ending the current session is a logout; ending another one needs a step-up
-		if err := s.RequireStepUp(ctx); err != nil {
-			return nil, err
+	if bytes.Equal(h, s.currentHash(req)) { // a logout; ending another session needs a step-up
+		if err := s.signOut(ctx, admin.ID, h, "session_end", s.clientIP(req)); err != nil {
+			s.log.Error("sign out", "code", "logout_failed", "err", err)
+			return nil, errInternal(err)
 		}
+		resp := connect.NewResponse(&adminv1.EndSessionResponse{})
+		resp.Header().Add("Set-Cookie", s.clearedCookie().String())
+		return resp, nil
 	}
-	ended, err := s.st.DeleteAdminSession(ctx, admin.ID, h)
+	if err := s.RequireStepUp(ctx); err != nil {
+		return nil, err
+	}
+	ended, err := s.st.DeleteAdminSession(ctx, admin.ID, h, s.now())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such session"))
+	}
 	if err != nil {
 		s.log.Error("delete session", "err", err)
 		return nil, errInternal(err)
 	}
-	if !ended {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("no such session"))
-	}
 	s.audit(ctx, admin.ID, "session_end", "ok", s.clientIP(req), nil)
-	resp := connect.NewResponse(&adminv1.EndSessionResponse{})
-	if bytes.Equal(h, s.currentHash(req)) {
-		resp.Header().Add("Set-Cookie", s.clearedCookie().String())
-	}
-	return resp, nil
+	s.routerLoginsClosed(ctx, admin.ID, s.clientIP(req), ended.RouterLogins)
+	return connect.NewResponse(&adminv1.EndSessionResponse{}), nil
 }
 
 // EndOtherSessions ends every session of the signed-in admin except this one.
@@ -250,13 +251,14 @@ func (s *Service) EndOtherSessions(ctx context.Context, req *connect.Request[adm
 	if err := s.RequireStepUp(ctx); err != nil {
 		return nil, err
 	}
-	n, err := s.st.DeleteOtherSessions(ctx, admin.ID, s.currentHash(req))
+	ended, err := s.st.DeleteOtherSessions(ctx, admin.ID, s.currentHash(req), s.now())
 	if err != nil {
 		s.log.Error("delete other sessions", "err", err)
 		return nil, errInternal(err)
 	}
-	s.audit(ctx, admin.ID, "sessions_end_others", "ok", s.clientIP(req), map[string]any{"count": n})
-	return connect.NewResponse(&adminv1.EndOtherSessionsResponse{Ended: uint32(n)}), nil
+	s.audit(ctx, admin.ID, "sessions_end_others", "ok", s.clientIP(req), map[string]any{"count": ended.Count})
+	s.routerLoginsClosed(ctx, admin.ID, s.clientIP(req), ended.RouterLogins)
+	return connect.NewResponse(&adminv1.EndOtherSessionsResponse{Ended: uint32(ended.Count)}), nil
 }
 
 // The actions of AUDIT_KIND_SIGN_IN and AUDIT_KIND_CHANGES (auth.proto AuditKind). An action that is in neither (an API

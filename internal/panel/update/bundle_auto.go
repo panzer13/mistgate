@@ -40,15 +40,21 @@ func (s *Service) bundleSyncBlock(ctx context.Context) string {
 	if _, err := s.st.ActiveRollout(ctx); err == nil {
 		return syncBlockRollout
 	} else if !errors.Is(err, store.ErrNotFound) {
-		s.log.Warn("update: check active rollout before GitHub bundle sync", "err", err)
-		return syncBlockUnreadable
+		return s.bundleSyncUnreadable(err)
 	}
 	if active, err := s.osRolloutRunning(ctx); err != nil {
-		return syncBlockUnreadable
+		return s.bundleSyncUnreadable(err)
 	} else if active {
 		return syncBlockOsRollout // an OS update of a node is going: the bundle waits
 	}
 	return ""
+}
+
+func (s *Service) bundleSyncUnreadable(err error) string {
+	if s.bundleWaits != syncBlockUnreadable { // once, not at every look
+		s.log.Warn("update: check active rollouts before GitHub bundle sync", "code", "node_bundle_rollouts_unreadable", "err", err)
+	}
+	return syncBlockUnreadable
 }
 
 // reserveNodeBundleSyncLocked reserves the bundle directory against rollout and panel-update starts while a trusted
@@ -56,35 +62,48 @@ func (s *Service) bundleSyncBlock(ctx context.Context) string {
 // finish. It returns what stops the sync, "" when the directory is reserved.
 func (s *Service) reserveNodeBundleSyncLocked(ctx context.Context) string {
 	why := s.bundleSyncBlock(ctx)
-	if why == "" {
-		s.bundleSyncing = true
+	switch why {
+	case "":
+		s.bundleSyncing, s.bundleWaits, s.bundleRetryAt = true, "", time.Time{}
+	case syncBlockOff, syncBlockSyncing: // nothing to wait for, or it is being fetched right now
+	default:
+		if s.bundleWaits != why { // once, not at every look
+			s.log.Info("update: the node bundle is not checked yet", "code", "node_bundle_waits", "reason", why)
+		}
+		s.bundleWaits = why
 	}
 	return why
-}
-
-func (s *Service) reserveNodeBundleSync(ctx context.Context) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.reserveNodeBundleSyncLocked(ctx) == ""
 }
 
 // startNodeBundleSync reserves synchronously so rollout starts see the refusal before the worker leaves the loop,
 // then runs network and disk work outside the update loop.
 func (s *Service) startNodeBundleSync(ctx context.Context) {
-	if !s.reserveNodeBundleSync(ctx) {
-		return
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.startNodeBundleSyncWith(ctx)
+}
+
+// bundleRetryFirst is the pause after the first failed sync. Each next one doubles, and from the length of the poll on only the poll
+// tries: a source that is away for hours is not asked more often than one that answers.
+const bundleRetryFirst = time.Minute
+
+// startWaitingNodeBundleSync starts a sync that could not start before, once nothing is in its way, or one that failed, once its pause
+// is over. The worker looks at every tick:
+// the panel's own update ends in another process (its helper watches the new panel for a while and only then lets go), so nobody here
+// would say so, and the bundle would wait for the next poll.
+func (s *Service) startWaitingNodeBundleSync(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bundleWaits != "" || !s.bundleRetryAt.IsZero() && !s.now().Before(s.bundleRetryAt) {
+		s.startNodeBundleSyncWith(ctx)
 	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.runNodeBundleSync(ctx)
-	}()
 }
 
 // startNodeBundleSyncLocked is startNodeBundleSync for a caller that holds s.mu: a rollout has just ended, and the bundle that
 // waited for it is fetched now, not at the next poll.
-func (s *Service) startNodeBundleSyncLocked() {
-	ctx := s.runCtx
+func (s *Service) startNodeBundleSyncLocked() { s.startNodeBundleSyncWith(s.runCtx) }
+
+func (s *Service) startNodeBundleSyncWith(ctx context.Context) {
 	if s.reserveNodeBundleSyncLocked(ctx) != "" {
 		return
 	}
@@ -161,6 +180,14 @@ func (s *Service) runNodeBundleSync(ctx context.Context) (changed, ok bool) {
 	defer func() {
 		s.mu.Lock()
 		s.bundleSyncing = false
+		if ok {
+			s.bundleFails = 0
+		} else {
+			if pause := bundleRetryFirst << min(s.bundleFails, 10); pause < s.cfg.BundlePoll {
+				s.bundleRetryAt = s.now().Add(pause)
+			}
+			s.bundleFails++
+		}
 		s.mu.Unlock()
 		s.kick()
 	}()

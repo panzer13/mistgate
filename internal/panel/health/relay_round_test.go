@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -335,7 +336,8 @@ func TestDoctorReportCopiesTheCountersOfAReverseListenerWithoutPackets(t *testin
 	}
 }
 
-func TestPassingRelayRoundRenewsChangedExitOnce(t *testing.T) {
+func newPassingRelayMonitorEnv(t *testing.T) (*env, string) {
+	t.Helper()
 	p := newProbeServer(t)
 	p.srv.Config.Handler.(*http.ServeMux).HandleFunc("/download", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, relayDownloadBytes)) })
 	e, _, id := newRelayMonitorEnv(t, func(c *Config) {
@@ -343,6 +345,186 @@ func TestPassingRelayRoundRenewsChangedExitOnce(t *testing.T) {
 		c.ProbeDownloadURL = strings.Replace(p.url204, "/generate_204", "/download", 1)
 		c.Dialers = map[string]Dialer{"hysteria2": func(context.Context, Target, DialOptions) (Tunnel, error) { return p.tunnel(), nil }}
 	})
+	return e, id
+}
+
+func TestPassingRelayRoundRetriesFailedProof(t *testing.T) {
+	for _, stage := range []string{store.RelayStageLeg, store.RelayStagePath} {
+		t.Run(stage, func(t *testing.T) {
+			e, id := newPassingRelayMonitorEnv(t)
+			target := relayTargetID(id)
+			e.s.sched[target] = &schedule{}
+			calls := 0
+			e.fl.relayCheck = func(ctx context.Context, id string, stages ...string) (store.RelayCheck, error) {
+				calls++
+				if len(stages) != 0 {
+					t.Fatalf("expected both leg and path, got %v", stages)
+				}
+				ok := store.RelayStage{Status: "ok"}
+				c := store.RelayCheck{At: e.clock.Now().Unix(), Network: "udp", Port: 8443, To: "de1.example.com:443", Leg: ok, Path: ok}
+				if calls == 1 {
+					timeout := store.RelayStage{Status: "fail", Code: "timeout"}
+					if stage == store.RelayStageLeg {
+						c.Leg, c.Path = timeout, store.RelayStage{Status: "skipped", Code: "leg_failed"}
+					} else {
+						c.Path = timeout
+					}
+				}
+				c.Settle()
+				return c, e.st.SetRelayCheck(ctx, id, c)
+			}
+			run := func(wantCalls int, usable bool) {
+				t.Helper()
+				e.s.runRound(e.ctx, target)
+				link, err := e.st.RelayLink(e.ctx, id)
+				c, _ := link.Check()
+				if err != nil || c.Monitor == nil || !c.Monitor.OK || link.Usable() != usable || calls != wantCalls {
+					t.Fatalf("calls=%d usable=%v monitor=%+v err=%v", calls, link.Usable(), c.Monitor, err)
+				}
+			}
+			run(1, false)
+			if delay := e.s.sched[target].next.Sub(e.clock.Now()); delay != e.s.cfg.FailedEvery {
+				t.Fatalf("next round in %v, want %v", delay, e.s.cfg.FailedEvery)
+			}
+			e.clock.Advance(e.s.cfg.FailedEvery)
+			run(2, true)
+			// A new failure can arrive before another healthy round clears the monitor.
+			c, _ := must(e.st.RelayLink(e.ctx, id)).Check()
+			c.Path = store.RelayStage{Status: "fail", Code: "timeout"}
+			c.Settle()
+			if err := e.st.SetRelayCheck(e.ctx, id, c); err != nil {
+				t.Fatal(err)
+			}
+			e.clock.Advance(e.s.cfg.FailedEvery)
+			run(3, true)
+			e.clock.Advance(relayAutoCheckInterval)
+			run(3, true)
+		})
+	}
+}
+
+func TestPassingRelayRoundBacksOffAfterOneRetry(t *testing.T) {
+	e, id := newPassingRelayMonitorEnv(t)
+	e.fl.relayCheck = func(context.Context, string, ...string) (store.RelayCheck, error) {
+		return store.RelayCheck{}, context.DeadlineExceeded
+	}
+	run := func(after time.Duration, want int, retry bool) {
+		t.Helper()
+		e.clock.Advance(after)
+		res, ran := e.s.roundRelay(e.ctx, relayTargetID(id))
+		if !ran || res.Status != cOK || len(e.fl.relayCalls) != want || res.retryRelay != retry {
+			t.Fatalf("ran=%v status=%v checks=%d retry=%v, want %d %v", ran, res.Status, len(e.fl.relayCalls), res.retryRelay, want, retry)
+		}
+	}
+	run(0, 1, true)
+	run(e.s.cfg.FailedEvery-time.Second, 1, true)
+	run(time.Second, 2, false)
+	e.s = New(e.st, e.v, e.s.reg, e.fl, e.s.cfg) // restarting the checker must not rearm the retry
+	run(relayAutoCheckInterval-e.s.cfg.FailedEvery-time.Second, 2, false)
+	run(time.Second, 3, false)
+	run(e.s.cfg.FailedEvery, 3, false)
+}
+
+// The retry waits for the first passing client, so it may come late. The relay that fails again is diagnosed when it was due.
+func TestLateRelayRetryKeepsTheScheduledDiagnosis(t *testing.T) {
+	e, id := newPassingRelayMonitorEnv(t)
+	up := e.s.cfg.Dialers["hysteria2"]
+	down := Dialer(func(context.Context, Target, DialOptions) (Tunnel, error) {
+		return nil, errors.New("probe dial failed")
+	})
+	e.fl.relayCheck = func(context.Context, string, ...string) (store.RelayCheck, error) {
+		return store.RelayCheck{}, context.DeadlineExceeded
+	}
+	run := func(client Dialer, after time.Duration, want int) {
+		t.Helper()
+		e.clock.Advance(after)
+		e.s.cfg.Dialers["hysteria2"] = client
+		if _, ran := e.s.roundRelay(e.ctx, relayTargetID(id)); !ran || len(e.fl.relayCalls) != want {
+			t.Fatalf("ran=%v checks=%d, want %d", ran, len(e.fl.relayCalls), want)
+		}
+	}
+	run(down, 0, 1)
+	run(up, 20*time.Minute, 2)
+	run(down, time.Minute, 2)
+	run(down, relayAutoCheckInterval-21*time.Minute, 3)
+}
+
+// A proof that came while the client probe failed gives the early retry back, whoever made the diagnosis.
+func TestProofDuringAnOutageGivesTheRetryBack(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		t.Run(fmt.Sprintf("by hand %v", byHand), func(t *testing.T) {
+			e, id := newPassingRelayMonitorEnv(t)
+			up := e.s.cfg.Dialers["hysteria2"]
+			down := Dialer(func(context.Context, Target, DialOptions) (Tunnel, error) {
+				return nil, errors.New("probe dial failed")
+			})
+			calls := 0
+			diagnose := func(ctx context.Context, status string) (store.RelayCheck, error) {
+				stage := store.RelayStage{Status: status}
+				c := store.RelayCheck{At: e.clock.Now().Unix(), Network: "udp", Port: 8443, To: "de1.example.com:443", Leg: stage, Path: stage}
+				c.Settle()
+				return c, e.st.SetRelayCheck(ctx, id, c)
+			}
+			run := func(client Dialer, status string, after time.Duration, want int) {
+				t.Helper()
+				e.clock.Advance(after)
+				e.s.cfg.Dialers["hysteria2"] = client
+				e.fl.relayCheck = func(ctx context.Context, _ string, _ ...string) (store.RelayCheck, error) {
+					calls++
+					return diagnose(ctx, status)
+				}
+				if _, ran := e.s.roundRelay(e.ctx, relayTargetID(id)); !ran || calls != want {
+					t.Fatalf("ran=%v checks=%d, want %d", ran, calls, want)
+				}
+			}
+			run(down, "fail", 0, 1)
+			run(up, "fail", e.s.cfg.FailedEvery, 2) // the early retry
+			run(up, "fail", e.s.cfg.FailedEvery, 2)
+			proven := 3
+			if byHand {
+				must(diagnose(e.ctx, "ok"))
+				proven = 2
+				run(down, "fail", e.s.cfg.FailedEvery, proven)
+				must(diagnose(e.ctx, "fail"))
+			} else {
+				run(down, "ok", relayAutoCheckInterval, proven)
+				run(down, "fail", relayAutoCheckInterval, proven+1)
+				proven++
+			}
+			run(up, "fail", e.s.cfg.FailedEvery, proven+1)
+			run(up, "fail", e.s.cfg.FailedEvery, proven+1)
+		})
+	}
+}
+
+// A reservation that was not stored lets no check run and spends nothing: the check stays owed.
+func TestFailedRelayReservationSpendsNothing(t *testing.T) {
+	e, id := newPassingRelayMonitorEnv(t)
+	e.fl.relayCheck = func(context.Context, string, ...string) (store.RelayCheck, error) {
+		return store.RelayCheck{}, context.DeadlineExceeded
+	}
+	// only the first write of a round fails, the one at its end is stored
+	e.exec(`CREATE TABLE refused (n INTEGER)`)
+	e.exec(`INSERT INTO refused VALUES (0)`)
+	e.exec(`CREATE TRIGGER refuse_once BEFORE UPDATE OF check_json ON relay WHEN (SELECT n FROM refused) = 0
+		BEGIN UPDATE refused SET n = 1; SELECT RAISE(FAIL, 'refused'); END`)
+	run := func(want int, retry bool) {
+		t.Helper()
+		res, ran := e.s.roundRelay(e.ctx, relayTargetID(id))
+		if !ran || len(e.fl.relayCalls) != want || res.retryRelay != retry {
+			t.Fatalf("ran=%v checks=%d retry=%v, want %d %v", ran, len(e.fl.relayCalls), res.retryRelay, want, retry)
+		}
+		e.clock.Advance(e.s.cfg.FailedEvery)
+	}
+	run(0, true) // the first diagnosis
+	run(1, true)
+	e.exec(`UPDATE refused SET n = 0`)
+	run(1, true) // its retry
+	run(2, false)
+}
+
+func TestPassingRelayRoundRenewsChangedExitOnce(t *testing.T) {
+	e, id := newPassingRelayMonitorEnv(t)
 	check := store.RelayCheck{At: e.clock.Now().Unix(), Network: "udp", Port: 8443, To: "de1.example.com:443", Leg: store.RelayStage{Status: "ok"}, Path: store.RelayStage{Status: "ok"}}
 	check.Settle()
 	if err := e.st.SetRelayCheck(e.ctx, id, check); err != nil {
@@ -392,9 +574,9 @@ func TestPassingReverseRoundChecksThePathWithoutRequiringADirectLeg(t *testing.T
 		c := store.RelayCheck{Network: "tcp", Port: l.Port, To: "de1.example.com:443", Leg: store.RelayStage{Status: "fail"}, Path: store.RelayStage{Status: "ok"}}
 		return c, e.st.SetRelayCheck(ctx, id, c)
 	}
-	m := store.RelayMonitorCheck{OK: true, AtUnix: e.clock.Now().Unix()}
-	if !e.s.diagnoseRelay(e.ctx, l, "target", &m, nil) {
-		t.Fatal("no recheck")
+	m := store.RelayMonitorCheck{OK: true, AtUnix: e.clock.Now().Unix(), TargetKey: "target"}
+	if checked, retry := e.s.diagnoseRelay(e.ctx, l, &m); !checked || retry {
+		t.Fatalf("bridge diagnosis checked=%v retry=%v", checked, retry)
 	}
 	l, err = e.st.RelayLink(e.ctx, id)
 	if err != nil || !l.Usable() || m.Stage != "" {

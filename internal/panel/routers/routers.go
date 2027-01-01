@@ -3,8 +3,10 @@
 package routers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"math"
@@ -33,6 +35,8 @@ var (
 )
 
 const distrusted = 600 // seconds between two polls of a router that does not trust the panel's key and gets no commands
+
+const staleAgain = 5 // seconds until the poll that brings the right number
 
 // The pace of a sign-in that does not move: a person is asked at home, or it is in use.
 const (
@@ -90,6 +94,9 @@ func (s *Service) Hello(ctx context.Context, dev store.AccessDevice, body []byte
 	if h.DeviceID != dev.ID {
 		return nil, errForm
 	}
+	// The same hello again changes nothing: a person could make the panel look at every node with it.
+	before, err := s.st.Router(ctx, dev.ID)
+	known := err == nil && bytes.Equal(before.DeviceKeyHash, dev.KeyHash) && bytes.Equal(before.PublicKey, h.Key)
 	switch err := s.st.BindRouter(ctx, dev.ID, dev.KeyHash, h.Key, s.now()); {
 	case errors.Is(err, store.ErrRouterBound):
 		return nil, errBound
@@ -98,7 +105,9 @@ func (s *Service) Hello(ctx context.Context, dev store.AccessDevice, body []byte
 	case err != nil:
 		return nil, err
 	}
-	s.changed() // a new key is a new name of the router, and ends its sign-in
+	if !known {
+		s.changed() // a new key ends the sign-in of the router
+	}
 	return routerlink.Seal(s.key, routerlink.LabelHelloAnswer,
 		routerlink.HelloAnswer{V: routerlink.Version, To: h.KeyText, N: h.N, PanelKey: s.pub, EveryS: s.pace.Moving})
 }
@@ -132,7 +141,13 @@ func (s *Service) Poll(ctx context.Context, dev store.AccessDevice, body []byte)
 		in.State = string(state)
 	}
 	now := s.now()
+	next := make([]byte, 16)
+	rand.Read(next) // never fails
+	in.Turn, in.NextTurn = p.Turn, routerlink.Text(next)
 	turn, err := s.st.TakeRouterPoll(ctx, in, now)
+	if errors.Is(err, store.ErrRouterStale) {
+		return s.stale(ctx, in, p.N)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, errHello
 	}
@@ -143,6 +158,9 @@ func (s *Service) Poll(ctx context.Context, dev store.AccessDevice, body []byte)
 		s.changed()
 	}
 	a := routerlink.Answer{V: routerlink.Version, To: routerlink.Text(r.PublicKey), N: p.N, EveryS: s.pace.Idle, Watch: turn.NoState}
+	if in.Turn != nil {
+		a.Turn = in.NextTurn
+	}
 	if now.Before(turn.WatchUntil) {
 		a.EveryS, a.Watch = s.pace.Watched, true
 	}
@@ -185,6 +203,28 @@ func (s *Service) Poll(ctx context.Context, dev store.AccessDevice, body []byte)
 		}
 	}
 	return routerlink.Seal(s.key, routerlink.LabelAnswer, a)
+}
+
+// stale answers a poll that did not bring the number of the last answer: an answer was lost, the router or the panel started anew, or
+// somebody sends an old poll again. Nothing was taken from it. The router polls again with the number it gets here; one whose version
+// does not know the number any more would only repeat itself, so it is told to come rarely.
+func (s *Service) stale(ctx context.Context, in store.RouterReport, n string) ([]byte, error) {
+	first, every := in.NextTurn, staleAgain
+	if in.Turn == nil {
+		first, every = "", distrusted
+	}
+	turn, err := s.st.RenewRouterTurn(ctx, in.DeviceID, in.PublicKey, first)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, errHello
+	}
+	if err != nil {
+		return nil, err
+	}
+	if turn == "" {
+		return nil, errNoLink // bound anew under this request
+	}
+	return routerlink.Seal(s.key, routerlink.LabelAnswer,
+		routerlink.Answer{V: routerlink.Version, To: routerlink.Text(in.PublicKey), N: n, EveryS: every, Turn: turn, Stale: true})
 }
 
 func (s *Service) changed() {

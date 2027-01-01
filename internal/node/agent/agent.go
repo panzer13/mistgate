@@ -1391,6 +1391,7 @@ type session struct {
 	ctl    chan ctlMsg
 	wake   chan struct{}
 	sent   uint64 // highest reliable seq written on this stream; writer goroutine only
+	epoch  uint64 // sessionEpoch of its HelloAck
 
 	recv chan struct{} // closed when the receive loop ends: the panel has finished the stream (or it died)
 
@@ -1762,7 +1763,7 @@ func (a *Agent) runSession(cancel context.CancelFunc, stream agentTransport, via
 	defer a.connAt.Store(0)
 
 	s := &session{
-		a: a, ctx: ctx, cancel: cancel, stream: stream,
+		a: a, ctx: ctx, cancel: cancel, stream: stream, epoch: a.sessionEpoch.Load(),
 		ctl: make(chan ctlMsg, 64), wake: make(chan struct{}, 1), logs: map[string]context.CancelFunc{}, recv: make(chan struct{}),
 		routeWake: make(chan struct{}, 1), mirrorRecords: make(chan *pb.SubMirrorRecords, 1),
 	}
@@ -1780,7 +1781,7 @@ func (a *Agent) runSession(cancel context.CancelFunc, stream agentTransport, via
 		a.wakeOsStatusReader()
 	}
 	a.goBusy(func() { a.debugResume(s) }) // a capture that ended while the link was down
-	if a.clientIPv6DoctorPending.Load() || a.resolverSwitched() {
+	if a.clientIPv6DoctorPending.Load() || a.switchesUnsaved() {
 		a.submit(s, job{sweep: true}) // apply HelloAck settings before their doctor re-check
 	}
 	var wg sync.WaitGroup
@@ -2245,6 +2246,11 @@ func (a *Agent) handle(ctx context.Context, j job) {
 		}
 	}
 	switch {
+	case j.ds != nil && j.s != nil && j.s.epoch != a.sessionEpoch.Load():
+		// It waited here while a newer session began. The panel has compared what this node runs since then, so what is missing comes
+		// again, and the settings of the HelloAck are newer than these.
+		a.log.Info("a desired state of the previous session is not applied", "revision", j.ds.Revision)
+		a.dsDone.Add(1)
 	case j.ds != nil:
 		clientIPv6Changed := j.ds.Settings != nil &&
 			j.ds.Settings.GetClientIpv6Disabled() != a.settings.Load().GetClientIpv6Disabled()
@@ -2290,7 +2296,7 @@ func (a *Agent) handle(ctx context.Context, j job) {
 			}
 		}
 		a.syncOwnedIPv6(ctx)
-		a.saveResolverSwitch()
+		a.saveSwitches()
 		a.persistModel(nil, true)
 		if a.crashesUnsaved {
 			a.saveApplyMarkers("")

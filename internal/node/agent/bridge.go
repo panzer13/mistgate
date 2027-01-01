@@ -18,6 +18,7 @@ import (
 
 	pb "github.com/mistgate/mistgate/gen/mistgate/agent/v1"
 	nodebridge "github.com/mistgate/mistgate/internal/node/bridge"
+	"github.com/mistgate/mistgate/internal/node/certs"
 	"github.com/mistgate/mistgate/internal/node/engine"
 	"github.com/mistgate/mistgate/internal/node/sitehttp"
 	"github.com/mistgate/mistgate/internal/plugin"
@@ -154,12 +155,17 @@ func bridgeSitePortAvailable(m *model, port uint16, ssh []uint16) bool {
 
 const hostMinPort = 1024
 
+// bridgeSiteCertificate is what the agent's own bridge site presents: the self-signed certificate of the first server with TLS,
+// otherwise the site's own. Both are on disk, so the pin the exits have stays true over a restart and an update of the agent.
 func (a *Agent) bridgeSiteCertificate(ctx context.Context, m *model) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), func(), string, error) {
 	if a.cfg.Certs != nil {
 		for _, id := range m.ids() {
 			in := m.inbounds[id]
 			if in.parseErr != "" || in.applyErr != "" || !in.spec.Enabled || in.spec.TLS.Mode == 0 {
 				continue
+			}
+			if in.spec.TLS.Mode == plugin.TLSAcmeDomain {
+				break // an ACME certificate is given by name only, and an exit has the pin of this site and calls it without a name
 			}
 			acquireID := fmt.Sprintf("%s-%d", bridgeSiteCertID, a.bridgeCertSequence.Add(1))
 			cert, err := a.cfg.Certs.Acquire(ctx, acquireID, in.spec.TLS)
@@ -427,7 +433,7 @@ func (s *bridgeSiteServer) certificate(hello *tls.ClientHelloInfo) (*tls.Certifi
 		return nil, errors.New("identity_unavailable")
 	}
 	cert, err := getCertificate(hello)
-	if err == nil && cert != nil && len(cert.Certificate) != 0 {
+	if err == nil && cert != nil && len(cert.Certificate) != 0 && !certs.Second(cert) {
 		sum := sha256.Sum256(cert.Certificate[0])
 		s.certMu.Lock()
 		s.pin = hex.EncodeToString(sum[:])

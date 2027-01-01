@@ -283,7 +283,7 @@ export default function Palette({ open, onOpenChange, initialQuery = "" }: { ope
           setTheme(light ? "dark" : "light");
         },
       ),
-      act("hide", hidden ? "hide.showAll" : "hide.title", "скрыть показать личное имена адреса снимок экрана hide show personal data names screenshot 隐藏 显示 个人信息 截图", <HideGlyph />, () => {
+      act("hide", hidden ? "hide.showAll" : "hide.title", "скрыть личное показать личное скрыть персональную информацию показать персональную информацию имена адреса снимок экрана hide personal data show personal data hide personal info show personal info names screenshot 隐藏 显示 个人信息 截图", <HideGlyph />, () => {
         done();
         setHidden(!hidden);
       }),
@@ -341,13 +341,14 @@ export default function Palette({ open, onOpenChange, initialQuery = "" }: { ope
     <Dialog.Root open={open} onOpenChange={change}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 animate-[wn-fade_0.25s_var(--e)_backwards] bg-(--scrim) transition-opacity duration-200 data-ending-style:opacity-0" />
-        <Dialog.Viewport data-window className="fixed inset-0 z-50 flex justify-center overflow-y-auto px-6 pt-[72px] pb-6 max-[760px]:px-3 max-[760px]:pb-3 max-[520px]:pt-3">
+        <Dialog.Viewport data-window="search" className="fixed inset-0 z-50 flex justify-center overflow-y-auto px-6 pt-[72px] pb-6 max-[760px]:px-3 max-[760px]:pb-3 max-[520px]:pt-3">
           <Dialog.Popup className="flex h-fit max-h-full w-full max-w-[640px] animate-[wn-dlg_0.25s_var(--e)_backwards] flex-col overflow-hidden rounded-card border border-line bg-surface text-start shadow-(--shadow-dlg) outline-none transition-[opacity,transform] duration-200 ease-out data-ending-style:translate-y-2 data-ending-style:opacity-0">
             <Dialog.Title className="sr-only">{t("palette.title")}</Dialog.Title>
             <label className="flex h-14 items-center gap-3 border-b border-line ps-5 pe-3 text-muted">
               <Glyph d={glyphs.search} size={18} />
               <input
                 autoFocus
+                data-find
                 role="combobox"
                 aria-expanded
                 aria-controls={listId}

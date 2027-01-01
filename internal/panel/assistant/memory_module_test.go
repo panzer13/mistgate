@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect"
 	quipuembed "github.com/limeflash/quipu-embed/go"
 	adminv1 "github.com/mistgate/mistgate/gen/mistgate/admin/v1"
+	"github.com/mistgate/mistgate/internal/panel/assistant/memorycore"
 	"github.com/mistgate/mistgate/internal/panel/auth"
 	"github.com/mistgate/mistgate/internal/panel/store"
 )
@@ -291,6 +292,15 @@ func TestDirectMemoryRequestComesBeforeTheAnswer(t *testing.T) {
 	if got := f.lastAnswerRequest().System; !strings.Contains(got, "did not manage") {
 		t.Fatalf("the answer does not know that nothing was remembered:\n%s", got)
 	}
+	f.settle()
+	f.adapter.remember = asModel(remembers)
+	f.service.memory.mu.Lock()
+	f.service.memory.closed = true // the panel is stopping: no more work beside the answers
+	f.service.memory.mu.Unlock()
+	f.say(t, "", "remember that nl1 is a test node")
+	if got := f.lastAnswerRequest().System; !strings.Contains(got, "did not manage") {
+		t.Fatalf("the answer does not know that remembering did not begin:\n%s", got)
+	}
 }
 
 // However the memory's call fails, the answer comes whole, and the log has neither the text nor the provider's words.
@@ -429,8 +439,10 @@ func TestTurnCutShortRemembersNothing(t *testing.T) {
 				continue
 			}
 			f.settle()
-			if _, err := f.st.AssistantMemoryState(t.Context(), f.admin.ID); !errors.Is(err, store.ErrNotFound) {
-				t.Fatalf("a record was written: %v", err)
+			// The record may be there, for a call begins it before the model is asked. The module may be closed.
+			record, err := memoryStore{st: f.st, vault: f.vault, now: time.Now}.Load(t.Context(), f.admin.ID)
+			if err != nil || record != nil && !strings.Contains(record.Data, `"notes":[]`) {
+				t.Fatalf("the record = %+v, %v", record, err)
 			}
 		})
 	}
@@ -467,8 +479,8 @@ func TestFailedSendEndsTheMemoryCall(t *testing.T) {
 		t.Fatal("the memory's call goes on")
 	}
 	f.settle()
-	if _, err := f.st.AssistantMemoryState(t.Context(), f.admin.ID); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("a record was written: %v", err)
+	if got := f.stored(t); len(got) != 0 { // the record may be there: a call begins it before the model is asked
+		t.Fatalf("notes = %q", got)
 	}
 }
 
@@ -1225,6 +1237,258 @@ func TestHangingCopyLeavesTheAnswer(t *testing.T) {
 	}
 }
 
+// A core that never comes back costs a turn some seconds and its new memory, not the answer, and the panel still stops.
+func TestHangingCoreLeavesTheAnswer(t *testing.T) {
+	for name, carried := range map[string]bool{"before the old notes came over": false, "after": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newMemoryFixture(t, asModel(remembers))
+			f.save(t, "", "answer briefly") // with a record there, the import itself is the first call that hangs
+			f.oldNote(t, "mem_1", "the old note")
+			if carried {
+				f.listed(t)
+			}
+			hanging, err := quipuembed.New(quipuembed.Options{Wasm: hangingCore(), Store: memoryStore{st: f.st, vault: f.vault, now: time.Now}, Model: f.service.memoryModel})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = f.useMemory(hanging).Close()
+			// closing it ends its calls: a turn that waits for them fails here and not with the time of the whole test
+			end := time.AfterFunc(memoryOpenWait*5, func() { _ = hanging.Close() })
+			defer end.Stop()
+
+			start := time.Now()
+			f.say(t, "", "remember that nl1 is the test node")
+			if took := time.Since(start); took > memoryOpenWait*5 {
+				t.Errorf("the answer took %v", took)
+			}
+			// Which of the notes that came over were deleted since is known to the core alone: then the answer does without them.
+			if got := f.lastAnswerRequest(); strings.Contains(got.System, "the old note") == carried || !slices.Contains(toolNames(got), "memory_save") {
+				t.Errorf("the answer is not on the old memory:\n%s", got.System)
+			}
+			if n := len(f.adapter.memoryRequests()); n != 0 {
+				t.Errorf("%d memory calls were paid for nothing", n)
+			}
+			start = time.Now()
+			f.service.CloseMemory()
+			if took := time.Since(start); took > memoryCloseWait*3 {
+				t.Errorf("the panel stopped after %v", took)
+			}
+		})
+	}
+}
+
+// An import nobody waits for any more must not save: a deletion after it would not see the copy, and the note would be back.
+func TestAnImportLeftBehindSavesNothing(t *testing.T) {
+	f := newMemoryFixture(t, nil)
+	m := memoryStore{st: f.st, vault: f.vault, now: time.Now}
+	gate := &saveGate{}
+	ctx := context.WithValue(t.Context(), memorySaveGate{}, gate)
+	if saved, err := m.Save(ctx, f.admin.ID, `{"v":1}`, 0, time.Time{}); err != nil || !saved {
+		t.Fatalf("while somebody waits = %v, %v", saved, err)
+	}
+	record, err := m.Load(ctx, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.close()
+	if saved, err := m.Save(ctx, f.admin.ID, `{"v":2}`, record.Rev, time.Time{}); err == nil || saved {
+		t.Fatalf("left behind = %v, %v", saved, err)
+	}
+
+	// importNotes closes the gate of what it leaves
+	short, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	left := make(chan context.Context, 1)
+	store := hookedStore{memoryStore: m, load: func(ctx context.Context) error {
+		left <- ctx
+		cancel() // it is left once it is at work
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	memory, err := quipuembed.New(quipuembed.Options{Wasm: memorycore.Wasm, Store: store, Model: f.service.memoryModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memory.Close()
+	user, err := memory.ForUser(f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importNotes(short, user, []quipuembed.ImportNote{{Text: "nl1 is the test node"}}); err == nil {
+		t.Fatal("the import did not end with its context")
+	}
+	if g, ok := (<-left).Value(memorySaveGate{}).(*saveGate); !ok || !g.closed {
+		t.Fatal("the import left behind may still save")
+	}
+}
+
+// Who leaves an import waits for the save it has begun: that one still counts, and a deletion after it must see the copy.
+func TestLeavingAnImportWaitsForItsSave(t *testing.T) {
+	f := newMemoryFixture(t, nil)
+	gate := &saveGate{}
+	busy, err := f.st.W.BeginTx(t.Context(), nil) // the only writing connection: the save waits for it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Rollback()
+	saved, left := make(chan error, 1), make(chan struct{})
+	go func() {
+		_, err := memoryStore{st: f.st, vault: f.vault, now: time.Now}.Save(context.WithValue(context.Background(), memorySaveGate{}, gate), f.admin.ID, `{"v":1}`, 0, time.Time{})
+		saved <- err
+	}()
+	for began := time.Now(); gate.mu.TryLock(); { // until the save has it
+		gate.mu.Unlock()
+		if time.Since(began) > 10*time.Second {
+			t.Fatal("a save under way does not hold the gate")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	go func() {
+		gate.close()
+		close(left)
+	}()
+	select {
+	case <-left:
+		t.Error("left while the save was still under way")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := busy.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	<-left
+}
+
+// hookedStore does something of the test before a record is read.
+type hookedStore struct {
+	memoryStore
+	load func(context.Context) error
+}
+
+func (s hookedStore) Load(ctx context.Context, adminID string) (*quipuembed.Record, error) {
+	if err := s.load(ctx); err != nil {
+		return nil, err
+	}
+	return s.memoryStore.Load(ctx, adminID)
+}
+
+// "Forget everything" on a record that does not open, while the model still thinks about a call that began earlier.
+func TestForgetWhileTheModelThinks(t *testing.T) {
+	slow := newSlowMemory()
+	f := newMemoryFixture(t, slow.answer)
+	f.say(t, "", "nl1 is the test node") // it learns from this
+	<-slow.started
+	f.exec(t, `UPDATE assistant_memory_state SET state_enc=?`, []byte("not sealed"))
+	if _, err := f.service.ForgetAll(f.ctx(t), connect.NewRequest(&adminv1.ForgetAllRequest{})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.AssistantMemoryState(t.Context(), f.admin.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the record that does not open = %v", err)
+	}
+	close(slow.release)
+	f.settle()
+	if got := f.stored(t); len(got) != 0 {
+		t.Fatalf("notes after forgetting everything = %q", got)
+	}
+	if got := f.log.String(); strings.Contains(got, "stale") {
+		t.Errorf("it counts as a failure:\n%s", got)
+	}
+}
+
+// forgottenAtSave is a context whose save number n finds that everything was forgotten a moment ago.
+func (f *memoryFixture) forgottenAtSave(t *testing.T, n int) context.Context {
+	return context.WithValue(f.ctx(t), memorySaveCheck{}, func(ctx context.Context) error {
+		if n--; n != 0 {
+			return nil
+		}
+		user, err := f.service.memoryOf(f.admin.ID)
+		if err != nil {
+			return err
+		}
+		return user.Forget(ctx)
+	})
+}
+
+// A change by hand that meets "Forget everything" writes nothing and says so.
+func TestAChangeThatMeetsForgetEverything(t *testing.T) {
+	for name, c := range map[string]struct {
+		call func(*memoryFixture, context.Context) error
+		want string
+	}{
+		"a new note": {func(f *memoryFixture, ctx context.Context) error {
+			_, err := f.service.SaveMemory(ctx, connect.NewRequest(&adminv1.SaveMemoryRequest{Text: "nl1 is the test node"}))
+			return err
+		}, "memory_cleared"},
+		"a correction": {func(f *memoryFixture, ctx context.Context) error {
+			_, err := f.service.SaveMemory(ctx, connect.NewRequest(&adminv1.SaveMemoryRequest{Id: "1", Text: "answer at length"}))
+			return err
+		}, "memory_cleared"},
+		"a deletion": {func(f *memoryFixture, ctx context.Context) error {
+			_, err := f.service.DeleteMemory(ctx, connect.NewRequest(&adminv1.DeleteMemoryRequest{Id: "1"}))
+			return err
+		}, "memory_cleared"},
+		"a second one": {func(f *memoryFixture, ctx context.Context) error {
+			_, err := f.service.ForgetAll(ctx, connect.NewRequest(&adminv1.ForgetAllRequest{}))
+			return err
+		}, "memory_cleared"},
+		"an undo": {func(f *memoryFixture, ctx context.Context) error {
+			_, err := f.service.UndoMemory(ctx, connect.NewRequest(&adminv1.UndoMemoryRequest{UndoId: f.delete(t, "2")}))
+			return err
+		}, "undo_gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMemoryFixture(t, nil)
+			f.save(t, "", "answer briefly")
+			f.save(t, "", "nl2 is for the family")
+			var ce *connect.Error
+			if err := c.call(f, f.forgottenAtSave(t, 1)); !errors.As(err, &ce) || len(ce.Details()) != 1 || ce.Code() != connect.CodeFailedPrecondition {
+				t.Fatalf("the answer is %v", err)
+			}
+			detail, err := ce.Details()[0].Value()
+			if err != nil || detail.(*adminv1.AssistantError).Code != c.want {
+				t.Errorf("the code is %v, %v, want %s", detail, err, c.want)
+			}
+			if got := f.stored(t); len(got) != 0 {
+				t.Errorf("notes after forgetting everything = %q", got)
+			}
+		})
+	}
+}
+
+// Old notes on their way to the new memory when that one is forgotten stay as they were and come over with the next turn.
+func TestACopyThatMeetsForgetComesOverLater(t *testing.T) {
+	for name, save := range map[string]int{"the import": 1, "a note written again": 2} {
+		t.Run(name, func(t *testing.T) {
+			f := newMemoryFixture(t, nil)
+			f.oldNote(t, "mem_2", "answer briefly")
+			f.listed(t)
+			user, err := f.service.memoryOf(f.admin.ID)
+			if err == nil {
+				_, err = user.Notes.Remove(t.Context(), 1)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.exec(t, `UPDATE assistant_memory SET moved_id=?`, store.AssistantNoteAgain)
+			f.oldNote(t, "mem_1", "nl1 is the test node")
+			f.exec(t, `UPDATE assistant_memory SET created_at=1 WHERE id='mem_1'`) // the first to be taken, so that there is one to mark
+			before := f.marks(t)
+			if user := f.service.newMemory(f.forgottenAtSave(t, save), f.admin); user != nil {
+				t.Fatal("the new memory serves without the old notes")
+			}
+			if got := f.marks(t); !maps.Equal(got, before) {
+				t.Fatalf("marks = %v, want %v", got, before)
+			}
+			if got := f.listed(t); !slices.Equal(got, []string{"answer briefly", "nl1 is the test node"}) {
+				t.Fatalf("the next turn has %q", got)
+			}
+		})
+	}
+}
+
 // A note refused as a password stays out of the prompt with the old memory too; its admin still sees it there.
 func TestRefusedNoteStaysOutOfThePrompt(t *testing.T) {
 	f := newMemoryFixture(t, nil)
@@ -1443,6 +1707,103 @@ func TestCloseMemoryWaitsForTheMoneyOfACutCall(t *testing.T) {
 	var open int
 	if err := f.st.R.QueryRowContext(t.Context(), `SELECT count(*) FROM assistant_budget_reservation WHERE state='reserved'`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("%d calls are not settled, %v", open, err)
+	}
+}
+
+func (f *memoryFixture) count(t *testing.T, admin, day string, counters map[string]int64) {
+	t.Helper()
+	if err := f.st.AddAssistantMemoryCounts(t.Context(), admin, day, counters); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMemoryMonthCountsOnlyItsAdminAndMonth(t *testing.T) {
+	f := newMemoryFixture(t, nil)
+	// still December in UTC, January already where the panel stands
+	f.service.now = func() time.Time { return time.Date(2027, 1, 1, 2, 0, 0, 0, time.FixedZone("", 3*3600)) }
+	all := map[string]int64{"answers": 100, "withMemory": 100, "added": 100, "replaced": 100, "removed": 100, "undone": 100, "edited": 100, "failed_core": 100, memorySpent: 5_000_000}
+	me := f.admin.ID
+	f.count(t, me, "2026-11-30", all)
+	f.count(t, me, "2027-01-01", all)
+	f.count(t, me, "2026-12-01", map[string]int64{"answers": 7, "withMemory": 5, "added": 4, "replaced": 3, "removed": 2, "undone": 1, "edited": 6, memorySpent: 120_000})
+	f.count(t, me, "2026-12-31", map[string]int64{"answers": 10, "failed_timeout": 2, "failed_model": 1, "failed_aborted": 50, "learns": 9, "tokensIn": 900, memorySpent: 4_000})
+	f.count(t, "adm_other", "2026-12-15", map[string]int64{"answers": 1000, "failed_core": 1000, memorySpent: 1_000_000})
+
+	want := memoryMonth{answers: 17, withMemory: 5, added: 4, replaced: 3, removed: 2, undone: 1, edited: 6, failed: 3}
+	if got, err := f.service.memoryMonth(t.Context(), me); err != nil || got != want {
+		t.Fatalf("month = %+v, %v; want %+v", got, err, want)
+	}
+	if got, err := f.service.memoryMonth(t.Context(), "adm_new"); err != nil || got != (memoryMonth{}) {
+		t.Fatalf("month without answers = %+v, %v", got, err)
+	}
+	if got, err := f.service.memoryMonth(t.Context(), ""); err == nil {
+		t.Fatalf("nobody's month = %+v", got)
+	}
+	if usd, err := f.service.memoryMonthUSD(t.Context()); err != nil || usd != 1.124 {
+		t.Fatalf("spent = %v, %v; want 1.124", usd, err)
+	}
+}
+
+// The counters of a real turn are the ones the month reads: a renamed counter would leave a zero on the page.
+func TestMemoryMonthReadsWhatATurnCounts(t *testing.T) {
+	f := newMemoryFixture(t, asModel(remembers))
+	// the module takes the clock when it opens; one that stands still cannot pass into the next month
+	f.service.CloseMemory()
+	now := time.Now()
+	f.service.now = func() time.Time { return now }
+	f.service.memory = memoryModule{}
+	f.service.openMemory()
+	conversation, _ := f.say(t, "", "nl1 is the test node")
+	f.adapter.remember = func(context.Context, modelRequest) (modelResponse, error) {
+		return modelResponse{}, errors.New("refused")
+	}
+	f.say(t, conversation, "and which node is for tests")
+	user, err := f.service.memoryOf(f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := user.Notes.Add(t.Context(), "de1 is for the family", quipuembed.AddOptions{NoModel: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.service.CloseMemory() // the counting goes on after the answer
+	want := memoryMonth{answers: 2, withMemory: 1, added: 1, edited: 1, failed: 1}
+	if got, err := f.service.memoryMonth(t.Context(), f.admin.ID); err != nil || got != want {
+		t.Fatalf("month = %+v, %v; want %+v", got, err, want)
+	}
+	if usd, err := f.service.memoryMonthUSD(t.Context()); err != nil || usd <= 0 {
+		t.Fatalf("spent = %v, %v", usd, err)
+	}
+}
+
+func TestOldMemoryCountersAreDropped(t *testing.T) {
+	f := newMemoryFixture(t, nil)
+	f.service.now = func() time.Time { return time.Date(2027, 3, 31, 12, 0, 0, 0, time.UTC) }
+	for _, day := range []string{"2025-12-31", "2026-01-31", "2026-02-01", "2027-03-31"} {
+		f.count(t, f.admin.ID, day, map[string]int64{"answers": 1})
+	}
+	f.service.CloseMemory() // the counters age without the module too
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.service.RunMemory(ctx) }()
+	var days []string
+	for range 6000 { // a minute, for a busy machine; the first pass comes at once
+		rows, err := f.st.AssistantMemoryCounts(t.Context(), "", "2000-01-01", "2100-01-01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		days = nil
+		for _, r := range rows {
+			days = append(days, r.Day)
+		}
+		if len(days) < 4 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if want := []string{"2026-02-01", "2027-03-31"}; !slices.Equal(days, want) {
+		t.Fatalf("days left = %v, want %v", days, want)
 	}
 }
 

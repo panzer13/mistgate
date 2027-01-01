@@ -27,12 +27,12 @@ require (
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/google/jsonschema-go v0.4.3
-	github.com/limeflash/quipu-embed/go v0.3.0
+	github.com/limeflash/quipu-embed/go v0.4.0
 	github.com/mdlayher/genetlink v1.4.0
 	github.com/mdlayher/netlink v1.11.2
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 	github.com/mistgate/mist v1.0.0-rc.2
-	github.com/mistgate/mistgate-dns v0.1.10
+	github.com/mistgate/mistgate-dns v0.1.11
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/pressly/goose/v3 v3.28.0
@@ -40,12 +40,12 @@ require (
 	github.com/vishvananda/netlink v1.3.1
 	github.com/xtls/reality v0.0.0-20261108101329-4bb46b2afd8b
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.64.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.48.0
-	golang.org/x/text v0.44.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
+	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0
 	golang.zx2c4.com/wireguard v0.0.0-20250521234502-f333402bd9cb
 	golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
@@ -228,10 +228,10 @@ replace github.com/apernet/hysteria/core/v2 => ./third_party/hysteria-core
 // REALITY that still takes the ClientHellos Xray 26.3.27 took (third_party/reality/MISTGATE.md).
 replace github.com/xtls/reality => ./third_party/reality
 
-// Xray-core v26.11.9 (upstream commit 676eaf66f8f0, the one require names) plus four commits (Vision's TrafficState fields made
-// atomic; mux XUDP.Status set under XUDPManager's lock; the build with quic-go 0.65, which Hysteria v2.14.0 needs; the HTTP outbound without text/template, which cost the panel binary over 20 MB), from the public fork github.com/Mistgate/Xray-core (its README says
+// Xray-core v26.11.9 (upstream commit 676eaf66f8f0, the one require names) plus five commits (Vision's TrafficState fields made
+// atomic; mux XUDP.Status set under XUDPManager's lock; the build with quic-go 0.65, which Hysteria v2.14.0 needs; the HTTP outbound without text/template, which cost the panel binary over 20 MB; one GET per XHTTP session, from upstream v26.12.22), from the public fork github.com/Mistgate/Xray-core (its README says
 // what and why). Pin a commit of the fork, not a branch.
-replace github.com/xtls/xray-core => github.com/Mistgate/Xray-core v0.0.0-20261124180955-37e7d9fc8cce
+replace github.com/xtls/xray-core => github.com/Mistgate/Xray-core v0.0.0-20261228170520-8e3aad3b300a
 
 // MasterDnsVPN, the DNS tunnel of the dnstunnel engine (the module path has no dot, as upstream names it): upstream commit
 // b996849db0c1 (2026-11-14, the one require names) plus the commits of its branch mistgate: wire format 2 with a device key,

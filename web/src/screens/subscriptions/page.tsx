@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { HiddenNote } from "@/components/hide";
 import { cx } from "@/lib/cx";
-import { hidden } from "@/lib/private";
+import { hidden, setHidden } from "@/lib/private";
 import { errorText } from "@/lib/errors";
 import { useCan } from "@/lib/health";
 import { useLang } from "@/i18n";
@@ -22,6 +22,7 @@ import { appOf, knownFor } from "./known-apps";
 import { sbDemo } from "./demo-sb";
 import { Grid, path, Section, Svg, Toggle } from "./parts";
 import { dnsPresetsQuery, pickerUsersQuery, useSaveSettings } from "./queries";
+import { useUnsaved } from "@/lib/unsaved";
 
 type Options = { showAnnouncement: boolean; showSupport: boolean; showQr: boolean; allowDeviceSelfService: boolean; requirePagePassword: boolean; allowDnsChoice: boolean; allowRuDirectKey: boolean; showNodeNames: boolean };
 type LinkOffer = { presetIds: string[]; defaultPresetId: string };
@@ -51,6 +52,7 @@ function PageForm({ settings, picked, onPick }: { settings: Settings; picked: st
   const [d, setD] = useState(base);
   const [open, setOpen] = useState(() => sbDemo.appOpen ?? -1);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
+  useUnsaved(dirty);
   const ok = d.apps.every((a) => a.name.trim() !== "" && validDownload(a.downloadUrl) && a.description.length <= descMax);
 
   const setApp = (i: number, patch: Partial<PlatformApp>) => setD((x) => ({ ...x, apps: x.apps.map((a, j) => (j === i ? { ...a, ...patch } : a)) }));
@@ -446,8 +448,8 @@ function PhonePreview({ picked, onPick }: { picked: string; onPick: (id: string)
       </div>
       <div className="sb-phone">
         {src && hidden ? (
-          <div className="grid size-full place-items-center">
-            <HiddenNote />
+          <div className="grid size-full place-items-center p-3">
+            <HiddenNote onShow={() => setHidden(false)} />
           </div>
         ) : src ? (
           // remounted when the user or the reload button change, and with the whole form when the saved settings do.

@@ -1,6 +1,6 @@
 ---
 title: Own probes
-description: A router or a server you control inside a country checks your nodes from its own network; what a Keenetic needs, one-line install, check, update, remove and revoke, what the probe does and does not do on a router, and what its provider sees.
+description: A router or a server you control inside a country checks your nodes from its own network; what a Keenetic needs, install with one command, check, update, remove and revoke, what the probe does and does not do on a router, and what its provider sees.
 meta:
   By default: "off"
   Available to: "the owner only"
@@ -76,7 +76,7 @@ Press **Update command** when **Outdated** shows or when the panel address has c
 
 ## Remove
 
-On the device: `sh /opt/sbin/mistgate-probe uninstall` (Keenetic) or `sh /usr/local/sbin/mistgate-probe uninstall` (server). It removes the program, the service, the configuration and the state.
+On the device: `sh /opt/sbin/mistgate-probe uninstall` (Keenetic) or `sudo sh /usr/local/sbin/mistgate-probe uninstall` (server; as root, drop the `sudo`). It removes the program, the service, the configuration and the state.
 
 **Revoke** in the panel works without the device: both of the probe's credentials stop working at once, its points leave the node rows, and a probe that is still running is answered with the decoy page and goes silent. Revoke it before you remove it, or when you cannot reach the device.
 
@@ -94,7 +94,7 @@ On the device: `sh /opt/sbin/mistgate-probe uninstall` (Keenetic) or `sh /usr/lo
 **It does not:**
 
 - Open a port: no listening socket of any kind.
-- Touch the router's settings: firewall, routes, DNS, Wi-Fi, schedules, passwords. It installs no packages itself (the one install line does, when you run it).
+- Touch the router's settings: firewall, routes, DNS, Wi-Fi, schedules, passwords. It installs no packages itself (the install command does, when you run it).
 - Run anything the panel sends: the answer is read as text, every line is checked against a strict pattern, and one wrong line throws the whole answer away. No `eval`, no loading of files, no self-update (an update is the command you run).
 - Go anywhere but your panel and the addresses of the round; it follows no redirects and takes no proxy from the environment.
 

@@ -107,9 +107,13 @@ assistant act, a chat that reaches anything its human cannot.
   at once the later one reads again; revisions are random, never counted up, so a writer from before "Forget everything" cannot
   bring notes back. A record that does not open is an error, never an empty memory. So is one that a newer core wrote
   (`newer`), and a core that does not fit the wrapper (`contract`): the record stays as it is, the answer goes on without the
-  memory. The core and the wrapper are of one release of quipu-embed (0.3.0, record format 1), the core the file attached to
+  memory. The core and the wrapper are of one release of quipu-embed (0.4.0, record format 1), the core the file attached to
   it, checked by its SHA-256. `assistant_memory_count` holds numbers only. It is the VPS edition's; the Cloudflare edition
   has the tables and leaves them empty.
+  - **Counters** are kept for the current month and the 13 before it; the hourly cleaning drops older ones, with the memory off too.
+    An admin's month (UTC, as the assistant's spending) is read from the admin's own counters; what the memory cost is one sum of
+    everybody, for the owner. "Forget everything" leaves them, except when the record does not open
+    (damaged, or of another core): then they go with it.
   - **Who has it:** `assistant_settings.memory_audience`, 1 the owner (the default), 2 everybody the assistant is open to. A turn asks
     once, and gets the notes, the tools and the learning of one memory, never of both. `memory_save` is not offered with the new one.
   - **The old notes** come over at the first use, in one import and with their dates. Each old row is then marked with the number its
@@ -127,7 +131,12 @@ assistant act, a chat that reaches anything its human cannot.
     switch are read again. Follow-ups, scheduled tasks and read-only admins teach it nothing.
   - **Budget:** it counts like any call, and it is skipped when it would leave less than the running answers need. An answer that finds
     the budget held by it waits for its end and asks again.
-  - **Failures** cost the note, never the answer. The log has the module's codes, not the text.
+  - **Failures** cost the note, never the answer. The log has the module's codes, not the text. A core that never returns is stopped by
+    the module after 5 seconds (an import after 5 minutes, which a turn does not wait for): that turn uses the old notes. Without that
+    limit it would stop the whole panel, for Go cannot interrupt the machine code wazero makes.
+  - **Forgotten meanwhile:** what began before the record was erased writes nothing after it; the module sees to that. A change by hand is
+    then refused (`memory_cleared`), and old notes on their way over stay unmarked and come with the next turn. A record may be
+    empty: the first call of an admin begins it before the model is asked.
   - **Undo:** `UndoMemory` takes back one change (a deletion or a correction, by a person, by the model or in the chat) by its number
     in the admin's own record, while the new memory is on and the hourly cleaning has not erased it (about a day). "Forget everything"
     erases what waits for an undo too. The old row does not come back. No tool offers an undo: only a person brings a note back.

@@ -55,6 +55,14 @@ func TestScriptStaticChecks(t *testing.T) {
 	if len(probeScript) > 32<<10 {
 		t.Errorf("the script is %d bytes; the limit is 32768", len(probeScript))
 	}
+	// the worker, as nobody or not, is told the pid of its supervisor
+	if !strings.Contains(text, " worker $$\" nobody <") || !strings.Contains(text, " worker \"$$\" <") {
+		t.Error("a start of the worker does not pass the pid of the supervisor")
+	}
+	// the lab has one user: that a worker run as nobody can read this file is seen only here
+	if !strings.Contains(text, "\n\tchmod 644 \"${S}/supervisor.pid\"") {
+		t.Error("the pid file of the supervisor is not readable for nobody")
+	}
 	if strings.ContainsAny(text, "\r\x00") {
 		t.Error("the script has CR or NUL")
 	}
@@ -830,7 +838,7 @@ func (l *lab) stopAndWait() (string, int) {
 	out, code := l.run("stop")
 	waitGone(pids)
 	if !l.waitGroupGone() {
-		l.t.Fatal("processes of the lab outlived stop")
+		l.t.Fatalf("processes of the lab outlived stop: %q", l.leftovers())
 	}
 	return out, code
 }
@@ -941,7 +949,7 @@ func TestInstallRunUpgradeUninstall(t *testing.T) {
 		}
 		waitFor(t, "the processes to end", 5*time.Second, func() bool { return !procAlive(sup) && !procAlive(work) })
 		if !l.waitGroupGone() {
-			t.Fatal("processes of the lab outlived uninstall")
+			t.Fatalf("processes of the lab outlived uninstall: %q", l.leftovers())
 		}
 		for _, rel := range []string{"opt/sbin/mistgate-probe", "opt/etc/mistgate-probe", "opt/etc/init.d/S99mistgate-probe", "tmp/mistgate-probe"} {
 			if l.exists(rel) {

@@ -31,7 +31,7 @@ var transactionShape1 = map[string]string{
 	"access_user.go:CreateUserWithKeys":              "Inserts the user, selected nodes, and optional initial key devices with credentials in one fixed batch.",
 	"access_trusttunnel.go:AddTrustTunnelKey":        "A held-key and device-limit read precede a guarded counted-key insert in one retried batch.",
 	"access_user.go:ResetUserPeriod":                 "The period and usage reset, guarded by the period that was read, precedes the status the stored row gives in one fixed batch.",
-	"access_user.go:SetSubToken":                     "The token update and the insert of the notice link_rotated (a row only for a person with a chat, once per new token) run in one fixed batch.",
+	"access_user.go:SetSubToken":                     "The token update and the insert of the notice link_rotated (a row only for a person with a chat, once per new token) run in one fixed batch, with the end of the open sign-ins to the person's routers.",
 	"access_user.go:SetUsersNodes":                   "A live-node guard (for add) precedes the all_nodes switch, the own-list insert or the own-list delete in one fixed batch.",
 	"access_user.go:DeleteUsers":                     "Deletes the user's network rows and the user in one fixed batch.",
 	"access_linkdevice.go:SetLinkDeviceKeyHash":      "One UPDATE compare-and-swap changes key and enrol-token hashes only for the expected live link device.",
@@ -39,6 +39,7 @@ var transactionShape1 = map[string]string{
 	"access_profile.go:CreateInbound":                "A node-not-retired guard precedes the inbound insert and its retained-key clear in one fixed batch.",
 	"access_profile.go:CreateGroup":                  "Computes an automatic color in the insert and replaces the profile set in one fixed batch.",
 	"batch_native.go:runSQLBatch":                    "Runs one SQL transaction on the explicitly selected reader or writer pool.",
+	"batch_d1.go:batchDurable":                       "D1 keeps a batch before it answers, so this is the batch itself.",
 	"batch.go:retryGuarded":                          "Runs guarded batches and serializes local retries after a guard fails.",
 	"device_park.go:ParkIdleDevices":                 "Releases the parked devices whose conditions ended and parks the idle ones of full people, each in one idempotent UPDATE, in one fixed batch.",
 	"fleet_node.go:NodeDesired":                      "The desired revision update and node_sent digest upsert run in one fixed batch.",
@@ -115,7 +116,7 @@ var transactionShape2 = map[string]string{
 	"access_profile.go:UpdateGroupWithDisabledNodes": "A group guard precedes optional field, profile, and disabled-node updates.",
 	"node_share.go:SetNodeShare":                     "A live-node guard precedes the share flag update and the node's disabled rows in one fixed batch.",
 	"access_profile.go:DeleteGroup":                  "A group and user guard or a group guard precedes its optional move and deletion.",
-	"admin.go:DeletePasskey":                         "SQL guards the delete against removing an admin's last sign-in method.",
+	"session.go:endSessions":                         "The caller's guard and change of a credential, the delete of the sessions, and the end of the admin's open sign-ins to routers (read, then command cancelled or followed by login.close) run in one fixed batch.",
 	"session.go:CreatePasswordSession":               "The checked credential and unlocked-login guards protect the session insert; success clears the login's failures in the same batch.",
 	"admin.go:createFirstAdmin":                      "A setup-token guard precedes the plain first-admin writes in one atomic batch.",
 	"authceremony.go:FailAuthCeremony":               "A fixed batch increments one code failure and deletes the ceremony at the limit atomically.",
@@ -123,7 +124,7 @@ var transactionShape2 = map[string]string{
 	"authpw.go:AddPassword":                          "A guarded insert checks account and login uniqueness in SQL.",
 	"authpw.go:RecordLoginFailure":                   "The upsert computes lockout state in SQL and returns the resulting row.",
 	"authpw.go:ReleaseLoginFailure":                  "A fixed batch removes one reserved attempt, preserves earlier failures, and clears the lock when the remaining count drops below the limit.",
-	"authpw.go:ResetPasswordLogin":                   "A credential guard precedes the plain credential, lock, session, and audit writes.",
+	"authpw.go:ResetPasswordLogin":                   "A credential guard precedes the plain credential, lock, session, sign-in, and audit writes.",
 	"awg_prepare.go:awgPrepareTx":                    "The exact JSON and backend read by fn guard its update; stale decisions retry.",
 	"ipv6_entry.go:UpdateIPv6":                       "The exact entry and document read by fn guard its update; stale decisions retry.",
 	"dns.go:Delete":                                  "A preset guard precedes preset deletion and clearing user and group references.",
@@ -168,14 +169,15 @@ var transactionShape2 = map[string]string{
 	"scheduled_task.go:ClaimScheduledTask":           "A free-lease (and manual cooldown) compare-and-swap takes the lease; the run row is inserted only if that lease holds.",
 	"scheduled_task.go:FinishScheduledRun":           "The run row is updated; the task's outcome update is a compare-and-swap on the run's own lease.",
 	"router.go:BindRouter":                           "A guard (the device's live key, no other router under it) precedes the end of the former router's commands and the upsert in one atomic batch; a lost guard rereads the row.",
-	"router.go:TakeRouterPoll":                       "A guard (this router key is bound) precedes the report, the results, the expiry and the one command that gets the next number in one atomic batch that reads the command back.",
+	"router.go:TakeRouterPoll":                       "A guard (this router key is bound and the poll brings the number of the last answer) precedes the report with the next number, the results, the expiry and the one command that gets the next number in one atomic batch that reads the command back.",
+	"router.go:RenewRouterTurn":                      "One UPDATE compare-and-swap sets the first number only while there is none; the read in the same batch gives the one that holds.",
 	"router.go:AddRouterCommand":                     "A guard (a bound live router without the same open command) precedes the insert in one atomic batch.",
 	"router.go:CancelRouterCommand":                  "One UPDATE compare-and-swap cancels a command only while it was never given.",
 	"router.go:WatchRouter":                          "One UPDATE moves the time forward only.",
 	"router.go:PruneRouters":                         "The routers of devices that are gone and the old, surplus and orphaned commands are deleted, and the sign-ins that are over are closed or dropped, in one fixed batch.",
-	"router_gate.go:SetRouterGate":                   "A live-node guard precedes the end of the sign-ins of another node or domain and the upsert of the one gate row in one atomic batch.",
+	"router_gate.go:SetRouterGate":                   "A live-node guard precedes the end of the sign-ins of another node or domain, or of a gate that asks for the CAA record again, and the upsert of the one gate row in one atomic batch.",
 	"router_gate.go:RemoveRouterGate":                "The open sign-ins end and the gate row is deleted in one fixed batch.",
-	"router_gate.go:OpenRouterLogin":                 "The router's sign-in that is over is closed, a guard (the router may have one and has none open) precedes the insert, in one atomic batch.",
+	"router_gate.go:OpenRouterLogin":                 "The router's sign-in that is over is closed, a guard (the router may have one and has none open, the gate is the one that was checked) precedes the insert, in one atomic batch.",
 	"router_gate.go:ConfirmRouterLogins":             "The login.open command and the move from preparing to asking are conditional writes in one batch, so a repeat writes nothing.",
 	"router_gate.go:CloseRouterLogin":                "The id is read and the sign-in ends (command cancelled or followed by login.close) in one fixed batch.",
 	"router_gate.go:SweepRouterLogins":               "Closes a sign-in that is over and settles its command in one fixed batch.",
@@ -187,9 +189,13 @@ var transactionShape2 = map[string]string{
 }
 
 var transactionShape3 = map[string]string{
-	"fleet_node.go:NodeApplied":                   "The node row, guarded live drift update, and json_each inbound results commit in one fixed three-statement batch.",
-	"fleet_stats.go:SkipSeq":                      "Writes only inside a transaction; D1 stages the sequence update and commits it as one batch.",
-	"scheduled_task_timezone.go:SetPanelTimezone": "The schedule offset and enabled tasks' next runs change in one batch.",
+	"fleet_node.go:NodeApplied":                           "The node row, guarded live drift update, and json_each inbound results commit in one fixed three-statement batch.",
+	"fleet_stats.go:SkipSeq":                              "Writes only inside a transaction; D1 stages the sequence update and commits it as one batch.",
+	"scheduled_task_timezone.go:SetPanelTimezone":         "The schedule offset and enabled tasks' next runs change in one batch.",
+	"panel_key_rotation.go:StartPanelKeyRotation":         "A guard (no replacement, no installation, the expected key) precedes the copy of the old key, the new key and the list of nodes in one fixed batch.",
+	"panel_key_rotation.go:PanelKeyNodeSwitched":          "A guard on the live open node precedes its key and its state in one fixed batch.",
+	"panel_key_rotation.go:ResumePanelKeyRotation":        "A guard on the replacement precedes the end of the hold and of the waits in one fixed batch.",
+	"panel_key_rotation.go:FinishPanelKeyRotationWithout": "A guard on the exact list of tried open nodes precedes their states and the erasure of the old key in one fixed batch.",
 }
 
 func TestTransactionCallSitesClassified(t *testing.T) {
@@ -217,7 +223,7 @@ func TestTransactionCallSitesClassified(t *testing.T) {
 					return true
 				}
 				selector, ok := call.Fun.(*ast.SelectorExpr)
-				if ok && (selector.Sel.Name == "BeginTx" || selector.Sel.Name == "batch" || selector.Sel.Name == "retryGuarded") {
+				if ok && (selector.Sel.Name == "BeginTx" || selector.Sel.Name == "batch" || selector.Sel.Name == "batchDurable" || selector.Sel.Name == "retryGuarded") {
 					found = true
 				}
 				return true
